@@ -130,6 +130,12 @@ Mọi lỗi 4xx và 5xx đều trả `application/problem+json` theo RFC 9457 v�
 
 Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng trả 503 với `code` là `TemporaryFailure`.
 
+Body có trường ngoài hợp đồng, sai kiểu hoặc sai cú pháp JSON trả 400, và `errors` nêu tên trường bị từ chối.
+
+Về validation ở server:
+- Kiểm tra hình dạng dữ liệu (bắt buộc, độ dài, khoảng giá trị) viết bằng FluentValidation và gắn vào tuyến bằng `.WithValidation<TRequest>()`. Validator được đăng ký bằng `AddValidatorsFromAssemblyContaining`.
+- Kiểm tra cần dữ liệu trong database (trùng tên, trạng thái, khả dụng, chủ sở hữu) nằm trong service.
+
 Ở server, service trả `Result<T>` và endpoint gọi `ToHttpResult()` trong `PetSpa.SharedKernel.Http`. Lỗi tự tạo ở endpoint dùng `ApiProblems`. Không trả lỗi bằng `Results.BadRequest(new { message })` hay dictionary thô.
 
 ## Hóa đơn và thanh toán

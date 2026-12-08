@@ -11,6 +11,7 @@ using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Resource.Application.Validators;
+using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
@@ -44,14 +45,20 @@ Equal(true, customerErrors.Errors.Select(error => error.PropertyName).ToHashSet(
     .SetEquals(["FullName", "Phone", "Status"]), "Customer rejects an empty name, invalid phone and inactive new profile");
 Console.WriteLine("PASS Unit Customer: validates new profiles.");
 
-Equal(0, ResourceValidation.NameAndStatus("  Bath  ", "name", 4, ResourceStatus.ACTIVE).Count,
+var categoryValidator = new CreateCategoryRequestValidator();
+Equal(true, categoryValidator.Validate(new CreateCategoryRequest("  " + new string('a', 100) + "  ")).IsValid,
     "Resource checks the name length after trimming");
-Equal(true, ResourceValidation.NameAndStatus("Grooming", "name", 4, (ResourceStatus)999).Keys.ToHashSet()
-    .SetEquals(["name", "Status"]), "Resource rejects overlong names and unknown statuses");
-var resourceErrors = new Dictionary<string, string[]>();
-ResourceValidation.ParentId(0, "categoryId", resourceErrors);
-Equal(true, resourceErrors.ContainsKey("categoryId"), "Resource rejects an invalid parent reference");
-Console.WriteLine("PASS Unit Resource: validates catalog names, statuses and parent references.");
+Equal(true, categoryValidator.Validate(new CreateCategoryRequest(new string('a', 101), Status: (ResourceStatus)999))
+    .ToDictionary().Keys.ToHashSet().SetEquals(["Name", "Status"]), "Resource rejects overlong names and unknown statuses");
+Equal(true, new SaveServiceRequestValidator().Validate(new SaveServiceRequest(0, "Bath")).ToDictionary()
+    .ContainsKey("CategoryId"), "Resource rejects an invalid parent reference");
+var optionValidator = new SaveServiceOptionRequestValidator();
+Equal(true, optionValidator.Validate(new SaveServiceOptionRequest(1, PetSpa.Modules.Resource.Domain.Enums.Species.DOG, null, 10m, 30, 100_000.25m)).IsValid,
+    "Resource accepts an option with an open minimum weight");
+Equal(true, optionValidator.Validate(new SaveServiceOptionRequest(1, PetSpa.Modules.Resource.Domain.Enums.Species.DOG, 10m, 5m, 0, 1.001m)).ToDictionary().Keys
+    .ToHashSet().SetEquals(["MaxWeight", "DurationMinutes", "UnitPrice"]),
+    "Resource rejects an inverted weight range, zero duration and sub-dong prices");
+Console.WriteLine("PASS Unit Resource: validates catalog names, statuses, parents and option ranges.");
 
 var shiftDate = new DateOnly(2026, 1, 1);
 var shiftStart = new TimeOnly(9, 0);

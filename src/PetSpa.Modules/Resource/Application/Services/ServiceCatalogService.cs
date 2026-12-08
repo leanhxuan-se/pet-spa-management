@@ -1,7 +1,6 @@
 // Xử lý quản lý các dịch vụ trong từng danh mục.
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
-using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
 
@@ -39,11 +38,7 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
     public async Task<ResourceResult<ServiceDto>> CreateAsync(
         long categoryId, string serviceName, string? description, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = ResourceValidation.NameAndStatus(serviceName, "ServiceName", 150, status);
-        ResourceValidation.ParentId(categoryId, "CategoryId", errors);
-        if (errors.Count > 0)
-            return ResourceResult<ServiceDto>.Invalid(errors);
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         // Xác minh danh mục cha và tên dịch vụ trong danh mục.
         if (await categories.GetByIdAsync(categoryId, ct) is null)
             return ResourceResult<ServiceDto>.NotFound("Không tìm thấy danh mục.");
@@ -69,12 +64,7 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
     public async Task<ResourceResult<ServiceDto>> UpdateAsync(
         long id, long categoryId, string serviceName, string? description, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = ResourceValidation.NameAndStatus(serviceName, "ServiceName", 150, status);
-        ResourceValidation.ParentId(categoryId, "CategoryId", errors);
-        if (errors.Count > 0)
-            return ResourceResult<ServiceDto>.Invalid(errors);
-
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         // 2. Lấy thông tin dịch vụ.
         var service = await repository.GetByIdAsync(id, ct);
         if (service is null)

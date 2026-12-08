@@ -42,6 +42,8 @@ internal static class PetSpaApplication
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            // Từ chối trường ngoài hợp đồng thay vì bỏ qua im lặng (BR-GEN-06, BOOK-03).
+            options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
         });
 
         var app = builder.Build();

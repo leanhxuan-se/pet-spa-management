@@ -1,7 +1,6 @@
 // Xử lý tra cứu, tạo, sửa và ngừng sử dụng danh mục dịch vụ.
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
-using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
 
@@ -30,10 +29,7 @@ public class CategoryService(ICategoryRepository repository)
     public async Task<ResourceResult<CategoryDto>> CreateAsync(
         string name, string? description, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = ResourceValidation.NameAndStatus(name, "Name", 100, status);
-        if (errors.Count > 0)
-            return ResourceResult<CategoryDto>.Invalid(errors);
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         // 2. Kiểm tra tên đã tồn tại.
         if (await repository.NameExistsAsync(name.Trim(), null, ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
@@ -54,11 +50,7 @@ public class CategoryService(ICategoryRepository repository)
     public async Task<ResourceResult<CategoryDto>> UpdateAsync(
         long id, string name, string? description, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = ResourceValidation.NameAndStatus(name, "Name", 100, status);
-        if (errors.Count > 0)
-            return ResourceResult<CategoryDto>.Invalid(errors);
-
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         // 2. Lấy thông tin danh mục.
         var category = await repository.GetByIdAsync(id, ct);
         if (category is null)

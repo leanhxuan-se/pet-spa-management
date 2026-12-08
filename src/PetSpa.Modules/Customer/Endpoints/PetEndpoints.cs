@@ -25,6 +25,7 @@ public static class PetEndpoints
             .Produces<List<PetResponse>>()
             .Produces(StatusCodes.Status404NotFound);
         customerPets.MapPost("/", CreatePetAsync).WithName("CreatePet")
+            .WithValidation<CreatePetRequest>(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement)
             .Produces<PetResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status400BadRequest)
@@ -38,6 +39,7 @@ public static class PetEndpoints
             .Produces<PetResponse>()
             .Produces(StatusCodes.Status404NotFound);
         group.MapPut("/{id:long}", UpdatePetAsync).WithName("UpdatePet")
+            .WithValidation<UpdatePetRequest>()
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement)
             .Produces<PetResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status400BadRequest)
@@ -45,6 +47,7 @@ public static class PetEndpoints
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound);
         group.MapPut("/{id:long}/special-note", UpdatePetSpecialNoteAsync).WithName("UpdatePetSpecialNote")
+            .WithValidation<UpdatePetSpecialNoteRequest>()
             .RequireAuthorization(AuthorizationPolicies.Receptionist)
             .Produces<PetResponse>()
             .Produces(StatusCodes.Status400BadRequest)

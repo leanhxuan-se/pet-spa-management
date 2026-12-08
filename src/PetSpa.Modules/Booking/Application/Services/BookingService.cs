@@ -7,6 +7,7 @@ using PetSpa.Modules.Booking.Domain.Entities;
 using PetSpa.Modules.Booking.Domain.Enums;
 using PetSpa.Modules.Booking.Domain.Exceptions;
 using PetSpa.Modules.Customer.Contracts;
+using PetSpa.Modules.Customer.Contracts.Dtos;
 using PetSpa.Modules.Resource.Contracts;
 using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
@@ -15,6 +16,8 @@ namespace PetSpa.Modules.Booking.Application.Services;
 public sealed class BookingService(
     IBookingRepository repository, ICustomerModule customers, IResourceModule resources)
 {
+    private static readonly TimeSpan PastBookingTolerance = TimeSpan.FromMinutes(5);
+
     // Đọc lịch hẹn theo mã và kiểm tra người gọi có quyền xem lịch.
     public async Task<BookingResult<BookingDto>> GetByIdAsync(long id, BookingActor actor, CancellationToken ct)
     {
@@ -89,6 +92,7 @@ public sealed class BookingService(
         if (command.PetId <= 0)
             errors["petId"] = ["Mã thú cưng phải lớn hơn 0."];
         ValidateUtc(command.BookingTime, errors);
+        ValidateNotPast(command.BookingTime, errors);
         ValidateServices(command.ServiceOptionIds, errors);
         if (errors.Count > 0)
             return BookingResult<BookingDto>.Invalid(errors);
@@ -99,6 +103,8 @@ public sealed class BookingService(
             errors["petId"] = ["Thú cưng phải thuộc đúng khách hàng và cả hai hồ sơ phải ACTIVE."];
 
         var options = await GetOptionsAsync(command.ServiceOptionIds!, errors, ct);
+        if (customer is not null)
+            ValidatePetFit(customer, options.Values, errors);
         if (errors.Count > 0)
             return BookingResult<BookingDto>.Invalid(errors);
 
@@ -150,8 +156,12 @@ public sealed class BookingService(
                 if (removed.Any(d => d.Status is BookingDetailStatus.WORKING or BookingDetailStatus.COMPLETED))
                     return BookingResult<BookingDto>.Conflict("Không thể bỏ dịch vụ đang thực hiện hoặc đã hoàn thành.");
 
-                // Đối chiếu tùy chọn với danh mục hiện tại.
+                // Đối chiếu tùy chọn với danh mục hiện tại và với loài, cân nặng của thú cưng.
                 var options = await GetOptionsAsync(command.ServiceOptionIds!, errors, token);
+                var addedOptions = options.Values.Where(o => booking.BookingDetails.All(d => d.ServiceOptionsId != o.Id)).ToArray();
+                if (addedOptions.Length > 0 &&
+                    await customers.GetBookingCustomerAsync(booking.CustomerId, booking.PetId, token) is { } pet)
+                    ValidatePetFit(pet, addedOptions, errors);
                 if (errors.Count > 0)
                     return BookingResult<BookingDto>.Invalid(errors);
 
@@ -193,7 +203,10 @@ public sealed class BookingService(
             var contactName = command.ContactName?.Trim();
             var contactPhone = NormalizePhone(command.ContactPhone);
             if (command.HasBookingTime)
+            {
                 ValidateUtc(command.BookingTime, errors);
+                ValidateNotPast(command.BookingTime, errors);
+            }
             if (command.HasContactName && (string.IsNullOrWhiteSpace(contactName) || contactName.Length > 150))
                 errors["contactName"] = ["Tên liên hệ phải có từ 1 đến 150 ký tự."];
             if (command.HasContactPhone && contactPhone is null)
@@ -335,6 +348,29 @@ public sealed class BookingService(
     {
         if (value is not { Kind: DateTimeKind.Utc } time || time == DateTime.MinValue || time == DateTime.MaxValue)
             errors["bookingTime"] = ["Giờ hẹn phải hợp lệ và ở UTC (hậu tố Z)."];
+    }
+
+    // Giờ hẹn không được ở quá khứ; cho phép lệch đồng hồ nhỏ khi quầy đặt lịch cho khách đang có mặt.
+    private static void ValidateNotPast(DateTime? value, Dictionary<string, string[]> errors)
+    {
+        if (!errors.ContainsKey("bookingTime") && value is { } time && time < DateTime.UtcNow - PastBookingTolerance)
+            errors["bookingTime"] = ["Giờ hẹn không được ở quá khứ."];
+    }
+
+    // BR-RES-05: tùy chọn phải đúng loài của thú cưng; nếu đã biết cân nặng thì phải nằm trong khoảng của tùy chọn.
+    // Thú cưng chưa có cân nặng vẫn đặt được, quầy cân và chọn lại tùy chọn khi tiếp nhận.
+    private static void ValidatePetFit(
+        BookingCustomerDto pet, IEnumerable<BookableServiceOption> options, Dictionary<string, string[]> errors)
+    {
+        var mismatched = options
+            .Where(option =>
+                (option.Species is { } species && !string.Equals(species, pet.Species, StringComparison.OrdinalIgnoreCase)) ||
+                (pet.WeightKg is { } weight && (weight < option.MinWeight || weight > option.MaxWeight)))
+            .Select(option => option.Id)
+            .ToArray();
+        if (mismatched.Length > 0)
+            errors["serviceOptionIds"] =
+                [$"Tùy chọn không phù hợp loài hoặc cân nặng của thú cưng: {string.Join(", ", mismatched)}."];
     }
 
     // Kiểm tra danh sách mã tùy chọn có phần tử, hợp lệ và không trùng.

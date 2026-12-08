@@ -201,6 +201,28 @@ var start = DateTime.UtcNow.Date.AddDays(2).AddHours(9);
 var bookingBody = new { customerId, petId, bookingTime = start, serviceOptionIds = new[] { firstOption, secondOption } };
 await ExpectAsync(Post, bookings, Forbidden, customer, bookingBody);
 await ExpectAsync(Post, bookings, BadRequest, desk, bookingBody with { serviceOptionIds = [firstOption, firstOption] });
+// Giai đoạn 3: trường ngoài hợp đồng, giờ hẹn quá khứ và tùy chọn không khớp loài/cân nặng (BR-GEN-06, BR-RES-05).
+var unknownField = await SendAsync(Post, "/api/categories", manager, new { name = "Unknown field", colour = "red" });
+Require(unknownField.Status == BadRequest, $"Unknown JSON members should return 400, got {(int)unknownField.Status}.");
+var unknownProblem = JsonSerializer.Deserialize<JsonElement>(unknownField.Text);
+RequireProblem(unknownProblem, 400, "ValidationFailed", "Unknown JSON member");
+Require(unknownProblem.GetProperty("errors").TryGetProperty("colour", out _), "The 400 names the unknown member.");
+var pastBooking = await SendAsync(Post, bookings, desk, bookingBody with { bookingTime = DateTime.UtcNow.AddHours(-2) });
+Require(pastBooking.Status == BadRequest &&
+    JsonSerializer.Deserialize<JsonElement>(pastBooking.Text).GetProperty("errors").TryGetProperty("bookingTime", out _),
+    $"A booking in the past should be rejected on bookingTime, got {(int)pastBooking.Status}: {pastBooking.Text}");
+var catOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager,
+    new { serviceId, unitPrice = 90_000, species = "CAT", durationMinutes = 30 }));
+var heavyDogOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager,
+    new { serviceId, unitPrice = 200_000, species = "DOG", minWeight = 10, maxWeight = 40, durationMinutes = 60 }));
+foreach (var unfit in new[] { catOption, heavyDogOption })
+{
+    var mismatch = await SendAsync(Post, bookings, desk, bookingBody with { serviceOptionIds = [firstOption, unfit] });
+    Require(mismatch.Status == BadRequest && mismatch.Text.Contains(unfit.ToString()),
+        $"Option {unfit} does not fit a 4 kg dog and should be rejected, got {(int)mismatch.Status}: {mismatch.Text}");
+    await ExpectAsync(Delete, $"/api/service-options/{unfit}", NoContent, manager);
+}
+Console.WriteLine("PASS Validation: unknown members, past booking time and species/weight fit are rejected.");
 var booked = await ExpectAsync(Post, bookings, Created, desk, bookingBody);
 var bookingId = Id(booked);
 var bookingPath = $"{bookings}/{bookingId}";

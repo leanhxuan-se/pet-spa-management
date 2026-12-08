@@ -1,8 +1,6 @@
 ﻿// Xử lý tra cứu và cập nhật hồ sơ thú cưng.
-using FluentValidation;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Modules.Customer.Domain.Entities;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
@@ -13,8 +11,7 @@ using PetSpa.SharedKernel.Application.Abstractions;
 namespace PetSpa.Modules.Customer.Application.Abstractions
 {
     internal class PetServices(
-        CustomerDbContext db,
-        IServiceProvider serviceProvider): IPetServices
+        CustomerDbContext db): IPetServices
     {
         // Đọc hồ sơ thú cưng theo mã và trả phản hồi tương ứng.
         public async Task<Result<PetResponse>> GetByIdAsync(long petId, CancellationToken ct)
@@ -52,14 +49,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
         // Tạo hồ sơ thú cưng dưới khóa của hồ sơ chủ nuôi đang hoạt động.
         public async Task<Result<PetResponse>> CreateAsync(CreatePetRequest req, CancellationToken ct)
         {
-            // 1. Kiểm tra dữ liệu đầu vào.
-            var validator = serviceProvider.GetRequiredService<IValidator<CreatePetRequest>>();
-            var validationResult = validator.Validate(req);
-            if (!validationResult.IsValid)
-            {
-                return Result<PetResponse>.Unprocessable(validationResult.ToDictionary());
-            }         
-            
+            // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng CreatePetRequestValidator.
             // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var customer = await db.Customers.FromSql(
@@ -106,14 +96,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
         // Khóa hồ sơ thú cưng rồi cập nhật các trường được gửi.
         public async Task<Result<PetResponse>> UpdateAsync(long petId, UpdatePetRequest req, CancellationToken ct)
         {
-            // 1. Kiểm tra dữ liệu đầu vào.
-            var validator = serviceProvider.GetRequiredService<IValidator<UpdatePetRequest>>();
-            var validationResult = validator.Validate(req);
-            if (!validationResult.IsValid)
-            {
-                return Result<PetResponse>.ValidationFailed(validationResult.ToDictionary());
-            }
-
+            // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng UpdatePetRequestValidator.
             // 2. Lấy thông tin thú cưng từ cơ sở dữ liệu.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var pet = await db.Pets.FromSql(

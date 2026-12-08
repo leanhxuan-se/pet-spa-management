@@ -1,5 +1,8 @@
 // Chuẩn hóa mọi phản hồi lỗi của API thành ProblemDetails có "code" và "traceId".
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -21,6 +24,8 @@ internal static class ErrorHandling
                 Activity.Current?.Id ?? context.HttpContext.TraceIdentifier);
         });
         services.AddExceptionHandler<UnhandledExceptionHandler>();
+        // Ném lỗi binding ở mọi môi trường để bộ xử lý bên dưới trả tên trường sai thay vì 400 rỗng.
+        services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         return services;
     }
 
@@ -39,7 +44,7 @@ internal static class ErrorHandling
 }
 
 // Trả 503 khi database tạm không khả dụng, 500 cho lỗi khác; không lộ stack trace, SQL hay secret.
-internal sealed class UnhandledExceptionHandler(
+internal sealed partial class UnhandledExceptionHandler(
     IProblemDetailsService problemDetails,
     ILogger<UnhandledExceptionHandler> logger) : IExceptionHandler
 {
@@ -47,6 +52,9 @@ internal sealed class UnhandledExceptionHandler(
     {
         if (context.Response.HasStarted)
             return false;
+
+        if (exception is BadHttpRequestException badRequest)
+            return await WriteBadRequestAsync(context, badRequest);
 
         int status;
         string code;
@@ -57,12 +65,6 @@ internal sealed class UnhandledExceptionHandler(
                 context.Request.Method, context.Request.Path);
             (status, code, detail) = (StatusCodes.Status503ServiceUnavailable, ProblemCodes.TemporaryFailure,
                 "Hệ thống tạm thời không ghi được dữ liệu. Vui lòng thử lại.");
-        }
-        else if (exception is BadHttpRequestException badRequest)
-        {
-            // Body JSON sai định dạng hoặc thiếu tham số bắt buộc.
-            (status, code, detail) = (badRequest.StatusCode, ProblemCodes.ValidationFailed,
-                "Yêu cầu không đúng định dạng.");
         }
         else
         {
@@ -85,4 +87,39 @@ internal sealed class UnhandledExceptionHandler(
             }
         });
     }
+
+    // Body JSON sai cú pháp, sai kiểu, thiếu trường bắt buộc hoặc có trường ngoài hợp đồng.
+    private async ValueTask<bool> WriteBadRequestAsync(HttpContext context, BadHttpRequestException exception)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (exception.InnerException is JsonException json)
+        {
+            var unmapped = UnmappedProperty().Match(json.Message);
+            if (unmapped.Success)
+                errors[unmapped.Groups[1].Value] = ["Trường này không thuộc hợp đồng API."];
+            else
+                errors[FieldName(json.Path)] = ["Giá trị không đúng định dạng hoặc kiểu dữ liệu."];
+        }
+
+        context.Response.StatusCode = exception.StatusCode;
+        var problem = errors.Count > 0
+            ? new HttpValidationProblemDetails(errors)
+            : new ProblemDetails();
+        problem.Status = exception.StatusCode;
+        problem.Detail = errors.Count > 0 ? errors.Values.First()[0] : "Yêu cầu không đúng định dạng.";
+        problem.Extensions["code"] = ProblemCodes.ValidationFailed;
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = context,
+            Exception = exception,
+            ProblemDetails = problem
+        });
+    }
+
+    // "$.pet.weight" -> "pet.weight"; thiếu đường dẫn thì dùng "body".
+    private static string FieldName(string? path)
+        => string.IsNullOrEmpty(path) || path == "$" ? "body" : path.TrimStart('$', '.');
+
+    [GeneratedRegex("The JSON property '([^']+)' could not be mapped")]
+    private static partial Regex UnmappedProperty();
 }

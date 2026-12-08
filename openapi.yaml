@@ -712,7 +712,7 @@ paths:
       tags: ["Lịch hẹn"]
       summary: "Tạo lịch hẹn"
       operationId: CreateBooking
-      description: "Dành cho receptionist và manager. Cần đúng cặp khách và thú cưng đang ACTIVE cùng các tùy chọn hợp lệ. Lịch giữ đơn giá hiện hành và bản sao liên hệ của khách."
+      description: "Dành cho receptionist và manager. Cần đúng cặp khách và thú cưng đang ACTIVE cùng các tùy chọn hợp lệ. bookingTime không được ở quá khứ (cho phép lệch 5 phút). Mỗi tùy chọn phải đúng loài của thú cưng và, nếu thú cưng đã có cân nặng, cân nặng phải nằm trong khoảng của tùy chọn. Lịch giữ đơn giá hiện hành và bản sao liên hệ của khách."
       requestBody:
         required: true
         content:
@@ -1646,7 +1646,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     BadRequest:
-      description: "Request không hợp lệ. Lỗi theo trường nằm trong errors. code=ValidationFailed, InvalidTimeRange hoặc Inactive."
+      description: "Request không hợp lệ: thiếu hoặc sai trường, sai kiểu dữ liệu, hoặc có trường ngoài hợp đồng. Lỗi theo trường nằm trong errors. code=ValidationFailed, InvalidTimeRange hoặc Inactive."
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/ValidationProblem" }

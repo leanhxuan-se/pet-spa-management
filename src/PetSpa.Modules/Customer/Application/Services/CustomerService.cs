@@ -1,8 +1,6 @@
 // Xử lý tra cứu và cập nhật hồ sơ khách hàng.
-using FluentValidation;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PetSpa.Modules.Customer.Application.Abstractions;
 using PetSpa.Modules.Customer.Domain.Enums;
@@ -16,8 +14,7 @@ using CustomerTable = PetSpa.Modules.Customer.Domain.Entities.Customer;
 namespace PetSpa.Modules.Customer.Application.Services;
 
 internal sealed class CustomerService(
-    CustomerDbContext db,
-    IServiceProvider serviceProvider) : ICustomerService
+    CustomerDbContext db) : ICustomerService
 {
     // Đọc danh sách hồ sơ khách hàng và chuyển sang dữ liệu phản hồi.
     public async Task<Result<List<CustomerResponse>>> GetAsync(CancellationToken ct)
@@ -48,12 +45,6 @@ internal sealed class CustomerService(
     // Kiểm tra dữ liệu và lưu hồ sơ khách hàng mới.
     public async Task<Result<CustomerResponse>> CreateAsync(CreateCustomerRequest req, CancellationToken ct)
     {
-        // Kiểm tra yêu cầu bằng bộ quy tắc tạo khách hàng.
-        var validator = serviceProvider.GetRequiredService<IValidator<CreateCustomerRequest>>();
-        var validation = await validator.ValidateAsync(req, ct);
-        if (!validation.IsValid)
-            return Result<CustomerResponse>.Unprocessable(validation.ToDictionary());
-
         // Chuẩn hóa thông tin liên hệ và tạo hồ sơ trước khi lưu.
         var customer = new CustomerTable
         {
@@ -72,12 +63,6 @@ internal sealed class CustomerService(
     // Cập nhật các trường được gửi và làm mới dấu quyền nếu trạng thái đổi.
     public async Task<Result<CustomerResponse>> UpdateAsync(long id, UpdateCustomerRequest req, CancellationToken ct)
     {
-        // Kiểm tra các trường được gửi trong yêu cầu cập nhật.
-        var validator = serviceProvider.GetRequiredService<IValidator<UpdateCustomerRequest>>();
-        var validation = await validator.ValidateAsync(req, ct);
-        if (!validation.IsValid)
-            return Result<CustomerResponse>.Unprocessable(validation.ToDictionary());
-
         // Đọc hồ sơ khách hàng cùng danh sách thú cưng.
         var customer = await db.Customers.Include(x => x.Pets).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (customer is null)

@@ -31,11 +31,13 @@ public static class CustomerEndpoints
             .Produces<CustomerResponse>()
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);
         group.MapPost("/", CreateCustomerAsync).WithName("CreateCustomer")
+            .WithValidation<CreateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
             .Produces<CustomerResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
         group.MapPut("/{id:long}", UpdateCustomerAsync).WithName("UpdateCustomer")
+            .WithValidation<UpdateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
             .Produces<CustomerResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status409Conflict)

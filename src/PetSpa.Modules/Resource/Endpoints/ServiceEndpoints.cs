@@ -7,6 +7,7 @@ using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Application.Services;
 using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.Modules.Resource.Endpoints.Responses;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
@@ -22,10 +23,10 @@ public static class ServiceEndpoints
             .Produces(StatusCodes.Status404NotFound).AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetServiceById").Produces<ServiceResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateService")
-            .Produces<ServiceResponse>(StatusCodes.Status201Created).ProducesValidationProblem()
+            .Produces<ServiceResponse>(StatusCodes.Status201Created).WithValidation<SaveServiceRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapPut("/{id:long}", UpdateAsync).WithName("UpdateService")
-            .Produces<ServiceResponse>().ProducesValidationProblem()
+            .Produces<ServiceResponse>().WithValidation<SaveServiceRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapDelete("/{id:long}", DeleteAsync).WithName("DeleteService")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).RequireResourceManager();

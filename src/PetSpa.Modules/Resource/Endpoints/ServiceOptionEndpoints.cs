@@ -8,6 +8,7 @@ using PetSpa.Modules.Resource.Application.Services;
 using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.Modules.Resource.Endpoints.Responses;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
@@ -23,10 +24,10 @@ public static class ServiceOptionEndpoints
             .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetServiceOptionById").Produces<ServiceOptionResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateServiceOption")
-            .Produces<ServiceOptionResponse>(StatusCodes.Status201Created).ProducesValidationProblem()
+            .Produces<ServiceOptionResponse>(StatusCodes.Status201Created).WithValidation<SaveServiceOptionRequest>()
             .Produces(StatusCodes.Status404NotFound).RequireResourceManager();
         group.MapPut("/{id:long}", UpdateAsync).WithName("UpdateServiceOption")
-            .Produces<ServiceOptionResponse>().ProducesValidationProblem()
+            .Produces<ServiceOptionResponse>().WithValidation<SaveServiceOptionRequest>()
             .Produces(StatusCodes.Status404NotFound).RequireResourceManager();
         group.MapDelete("/{id:long}", DeleteAsync).WithName("DeleteServiceOption")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).RequireResourceManager();

@@ -1,7 +1,6 @@
 // Xử lý quản lý giá, thời lượng và điều kiện áp dụng của tùy chọn dịch vụ.
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
-using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
 
@@ -51,10 +50,7 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
         long serviceId, Species species, decimal? minWeight, decimal? maxWeight,
         int durationMinutes, decimal unitPrice, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = Validate(serviceId, species, minWeight, maxWeight, durationMinutes, unitPrice, status);
-        if (errors.Count > 0)
-            return ResourceResult<ServiceOptionDto>.Invalid(errors);
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         if (await services.GetByIdAsync(serviceId, ct) is null)
             return ResourceResult<ServiceOptionDto>.NotFound("Không tìm thấy dịch vụ.");
 
@@ -77,11 +73,7 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
         long id, long serviceId, Species species, decimal? minWeight, decimal? maxWeight,
         int durationMinutes, decimal unitPrice, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = Validate(serviceId, species, minWeight, maxWeight, durationMinutes, unitPrice, status);
-        if (errors.Count > 0)
-            return ResourceResult<ServiceOptionDto>.Invalid(errors);
-
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         // 2. Lấy thông tin tùy chọn dịch vụ.
         var option = await repository.GetByIdAsync(id, ct);
         if (option is null)
@@ -119,33 +111,5 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
         await repository.SaveChangesAsync(ct);
         // 4. Trả kết quả xử lý.
         return ResourceResult<bool>.Success(true);
-    }
-
-    // Kiểm tra dịch vụ cha, loài, khoảng cân nặng, thời lượng, giá và trạng thái tùy chọn.
-    private static Dictionary<string, string[]> Validate(
-        long serviceId, Species species, decimal? minWeight, decimal? maxWeight,
-        int durationMinutes, decimal unitPrice, ResourceStatus status)
-    {
-        // 1. Kiểm tra dịch vụ, trạng thái và loài thú cưng.
-        var errors = new Dictionary<string, string[]>();
-        ResourceValidation.ParentId(serviceId, "ServiceId", errors);
-        ResourceValidation.Status(status, errors);
-        if (!Enum.IsDefined(species))
-            errors["Species"] = ["Loài thú cưng không hợp lệ."];
-        // 2. Kiểm tra giới hạn cân nặng.
-        if (minWeight is < 0 or > 9999.99m ||
-            (minWeight.HasValue && decimal.Round(minWeight.Value, 2) != minWeight.Value))
-            errors["MinWeight"] = ["Cân nặng phải từ 0 đến 9999.99 kg và tối đa 2 chữ số thập phân."];
-        if (maxWeight is < 0 or > 9999.99m ||
-            (maxWeight.HasValue && decimal.Round(maxWeight.Value, 2) != maxWeight.Value))
-            errors["MaxWeight"] = ["Cân nặng phải từ 0 đến 9999.99 kg và tối đa 2 chữ số thập phân."];
-        if (minWeight.HasValue && maxWeight.HasValue && minWeight.Value > maxWeight.Value)
-            errors["MaxWeight"] = ["Cân nặng tối đa phải lớn hơn hoặc bằng cân nặng tối thiểu."];
-        // 3. Kiểm tra thời lượng và đơn giá.
-        if (durationMinutes <= 0)
-            errors["DurationMinutes"] = ["Thời lượng phải lớn hơn 0 phút."];
-        if (unitPrice is < 0 or > 9999999999999999.99m || decimal.Round(unitPrice, 2) != unitPrice)
-            errors["UnitPrice"] = ["Đơn giá phải từ 0 đến 9999999999999999.99 VND và tối đa 2 chữ số thập phân."];
-        return errors;
     }
 }

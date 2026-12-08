@@ -7,6 +7,7 @@ using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Application.Services;
 using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.Modules.Resource.Endpoints.Responses;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
@@ -21,10 +22,10 @@ public static class CategoryEndpoints
         group.MapGet("/", ListAsync).WithName("GetCategories").Produces<IReadOnlyList<CategoryResponse>>().AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetCategoryById").Produces<CategoryResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateCategory")
-            .Produces<CategoryResponse>(StatusCodes.Status201Created).ProducesValidationProblem()
+            .Produces<CategoryResponse>(StatusCodes.Status201Created).WithValidation<CreateCategoryRequest>()
             .Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapPut("/{id:long}", UpdateAsync).WithName("UpdateCategory")
-            .Produces<CategoryResponse>().ProducesValidationProblem()
+            .Produces<CategoryResponse>().WithValidation<UpdateCategoryRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapDelete("/{id:long}", DeleteAsync).WithName("DeleteCategory")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).RequireResourceManager();

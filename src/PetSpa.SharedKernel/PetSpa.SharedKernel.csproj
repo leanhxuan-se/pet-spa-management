@@ -9,7 +9,8 @@
 
   <!-- Khai báo các gói NuGet cần dùng. -->
   <ItemGroup>
-    <PackageReference Include="FluentValidation" Version="12.1.1" />
+    <PackageReference Include="FluentValidation" Version="12.2.0" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
   </ItemGroup>
 
   <!-- Dùng kiểu HTTP của ASP.NET Core để mọi module trả lỗi cùng một định dạng. -->
