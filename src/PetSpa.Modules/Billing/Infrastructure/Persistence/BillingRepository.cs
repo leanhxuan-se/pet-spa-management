@@ -7,10 +7,11 @@ using PetSpa.Modules.Billing.Application.Dtos;
 using PetSpa.Modules.Billing.Domain.Entities;
 using PetSpa.Modules.Billing.Infrastructure.Persistence.Configurations;
 using PetSpa.SharedKernel.Application.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace PetSpa.Modules.Billing.Infrastructure.Persistence;
 
-internal sealed class BillingRepository(BillingDbContext db) : IBillingRepository
+internal sealed class BillingRepository(BillingDbContext db, ILogger<BillingRepository> logger) : IBillingRepository
 {
     public Task<Invoice?> FindActiveAsync(long bookingId, CancellationToken ct)
         => Details().AsNoTracking().Where(Invoice.ActiveForBookings([bookingId])).SingleOrDefaultAsync(ct);
@@ -77,10 +78,13 @@ internal sealed class BillingRepository(BillingDbContext db) : IBillingRepositor
             ConstraintName: PaymentConfiguration.IdempotencyIndex or PaymentConfiguration.TransactionReferenceIndex
         })
         {
+            logger.LogWarning("Payment for invoice {InvoiceId} rolled back: {Constraint} already used by another payment.",
+                id, ((PostgresException)error.InnerException!).ConstraintName);
             return Result<T>.Conflict("Idempotency-Key hoặc mã giao dịch đã được sử dụng.");
         }
         catch (Exception error) when (IsTransient(error))
         {
+            logger.LogWarning(error, "Invoice {InvoiceId} change rolled back after a transient database error.", id);
             return Result<T>.ServiceUnavailable("Tạm thời không thể lưu hóa đơn. Vui lòng thử lại.");
         }
         finally

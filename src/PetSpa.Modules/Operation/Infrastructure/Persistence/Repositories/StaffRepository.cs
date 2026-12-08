@@ -8,6 +8,8 @@ using Mapster;
 
 using Microsoft.EntityFrameworkCore;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
+using PetSpa.SharedKernel.Http;
 
 
 
@@ -17,14 +19,14 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     internal class StaffRepository(OperationDbContext db): IStaffRepository
     {
         
-        // Đọc danh sách nhân viên.
-        public async Task<List<StaffResponse>> GetAsync(CancellationToken ct)
-        {
-            var staffList = await db.Staffs
+        // Đọc một trang nhân viên theo mã tăng dần; đọc thêm một người để biết còn trang sau.
+        public Task<List<StaffResponse>> GetPageAsync(PageWindow window, CancellationToken ct)
+            => db.Staffs
+                .AsNoTracking()
+                .OrderBy(st => st.Id)
+                .Skip(window.Skip).Take(window.Take)
                 .ProjectToType<StaffResponse>()
                 .ToListAsync(ct);
-            return staffList;
-        }
         // Đọc nhân viên theo mã và trả kết quả tìm thấy.
         public async Task<StaffResponse?> GetByIdAsync(long id, CancellationToken ct)
         {

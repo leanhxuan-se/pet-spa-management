@@ -1,5 +1,6 @@
 ﻿// Lưu hồ sơ thú cưng, chủ nuôi, đặc điểm và ghi chú chăm sóc.
 using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Domain.Entities
 {
@@ -7,7 +8,7 @@ namespace PetSpa.Modules.Customer.Domain.Entities
     {
         public long Id { get; set; }
 
-        public long CustomersId { get; set; }
+        public long CustomerId { get; set; }
         // // reference to get Customer from Pet, obligated for a 1 (Customer) : N (pet) relationship, will not create Customer column in database
         public Customer Customer { get; set; } = null!;
         public string Name { get; set; } = string.Empty;

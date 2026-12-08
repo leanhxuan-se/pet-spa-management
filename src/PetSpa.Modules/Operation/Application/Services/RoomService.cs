@@ -6,19 +6,21 @@ using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Application.Services
 {
     internal class RoomService(IRoomRepository roomRepository)
     {
         // Lấy danh sách phòng theo quyền điều phối vận hành.
-        public async Task<Result<List<RoomResponse>>> GetAllRoom(ClaimsPrincipal currentUser, CancellationToken ct)
+        public async Task<Result<CursorPage<RoomResponse>>> GetAllRoom(
+            PageWindow window, ClaimsPrincipal currentUser, CancellationToken ct)
         {
             if (!currentUser.CanManageOperations())
-                return Result<List<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền xem thông tin phòng.");
+                return Result<CursorPage<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền xem thông tin phòng.");
 
-            var response = await roomRepository.GetAsync(ct);
-            return Result<List<RoomResponse>>.Success(response);
+            var rooms = await roomRepository.GetPageAsync(window, ct);
+            return Result<CursorPage<RoomResponse>>.Success(CursorPaging.ToPage(rooms, window));
         }
 
         // Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.

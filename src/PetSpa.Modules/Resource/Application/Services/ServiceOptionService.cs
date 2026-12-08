@@ -3,6 +3,8 @@ using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
@@ -15,7 +17,8 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
 
     // Đọc danh sách tùy chọn dịch vụ.
     public async Task<ResourceResult<IReadOnlyList<ServiceOptionDto>>> ListAsync(
-        long? serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null)
+        long? serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null,
+        PageWindow? window = null)
     {
         // Kiểm tra loài và cân nặng dùng để lọc.
         var errors = new Dictionary<string, string[]>();
@@ -31,7 +34,7 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
             return ResourceResult<IReadOnlyList<ServiceOptionDto>>.NotFound("Không tìm thấy dịch vụ.");
 
         // 1. Lấy thông tin tùy chọn dịch vụ.
-        var options = await repository.ListAsync(serviceId, ct, activeOnly, species, weight);
+        var options = await repository.ListAsync(serviceId, ct, activeOnly, species, weight, window);
         // 2. Trả kết quả xử lý.
         return ResourceResult<IReadOnlyList<ServiceOptionDto>>.Success(options.Select(ToDto).ToList());
     }

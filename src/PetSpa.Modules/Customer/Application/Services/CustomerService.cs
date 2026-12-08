@@ -10,6 +10,8 @@ using PetSpa.Modules.Customer.Infrastructure.Persistence;
 using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
 using PetSpa.SharedKernel.Application.Abstractions;
 using CustomerTable = PetSpa.Modules.Customer.Domain.Entities.Customer;
+using PetSpa.SharedKernel.Domain;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Application.Services;
 
@@ -17,16 +19,17 @@ internal sealed class CustomerService(
     CustomerDbContext db) : ICustomerService
 {
     // Đọc danh sách hồ sơ khách hàng và chuyển sang dữ liệu phản hồi.
-    public async Task<Result<List<CustomerResponse>>> GetAsync(CancellationToken ct)
+    public async Task<Result<CursorPage<CustomerResponse>>> GetAsync(PageWindow window, CancellationToken ct)
     {
         var customers = await db.Customers.AsNoTracking()
             .Where(x => x.Status == CustomerStatus.ACTIVE)
+            .OrderBy(x => x.Id)
+            .Skip(window.Skip).Take(window.Take)
             .ProjectToType<CustomerResponse>()
             .ToListAsync(ct);
 
-        return customers.Count == 0
-            ? Result<List<CustomerResponse>>.NotFound("Customers not found")
-            : Result<List<CustomerResponse>>.Success(customers);
+        // Trang rỗng vẫn là kết quả hợp lệ (200 với items rỗng).
+        return Result<CursorPage<CustomerResponse>>.Success(CursorPaging.ToPage(customers, window));
     }
 
     // Đọc khách hàng theo mã và trả kết quả tìm thấy.
@@ -78,7 +81,7 @@ internal sealed class CustomerService(
         }
         customer.FullName = req.FullName?.Trim() ?? customer.FullName;
         customer.Phone = req.Phone is null ? customer.Phone : CustomerContact.NormalizePhone(req.Phone);
-        customer.AvtURL = req.AvtURL?.Trim() ?? customer.AvtURL;
+        customer.AvatarUrl = req.AvatarUrl?.Trim() ?? customer.AvatarUrl;
         if (!string.IsNullOrWhiteSpace(req.Note))
             customer.Note = req.Note;
         if (req.HasEmail)

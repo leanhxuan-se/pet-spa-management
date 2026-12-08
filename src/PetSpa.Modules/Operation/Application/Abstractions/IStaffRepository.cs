@@ -1,13 +1,14 @@
 // Khai báo các thao tác truy vấn và ghi dữ liệu nhân viên mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.Modules.Operation.Endpoints.Requests;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Application.Abstractions
 {
     internal interface IStaffRepository
     {
         // Đọc danh sách nhân viên.
-        Task<List<StaffResponse>> GetAsync(CancellationToken ct);
+        Task<List<StaffResponse>> GetPageAsync(PageWindow window, CancellationToken ct);
         // Đọc nhân viên theo mã và trả kết quả tìm thấy.
         Task<StaffResponse?> GetByIdAsync(long id, CancellationToken ct);
         // Tạo và lưu nhân viên.

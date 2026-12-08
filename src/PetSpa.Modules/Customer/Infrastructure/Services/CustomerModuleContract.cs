@@ -10,16 +10,12 @@ namespace PetSpa.Modules.Customer.Infrastructure.Services;
 
 internal sealed class CustomerModuleContract(CustomerDbContext db) : ICustomerModule
 {
-    // Kiểm tra thú cưng thuộc khách hàng và cả hai hồ sơ còn hoạt động.
-    public Task<bool> PetBelongsToCustomerAsync(long petId, long customerId, CancellationToken ct)
-        => FindActivePair(customerId, petId).AnyAsync(ct);
-
     // Lấy thông tin chủ nuôi và thú cưng đang hoạt động để tạo lịch hẹn.
     public Task<BookingCustomerDto?> GetBookingCustomerAsync(
         long customerId, long petId, CancellationToken cancellationToken = default)
         => FindActivePair(customerId, petId)
             .Select(p => new BookingCustomerDto(
-                p.CustomersId, p.Id, p.Customer.FullName, p.Customer.Phone, p.Species.ToString(), p.Weight))
+                p.CustomerId, p.Id, p.Customer.FullName, p.Customer.Phone, p.Species.ToString(), p.Weight))
             .SingleOrDefaultAsync(cancellationToken);
 
     // Lấy tên và số điện thoại của khách hàng đang hoạt động để điền liên hệ lịch hẹn.
@@ -31,6 +27,6 @@ internal sealed class CustomerModuleContract(CustomerDbContext db) : ICustomerMo
 
     // Tạo truy vấn xác minh thú cưng thuộc đúng khách hàng và cả hai còn hoạt động.
     private IQueryable<Pet> FindActivePair(long customerId, long petId)
-        => db.Pets.AsNoTracking().Where(p => p.Id == petId && p.CustomersId == customerId &&
+        => db.Pets.AsNoTracking().Where(p => p.Id == petId && p.CustomerId == customerId &&
             p.Status == PetStatus.ACTIVE && p.Customer.Status == CustomerStatus.ACTIVE);
 }

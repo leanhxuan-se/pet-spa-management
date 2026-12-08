@@ -39,6 +39,26 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 - **Cách khai báo:** mọi route dùng một chính sách có tên trong `AuthorizationPolicies`. Không dùng `RequireAuthorization()` rỗng, `RequireRole` hay lambda. Mỗi chính sách gọi đúng helper trong `ClaimsPrincipalExtensions` mà service dùng, nên route và service không lệch nhau. Architecture test và ServerTests chặn việc thêm route vi phạm.
 - **Áp dụng nghiệp vụ:** ghi phòng chỉ cho manager (OPS-01). Ghi `specialNote` chỉ cho receptionist trên mọi đường (BR-CUS-08, BR-OPS-11). Manager vẫn tạo và sửa thú cưng nhưng không được gửi trường `specialNote`.
 
+## D-07. Phân trang bằng cursor theo vị trí
+
+- **Thiết kế gốc:** BOOK-07 và OPS-03 dùng `nextCursor`; các danh sách khác (khách hàng, nhân viên, phòng, danh mục) không nói cách phân trang.
+- **Hiện tại:** `GET /api/customers`, `/api/staff`, `/api/rooms`, `/api/categories`, `/api/services` và `/api/service-options` trả `{ items, nextCursor }`, nhận `cursor` và `pageSize` (1–100, mặc định 50). Cursor là chuỗi mờ mã hóa vị trí, nên giữ được thứ tự theo tên của danh mục và dịch vụ. `GET /api/services/{serviceId}/options` và danh sách thú cưng của một khách vẫn trả mảng vì luôn nhỏ.
+- **Đánh đổi:** cursor theo vị trí có thể lặp hoặc bỏ sót một phần tử nếu có bản ghi được thêm hoặc xóa giữa hai lần tải trang. Booking và hóa đơn vẫn dùng keyset cursor riêng vì cần thứ tự ổn định cho màn hình quầy.
+
+## D-08. Khóa tạm khi đăng nhập sai
+
+- **Thiết kế gốc:** BR-AUTH-01 chỉ yêu cầu tài khoản ACTIVE và mật khẩu đúng.
+- **Hiện tại:** 5 lần sai liên tiếp thì tài khoản bị chặn đăng nhập mới trong 15 phút (`failed_login_count`, `locked_until_utc`). API vẫn trả 401 như sai mật khẩu để không lộ tài khoản có tồn tại hay không. Đăng nhập đúng, đặt lại mật khẩu hoặc bật lại tài khoản thì đếm lại từ 0.
+- **Lý do giữ phiên đang dùng:** khóa không thu hồi token hiện có, để người cố đoán mật khẩu không đá được chủ tài khoản ra khỏi phiên đang làm việc. Muốn thu hồi phiên thì quản lý tắt tài khoản.
+
+## D-09. Thay đổi hợp đồng API cho client (giai đoạn 5)
+
+- `PUT /api/customers/{id}` và `PUT /api/pets/{id}` trả 200 thay vì 201. Danh sách khách rỗng trả 200 thay vì 404.
+- Trường JSON đổi tên: `customersId` thành `customerId` (tạo và đọc thú cưng), `avtURL` thành `avatarUrl` (khách hàng). Cột database giữ nguyên.
+- Route mới `/api/rooms` và `PATCH /api/bookings/{id}`. Route cũ `/api/room` và `PATCH /api/booking/{id}` vẫn chạy, đánh dấu deprecated trong OpenAPI và trả header `Deprecation: true` kèm `Link` tới route mới. Gỡ route cũ khi WPF đã chuyển xong.
+- Sáu danh sách ở D-07 đổi từ mảng sang trang.
+- Enum `Species` và `Gender` dùng chung ở SharedKernel. Giá trị JSON không đổi.
+
 ---
 
 Khi thêm một điểm lệch mới, ghi mục `D-xx` theo cùng khuôn: thiết kế gốc, cách làm hiện tại, lý do, kèm đánh đổi nếu có.

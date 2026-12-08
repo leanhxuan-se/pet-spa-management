@@ -2,6 +2,7 @@
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Application.Abstractions
 {
@@ -9,6 +10,9 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
     {
         // Đọc danh sách phòng dịch vụ.
         Task<List<RoomResponse>> GetAsync(CancellationToken ct);
+
+        // Đọc một trang phòng theo mã tăng dần.
+        Task<List<RoomResponse>> GetPageAsync(PageWindow window, CancellationToken ct);
         // Tạo và lưu phòng dịch vụ.
         Task<List<RoomResponse>> CreateAsync(CreateRoomRequest request, CancellationToken ct);
         // Cập nhật dữ liệu được gửi cho phòng dịch vụ.

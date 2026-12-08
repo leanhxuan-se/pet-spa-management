@@ -1,12 +1,13 @@
 // Khai báo các thao tác truy vấn và ghi dữ liệu danh mục dịch vụ mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Resource.Domain.Entities;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Abstractions;
 
 public interface ICategoryRepository
 {
     // Đọc danh sách danh mục dịch vụ.
-    Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct);
+    Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct, PageWindow? window = null);
     // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     Task<Category?> GetByIdAsync(long id, CancellationToken ct);
     // Kiểm tra cả bản ghi ngừng hoạt động vì chỉ mục duy nhất áp dụng cho toàn bảng.

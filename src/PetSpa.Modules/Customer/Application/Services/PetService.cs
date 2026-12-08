@@ -7,6 +7,7 @@ using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.Modules.Customer.Infrastructure.Persistence;
 using PetSpa.SharedKernel.Application.Abstractions;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Abstractions
 {
@@ -53,24 +54,24 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var customer = await db.Customers.FromSql(
-                    $"""SELECT * FROM customer.customer WHERE "Id" = {req.CustomersId} FOR SHARE""")
+                    $"""SELECT * FROM customer.customer WHERE "Id" = {req.CustomerId} FOR SHARE""")
                 .AsNoTracking()
                 .SingleOrDefaultAsync(ct);
 
             if(customer is null)
             {
-                return Result<PetResponse>.NotFound($"Customer with id {req.CustomersId} not found");
+                return Result<PetResponse>.NotFound($"Customer with id {req.CustomerId} not found");
             }
 
             if (customer.Status != CustomerStatus.ACTIVE)
             {
-                return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {req.CustomersId} is inactive");
+                return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {req.CustomerId} is inactive");
             }
 
             // 3. Tạo thông tin thú cưng mới.
             var pet = new Pet
             {
-                CustomersId = req.CustomersId,
+                CustomerId = req.CustomerId,
                 Name = req.Name.Trim(),
                 Species = req.Species!.Value,
                 Gender = req.Gender,

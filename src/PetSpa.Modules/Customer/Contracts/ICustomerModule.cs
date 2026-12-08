@@ -5,9 +5,6 @@ namespace PetSpa.Modules.Customer.Contracts;
 
 public interface ICustomerModule
 {
-    // Kiểm tra thú cưng thuộc khách hàng.
-    Task<bool> PetBelongsToCustomerAsync(long petId, long customerId, CancellationToken ct);
-
     // Lấy thông tin chủ nuôi và thú cưng đang hoạt động để tạo lịch hẹn.
     Task<BookingCustomerDto?> GetBookingCustomerAsync(
         long customerId, long petId, CancellationToken cancellationToken = default);

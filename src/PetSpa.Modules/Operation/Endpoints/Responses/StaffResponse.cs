@@ -4,6 +4,7 @@ using PetSpa.Modules.Operation.Domain.Enums;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses
 {

@@ -54,7 +54,14 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    }
    ```
 
-2. Điền `ConnectionStrings:DefaultConnection` và `Jwt:SigningKey` (tối thiểu 32 byte) trong `src/PetSpa.Api/appsettings.json`. Biến môi trường của tiến trình có thể ghi đè giá trị trong tệp, ví dụ `Jwt__SigningKey`.
+2. Điền `ConnectionStrings:DefaultConnection` và `Jwt:SigningKey` (tối thiểu 32 byte). Nên để hai giá trị bí mật này trong user-secrets thay vì `appsettings.json`:
+
+   ```powershell
+   dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=...;Password=..." --project src/PetSpa.Api
+   dotnet user-secrets set "Jwt:SigningKey" "<chuỗi ngẫu nhiên ít nhất 32 byte>" --project src/PetSpa.Api
+   ```
+
+   Trên server, dùng biến môi trường (`ConnectionStrings__DefaultConnection`, `Jwt__SigningKey`) hoặc App Settings của Azure. `appsettings.json` đã bị Git bỏ qua, nhưng không nên giữ secret thật trong đó lâu dài.
 3. [Áp dụng migration](#khởi-tạo-cơ-sở-dữ-liệu) nếu cần sử dụng các API truy cập dữ liệu. `GET /health` có thể chạy trước bước này, miễn là ứng dụng đã có cấu hình kết nối và JWT hợp lệ.
 4. Khởi động ứng dụng.
 
@@ -68,6 +75,10 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    curl.exe -i http://localhost:5052/health
    curl.exe -i http://localhost:5052/health/ready
    ```
+
+CORS chỉ cần cho client chạy trong trình duyệt; WPF không bị CORS chặn. Ở Development mọi nguồn đều được phép. Ở môi trường khác chỉ các nguồn trong `Cors:AllowedOrigins`.
+
+Mỗi phản hồi có header `X-Correlation-ID`, trùng với `traceId` trong ProblemDetails. Client có thể gửi header này để nối log WPF với log server. Ngoài Development, log ghi dạng JSON và mỗi dòng có `CorrelationId`. Log request chỉ gồm phương thức, đường dẫn, mã trạng thái và thời gian; không ghi body, query string, số điện thoại hay mật khẩu.
 
 Ở môi trường Development, mở Swagger UI tại `http://localhost:5052/swagger` hoặc lấy JSON OpenAPI tại `http://localhost:5052/openapi/v1.json`. WPF dùng `http://localhost:5052` làm URL gốc khi chạy cùng máy theo profile HTTP. Có thể thử các request bằng [PetSpa.Api.http](src/PetSpa.Api/PetSpa.Api.http).
 

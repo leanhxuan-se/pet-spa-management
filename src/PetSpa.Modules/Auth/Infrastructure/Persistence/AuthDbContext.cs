@@ -27,6 +27,7 @@ internal sealed class AuthDbContext(DbContextOptions<AuthDbContext> options) : D
         account.Property(x => x.IsEnabled).HasColumnName("is_enabled").HasDefaultValue(true);
         account.Property(x => x.TokenVersion).HasColumnName("token_version").HasDefaultValue(0L).IsConcurrencyToken();
         account.Property(x => x.LockedUntilUtc).HasColumnName("locked_until_utc");
+        account.Property(x => x.FailedLoginCount).HasColumnName("failed_login_count").HasDefaultValue(0);
         account.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
         account.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasDefaultValueSql("now()");
         account.Property(x => x.LastLoginAt).HasColumnName("last_login_at");

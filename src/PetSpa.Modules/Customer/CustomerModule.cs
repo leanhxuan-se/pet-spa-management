@@ -37,7 +37,6 @@ public static class CustomerModule
         // 2. Đăng ký các dịch vụ cần sử dụng.
 
         // Đăng ký các interface và dịch vụ liên quan đến CustomerModule
-        services.AddScoped<ICustomerContract, CustomerContract>();
         services.AddScoped<IPetServices, PetServices>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ICustomerAuthProfiles, CustomerAuthProfiles>();

@@ -3,15 +3,16 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Domain.Entities;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
 
 public class CategoryRepository(ResourceDbContext db) : ICategoryRepository
 {
     // Đọc danh sách danh mục dịch vụ.
-    public async Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct, PageWindow? window = null)
         => await db.Categories.AsNoTracking()
-            .OrderBy(c => c.Name).ThenBy(c => c.Id).ToListAsync(ct);
+            .OrderBy(c => c.Name).ThenBy(c => c.Id).ApplyWindow(window).ToListAsync(ct);
 
     // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     public Task<Category?> GetByIdAsync(long id, CancellationToken ct)

@@ -3,6 +3,7 @@ using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
@@ -13,8 +14,8 @@ public class CategoryService(ICategoryRepository repository)
         => new(category.Id, category.Name, category.Description, category.Status);
 
     // Đọc danh sách danh mục dịch vụ.
-    public async Task<IReadOnlyList<CategoryDto>> ListAsync(CancellationToken ct)
-        => (await repository.ListAsync(ct)).Select(ToDto).ToList();
+    public async Task<IReadOnlyList<CategoryDto>> ListAsync(CancellationToken ct, PageWindow? window = null)
+        => (await repository.ListAsync(ct, window)).Select(ToDto).ToList();
 
     // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     public async Task<ResourceResult<CategoryDto>> GetByIdAsync(long id, CancellationToken ct)

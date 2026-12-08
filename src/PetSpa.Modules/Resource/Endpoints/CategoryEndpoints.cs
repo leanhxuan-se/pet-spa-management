@@ -19,7 +19,8 @@ public static class CategoryEndpoints
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
         var group = app.MapGroup("/api/categories").WithTags("Categories");
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
-        group.MapGet("/", ListAsync).WithName("GetCategories").Produces<IReadOnlyList<CategoryResponse>>().AllowAnonymous();
+        group.MapGet("/", ListAsync).WithName("GetCategories").Produces<CursorPage<CategoryResponse>>()
+            .ProducesValidationProblem().AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetCategoryById").Produces<CategoryResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateCategory")
             .Produces<CategoryResponse>(StatusCodes.Status201Created).WithValidation<CreateCategoryRequest>()
@@ -33,8 +34,14 @@ public static class CategoryEndpoints
     }
 
     // Đọc danh sách danh mục dịch vụ.
-    public static async Task<IResult> ListAsync(CategoryService service, CancellationToken ct)
-        => Results.Ok((await service.ListAsync(ct)).Select(ToResponse).ToList());
+    public static async Task<IResult> ListAsync(string? cursor, int? pageSize, CategoryService service, CancellationToken ct)
+    {
+        if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+            return ApiProblems.Validation(errors);
+
+        var categories = (await service.ListAsync(ct, window)).Select(ToResponse).ToList();
+        return Results.Ok(CursorPaging.ToPage(categories, window));
+    }
 
     // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     public static async Task<IResult> GetByIdAsync(long id, CategoryService service, CancellationToken ct)

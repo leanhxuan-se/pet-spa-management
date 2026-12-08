@@ -97,7 +97,7 @@ internal static class ServerScenario
         var customerId = Id(await ExpectAsync(Post, customers, Created, desk, new { fullName = "Pet owner", phone = customerPhone }));
         var otherId = Id(await ExpectAsync(Post, customers, Created, desk, new { fullName = "Other owner", phone = "0900000012" }));
         var petId = Id(await ExpectAsync(Post, $"{customers}/{customerId}/pets", Created, desk,
-            new { customersId = customerId, name = "Pixel", species = "DOG", weight = 4, height = 25 }));
+            new { customerId = customerId, name = "Pixel", species = "DOG", weight = 4, height = 25 }));
         var activation = await ExpectAsync(Post, $"/api/auth/customers/{customerId}/activation", OK, desk);
         var activationToken = activation.GetProperty("activationToken").GetString();
         await ExpectAsync(Post, "/api/auth/register", BadRequest,
@@ -128,21 +128,21 @@ internal static class ServerScenario
             "The receptionist opens the customer list and the signed-in owner opens their own pets.");
         var profilePath = $"{customers}/{customerId}";
         await ExpectAsync(Put, profilePath, Forbidden, customer, new { status = "INACTIVE" });
-        Require((await ExpectAsync(Put, profilePath, Created, customer, new { fullName = "Pet owner updated" }))
+        Require((await ExpectAsync(Put, profilePath, OK, customer, new { fullName = "Pet owner updated" }))
             .GetProperty("fullName").GetString() == "Pet owner updated", "The customer can update their own profile.");
         var petPath = $"/api/pets/{petId}";
         await ExpectAsync(Put, petPath, Forbidden, customer, new { name = "Forbidden change", specialNote = (string?)null });
-        Require((await ExpectAsync(Put, petPath, Created, desk, new { name = "Pixel updated" }))
+        Require((await ExpectAsync(Put, petPath, OK, desk, new { name = "Pixel updated" }))
             .GetProperty("name").GetString() == "Pixel updated", "The receptionist can edit the pet profile.");
         await ExpectAsync(Put, petPath + "/special-note", Forbidden, customer, new { specialNote = "Forbidden note" });
         // BR-CUS-08, BR-OPS-11: chỉ lễ tân ghi specialNote; quản lý vẫn sửa được các trường khác của thú cưng.
         await ExpectAsync(Put, petPath + "/special-note", Forbidden, staff, new { specialNote = "Staff role probe" });
         await ExpectAsync(Put, petPath + "/special-note", Forbidden, manager, new { specialNote = "Manager note" });
         await ExpectAsync(Put, petPath, Forbidden, manager, new { name = "Manager edit", specialNote = (string?)null });
-        Require((await ExpectAsync(Put, petPath, Created, manager, new { name = "Pixel updated" }))
+        Require((await ExpectAsync(Put, petPath, OK, manager, new { name = "Pixel updated" }))
             .GetProperty("name").GetString() == "Pixel updated", "The manager can edit pet fields other than the care note.");
         await ExpectAsync(Post, $"{customers}/{otherId}/pets", Forbidden, manager,
-            new { customersId = otherId, name = "Noted pet", species = "CAT", specialNote = (string?)null });
+            new { customerId = otherId, name = "Noted pet", species = "CAT", specialNote = (string?)null });
         Require(await SqlAsync("SELECT count(*) FROM customer.pet WHERE name = 'Noted pet'") is 0L,
             "A forbidden care note stops pet creation before anything is saved.");
         Require((await ExpectAsync(Put, petPath + "/special-note", OK, desk, new { specialNote = "Sensitive skin" }))
@@ -229,7 +229,7 @@ internal static class ServerScenario
         var booked = await ExpectAsync(Post, bookings, Created, desk, bookingBody);
         var bookingId = Id(booked);
         var bookingPath = $"{bookings}/{bookingId}";
-        var statusPath = $"/api/booking/{bookingId}";
+        var statusPath = $"{bookings}/{bookingId}";
         await ExpectAsync(Post, invoices, Unauthorized, body: new { bookingId });
         await ExpectAsync(Post, invoices, Forbidden, staff, new { bookingId });
         await ExpectAsync(Post, invoices, Forbidden, customer, new { bookingId });
@@ -276,17 +276,36 @@ internal static class ServerScenario
             "Rolling back the caller's transaction also rolls back the Booking handoff marker.");
         Console.WriteLine("PASS Integration Booking: handoff participates in the caller's PostgreSQL transaction.");
 
-        var rooms = await ExpectAsync(Post, "/api/room", OK, manager, new { roomName = "Bath room", roomType = "BATH" });
+        var rooms = await ExpectAsync(Post, "/api/rooms", OK, manager, new { roomName = "Bath room", roomType = "BATH" });
         var roomId = Id(rooms.EnumerateArray().Single());
-        var reserveRooms = await ExpectAsync(Post, "/api/room", OK, manager, new { roomName = "Reserve room", roomType = "BATH" });
+        var reserveRooms = await ExpectAsync(Post, "/api/rooms", OK, manager, new { roomName = "Reserve room", roomType = "BATH" });
         var reserveRoomId = Id(reserveRooms.EnumerateArray().Single(room => Id(room) != roomId));
-        Require(ContainsId(await ExpectAsync(Get, "/api/room", OK, desk), reserveRoomId), "Desk can list rooms.");
+        Require(ContainsId(await ExpectAsync(Get, "/api/rooms", OK, desk), reserveRoomId), "Desk can list rooms.");
+        // Phân trang cursor: trang 1 có nextCursor, trang 2 khác trang 1, cursor tự chế bị từ chối.
+        var firstRoomPage = await ExpectAsync(Get, "/api/rooms?pageSize=1", OK, desk);
+        var nextRoomCursor = firstRoomPage.GetProperty("nextCursor").GetString();
+        Require(firstRoomPage.GetProperty("items").GetArrayLength() == 1 && nextRoomCursor is not null,
+            "A one-item room page links to the next page.");
+        var secondRoomPage = await ExpectAsync(Get, $"/api/rooms?pageSize=1&cursor={Uri.EscapeDataString(nextRoomCursor!)}", OK, desk);
+        Require(Id(secondRoomPage.GetProperty("items")[0]) != Id(firstRoomPage.GetProperty("items")[0]),
+            "The second room page continues after the first.");
+        await ExpectAsync(Get, "/api/rooms?cursor=not-a-cursor", BadRequest, desk);
+        await ExpectAsync(Get, "/api/rooms?pageSize=101", BadRequest, desk);
+        // Route số ít cũ vẫn chạy trong thời gian chuyển đổi và báo route thay thế qua header.
+        using (var legacyRooms = new HttpRequestMessage(Get, "/api/room"))
+        {
+            legacyRooms.Headers.Authorization = new AuthenticationHeaderValue("Bearer", desk);
+            using var legacyResponse = await client.SendAsync(legacyRooms);
+            Require(legacyResponse.StatusCode == OK && legacyResponse.Headers.TryGetValues("Deprecation", out var deprecation) &&
+                deprecation.Single() == "true" && legacyResponse.Headers.TryGetValues("Link", out var link) &&
+                link.Single().Contains("/api/rooms"), "The legacy /api/room alias still answers and points to /api/rooms.");
+        }
         // Ma trận quyền: ghi phòng chỉ quản lý (OPS-01); admin quản trị nhân sự nhưng không làm nghiệp vụ quầy (D-06).
-        await ExpectAsync(Post, "/api/room", Forbidden, desk, new { roomName = "Desk room", roomType = "BATH" });
-        await ExpectAsync(Put, $"/api/room/{reserveRoomId}", Forbidden, desk, new { status = "MAINTENANCE" });
+        await ExpectAsync(Post, "/api/rooms", Forbidden, desk, new { roomName = "Desk room", roomType = "BATH" });
+        await ExpectAsync(Put, $"/api/rooms/{reserveRoomId}", Forbidden, desk, new { status = "MAINTENANCE" });
         foreach (var (path, token) in new[]
         {
-            ("/api/room", customer), ("/api/room", admin), (bookings, admin), (invoices, admin),
+            ("/api/rooms", customer), ("/api/rooms", admin), (bookings, admin), (invoices, admin),
             ("/api/service-sessions/current", admin), ("/api/service-sessions/current", customer),
             ("/api/staff/available", staff), ("/api/staff-shifts", desk), ("/api/me/notifications", customer)
         })
@@ -294,11 +313,11 @@ internal static class ServerScenario
         await ExpectAsync(Get, "/api/staff", OK, admin);
         await ExpectAsync(Get, "/api/staff-shifts", OK, admin);
         Console.WriteLine("PASS API authorization: room writes, admin scope and staff-only routes follow the role matrix.");
-        await ExpectAsync(Put, $"/api/room/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
-        Require(ContainsId(await ExpectAsync(Get, "/api/room/unavailable", OK, desk), reserveRoomId),
+        await ExpectAsync(Put, $"/api/rooms/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
+        Require(ContainsId(await ExpectAsync(Get, "/api/rooms/unavailable", OK, desk), reserveRoomId),
             "Maintenance makes the reserve room unavailable now.");
-        await ExpectAsync(Put, $"/api/room/{reserveRoomId}", OK, manager, new { roomName = "Backup room", status = "AVAILABLE" });
-        Require(ContainsId(await ExpectAsync(Get, "/api/room/available", OK, desk), reserveRoomId),
+        await ExpectAsync(Put, $"/api/rooms/{reserveRoomId}", OK, manager, new { roomName = "Backup room", status = "AVAILABLE" });
+        Require(ContainsId(await ExpectAsync(Get, "/api/rooms/available", OK, desk), reserveRoomId),
             "The room is available again after maintenance.");
         var reserveStaff = await ExpectAsync(Post, "/api/staff", Created, manager, new
         {
@@ -431,11 +450,11 @@ internal static class ServerScenario
             .EnumerateArray().Single(item => Id(item) == Id(reminder)).GetProperty("isRead").GetBoolean(),
             "The intended recipient can mark the reminder as read.");
         var firstRange = Range(start, start.AddHours(1));
-        Require(ContainsId(await ExpectAsync(Get, "/api/room/unavailable" + firstRange, OK, manager), roomId) &&
+        Require(ContainsId(await ExpectAsync(Get, "/api/rooms/unavailable" + firstRange, OK, manager), roomId) &&
             ContainsId(await ExpectAsync(Get, "/api/staff/unavailable" + firstRange, OK, manager), staffId) &&
             ContainsId(await ExpectAsync(Get, "/api/staff/available" + Range(start.AddHours(1), start.AddHours(2)), OK, manager), staffId),
             "Room and staff availability reflects real assignments, including adjacent intervals.");
-        await ExpectAsync(Get, $"/api/room/available?startTime={start:O}", BadRequest, manager);
+        await ExpectAsync(Get, $"/api/rooms/available?startTime={start:O}", BadRequest, manager);
         Console.WriteLine("PASS API Operation: shifts, handoff, permissions, and availability validation.");
 
         // Tạo tình trạng Booking từ chối cập nhật để kiểm tra rollback của Operation.
@@ -685,7 +704,7 @@ internal static class ServerScenario
         });
         await ExpectAsync(Delete, editedPath, Conflict, desk);
         await ExpectAsync(Delete, $"{sessions}/{Id(cancellationGroup.GetProperty("sessions").EnumerateArray().Single())}", NoContent, desk);
-        await ExpectAsync(Patch, $"/api/booking/{editedBooking}", Conflict, desk, new { status = "completed" });
+        await ExpectAsync(Patch, $"{bookings}/{editedBooking}", Conflict, desk, new { status = "completed" });
         await ExpectAsync(Delete, editedPath, NoContent, desk);
         await ExpectAsync(Delete, editedPath, NoContent, desk);
         Require((await ExpectAsync(Get, editedPath, OK, desk)).GetProperty("status").GetString() == "CANCELLED",
@@ -694,13 +713,13 @@ internal static class ServerScenario
         Console.WriteLine("PASS BOOK-01 to BOOK-07: creation, service and metadata edits, cancellation, search, status and pagination.");
 
         var otherPet = Id(await ExpectAsync(Post, $"{customers}/{otherId}/pets", Created, desk,
-            new { customersId = otherId, name = "Spare pet", species = "DOG", weight = 4, height = 25 }));
+            new { customerId = otherId, name = "Spare pet", species = "DOG", weight = 4, height = 25 }));
         var otherBookingBody = bookingBody with { customerId = otherId, petId = otherPet, serviceOptionIds = [firstOption] };
         var retainedBooking = Id(await ExpectAsync(Post, bookings, Created, desk, otherBookingBody));
-        Require((await ExpectAsync(Put, $"/api/pets/{otherPet}", Created, desk, new { status = "INACTIVE" }))
+        Require((await ExpectAsync(Put, $"/api/pets/{otherPet}", OK, desk, new { status = "INACTIVE" }))
             .GetProperty("status").GetString() == "INACTIVE", "The receptionist can deactivate the pet.");
         await ExpectAsync(Post, bookings, BadRequest, desk, otherBookingBody);
-        Require((await ExpectAsync(Put, $"{customers}/{otherId}", Created, manager, new { status = "INACTIVE" }))
+        Require((await ExpectAsync(Put, $"{customers}/{otherId}", OK, manager, new { status = "INACTIVE" }))
             .GetProperty("status").GetString() == "INACTIVE" &&
             Id(await ExpectAsync(Get, $"{bookings}/{retainedBooking}", OK, desk)) == retainedBooking,
             "Deactivating the customer preserves the existing booking history.");
@@ -716,6 +735,17 @@ internal static class ServerScenario
         var (freshToken, _) = await LoginAsync(customerPhone, "customer");
         await ExpectAsync(Get, bookingPath, OK, freshToken);
         Console.WriteLine("PASS Auth: logout revokes both sessions and fresh login restores access.");
+
+        // Khóa tạm: đủ 5 lần sai liên tiếp thì mật khẩu đúng cũng bị từ chối, nhưng phiên đang dùng vẫn hợp lệ.
+        for (var attempt = 0; attempt < 5; attempt++)
+            await ExpectAsync(Post, "/api/auth/login", Unauthorized, body: new { phone = customerPhone, password = "Wrong-password-123" });
+        await ExpectAsync(Post, "/api/auth/login", Unauthorized, body: new { phone = customerPhone, password });
+        await ExpectAsync(Get, bookingPath, OK, freshToken);
+        Require(await SqlAsync(
+                "SELECT locked_until_utc > now() AND failed_login_count = 0 FROM petspa_auth.accounts WHERE customer_id = $1",
+                customerId) is true,
+            "Five consecutive failures lock new logins and reset the counter.");
+        Console.WriteLine("PASS Auth: repeated wrong passwords lock new logins without ending the active session.");
         await app.StopAsync();
 
         Task<object?> SqlAsync(string sql, params object[] values) => DatabaseFixture.ScalarAsync(db, sql, values);
@@ -864,7 +894,9 @@ internal static class ServerScenario
             .Single(detail => detail.GetProperty("serviceOptionId").GetInt64() == optionId);
 
         static long Id(JsonElement row) => row.GetProperty("id").GetInt64();
-        static bool ContainsId(JsonElement list, long id) => list.EnumerateArray().Any(row => Id(row) == id);
+        // Danh sách có thể là mảng hoặc trang { items, nextCursor }.
+        static bool ContainsId(JsonElement list, long id)
+            => (list.ValueKind == JsonValueKind.Object ? list.GetProperty("items") : list).EnumerateArray().Any(row => Id(row) == id);
         static string Range(DateTime from, DateTime to) => $"?startTime={from:O}&endTime={to:O}";
 
         static void Require(bool condition, string message)

@@ -49,7 +49,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
                 .HasMaxLength(CustomerContact.PhoneMaxLength);
             builder.HasIndex(x => x.Phone).IsUnique().HasDatabaseName(UniquePhoneIndex);
 
-            builder.Property(x => x.AvtURL)
+            builder.Property(x => x.AvatarUrl)
                 .HasColumnName("avatar_url")
                 .HasColumnType("text");
 

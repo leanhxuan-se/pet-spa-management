@@ -1,6 +1,7 @@
 using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.Modules.Resource.Endpoints.Requests;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.UnitTests;
 

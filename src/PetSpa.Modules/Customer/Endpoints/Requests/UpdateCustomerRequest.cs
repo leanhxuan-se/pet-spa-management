@@ -1,6 +1,7 @@
 ﻿// Định nghĩa dữ liệu gửi lên khi cập nhật khách hàng.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests
 {
@@ -13,7 +14,7 @@ namespace PetSpa.Modules.Customer.Endpoints.Requests
         public Gender? Gender { get; init; }
         public DateOnly? DateOfBirth { get; init; }
         public string? Phone { get; init; }
-        public string? AvtURL { get; init; }
+        public string? AvatarUrl { get; init; }
         public string? Note { get; init; }
 
         [JsonIgnore]

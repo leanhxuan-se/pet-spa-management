@@ -26,7 +26,7 @@ public sealed class UpdateCustomerRequestValidator : AbstractValidator<UpdateCus
         RuleFor(x => x.Gender).IsInEnum().WithMessage("Giới tính không hợp lệ.");
         RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow))
             .WithMessage("Ngày sinh không thể lớn hơn ngày hiện tại.");
-        RuleFor(x => x.AvtURL).MaximumLength(2048).WithMessage("Đường dẫn ảnh đại diện tối đa 2048 ký tự.");
+        RuleFor(x => x.AvatarUrl).MaximumLength(2048).WithMessage("Đường dẫn ảnh đại diện tối đa 2048 ký tự.");
         RuleFor(x => x.Note).MaximumLength(1024).WithMessage("Ghi chú tối đa 1024 ký tự.");
         RuleFor(x => x.Status).IsInEnum().WithMessage("Trạng thái khách hàng không hợp lệ.");
     }
@@ -34,6 +34,6 @@ public sealed class UpdateCustomerRequestValidator : AbstractValidator<UpdateCus
     // Kiểm tra yêu cầu cập nhật có gửi ít nhất một trường cần sửa.
     private static bool HasChanges(UpdateCustomerRequest req)
         => req.FullName is not null || req.Gender is not null || req.DateOfBirth is not null || req.HasEmail ||
-            req.Phone is not null || req.AvtURL is not null || req.Note is not null ||
+            req.Phone is not null || req.AvatarUrl is not null || req.Note is not null ||
             req.Status is not null;
 }

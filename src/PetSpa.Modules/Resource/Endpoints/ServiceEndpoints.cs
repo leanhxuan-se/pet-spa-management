@@ -19,8 +19,8 @@ public static class ServiceEndpoints
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
         var group = app.MapGroup("/api/services").WithTags("Services");
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
-        group.MapGet("/", ListAsync).WithName("SearchServices").Produces<IReadOnlyList<ServiceResponse>>()
-            .Produces(StatusCodes.Status404NotFound).AllowAnonymous();
+        group.MapGet("/", ListAsync).WithName("SearchServices").Produces<CursorPage<ServiceResponse>>()
+            .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetServiceById").Produces<ServiceResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateService")
             .Produces<ServiceResponse>(StatusCodes.Status201Created).WithValidation<SaveServiceRequest>()
@@ -35,9 +35,15 @@ public static class ServiceEndpoints
 
     // Đọc danh sách dịch vụ.
     public static async Task<IResult> ListAsync(
-        long? categoryId, string? keyword, ServiceCatalogService service, CancellationToken ct, bool activeOnly = false)
-        => (await service.ListAsync(categoryId, keyword, ct, activeOnly))
-            .ToHttpResult(dtos => Results.Ok(dtos.Select(ToResponse).ToList()));
+        long? categoryId, string? keyword, string? cursor, int? pageSize,
+        ServiceCatalogService service, CancellationToken ct, bool activeOnly = false)
+    {
+        if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+            return ApiProblems.Validation(errors);
+
+        return (await service.ListAsync(categoryId, keyword, ct, activeOnly, window))
+            .ToHttpResult(dtos => Results.Ok(CursorPaging.ToPage(dtos.Select(ToResponse).ToList(), window)));
+    }
 
     // Đọc dịch vụ theo mã và trả kết quả tìm thấy.
     public static async Task<IResult> GetByIdAsync(long id, ServiceCatalogService service, CancellationToken ct)

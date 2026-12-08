@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Resource.Contracts;
 using PetSpa.Modules.Resource.Infrastructure.Persistence;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Services;
 

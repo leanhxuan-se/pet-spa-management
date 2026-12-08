@@ -2,14 +2,15 @@
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Application.Abstractions
 {
     public interface ICustomerService
     {
         // Đọc danh sách khách hàng.
-        Task<Result<List<CustomerResponse>>> GetAsync(
-            CancellationToken ct);
+        Task<Result<CursorPage<CustomerResponse>>> GetAsync(
+            PageWindow window, CancellationToken ct);
 
         // Đọc khách hàng theo mã và trả kết quả tìm thấy.
         Task<Result<CustomerResponse>> GetByIdAsync(

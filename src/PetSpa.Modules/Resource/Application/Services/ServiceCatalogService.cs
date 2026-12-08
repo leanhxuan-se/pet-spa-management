@@ -3,6 +3,7 @@ using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
@@ -14,13 +15,13 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
 
     // Đọc danh sách dịch vụ trong danh mục.
     public async Task<ResourceResult<IReadOnlyList<ServiceDto>>> ListAsync(
-        long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false)
+        long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false, PageWindow? window = null)
     {
         if (categoryId.HasValue && await categories.GetByIdAsync(categoryId.Value, ct) is null)
             return ResourceResult<IReadOnlyList<ServiceDto>>.NotFound("Không tìm thấy danh mục.");
 
         // 1. Lấy thông tin dịch vụ.
-        var services = await repository.ListAsync(categoryId, keyword, ct, activeOnly);
+        var services = await repository.ListAsync(categoryId, keyword, ct, activeOnly, window);
         // 2. Trả kết quả xử lý.
         return ResourceResult<IReadOnlyList<ServiceDto>>.Success(services.Select(ToDto).ToList());
     }

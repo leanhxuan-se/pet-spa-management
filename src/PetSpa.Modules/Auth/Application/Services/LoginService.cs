@@ -7,6 +7,7 @@ using PetSpa.Modules.Auth.Infrastructure.Persistence;
 using PetSpa.Modules.Auth.Infrastructure.Tokens;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Application.Dtos;
+using Microsoft.Extensions.Logging;
 
 namespace PetSpa.Modules.Auth.Application.Services;
 
@@ -15,8 +16,13 @@ internal sealed class LoginService(
     IPasswordHasher<Account> passwords,
     ICustomerAuthProfiles customers,
     IStaffAuthProfiles staff,
-    JwtTokenService tokens)
+    JwtTokenService tokens,
+    ILogger<LoginService> logger)
 {
+    // Sau MaxFailedLogins lần sai liên tiếp, tài khoản bị chặn đăng nhập mới trong LockoutDuration.
+    internal const int MaxFailedLogins = 5;
+    internal static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+
     internal const string AccountIdClaim = "account_id";
     internal const string TokenVersionClaim = "token_version";
     private const string ProfileAccessStampClaim = "profile_access_stamp";
@@ -28,13 +34,31 @@ internal sealed class LoginService(
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.LoginPhone == phone, ct);
         var passwordResult = passwords.VerifyHashedPassword(
             account ?? DummyCredential.Account, account?.PasswordHash ?? DummyCredential.Hash, password);
-        if (passwordResult == PasswordVerificationResult.Failed || account is null || !CanLogin(account))
+        // Không ghi số điện thoại hay mật khẩu vào log; chỉ ghi mã tài khoản khi đã xác định được.
+        if (account is null)
+        {
+            logger.LogInformation("Login failed: no account matches the submitted phone.");
             return null;
+        }
+        if (!CanLogin(account))
+        {
+            logger.LogWarning("Login rejected for account {AccountId}: disabled or locked until {LockedUntilUtc}.",
+                account.Id, account.LockedUntilUtc);
+            return null;
+        }
+        if (passwordResult == PasswordVerificationResult.Failed)
+        {
+            await RecordFailedLoginAsync(account, ct);
+            return null;
+        }
 
         // Kiểm tra hồ sơ liên kết còn hoạt động.
         var profile = await GetActiveProfileAsync(account, ct);
         if (profile is null)
+        {
+            logger.LogWarning("Login rejected for account {AccountId}: the linked profile is not active.", account.Id);
             return null;
+        }
 
         // Tạo JWT chứa vai trò, định danh và phiên bản quyền truy cập.
         var type = account.CustomerId.HasValue ? AccountTypes.Customer : AccountTypes.Staff;
@@ -58,14 +82,38 @@ internal sealed class LoginService(
                 && x.IsEnabled && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
             .ExecuteUpdateAsync(set =>
             {
-                set.SetProperty(x => x.LastLoginAt, x => x.LastLoginAt == null || x.LastLoginAt < now ? now : x.LastLoginAt);
+                set.SetProperty(x => x.LastLoginAt, x => x.LastLoginAt == null || x.LastLoginAt < now ? now : x.LastLoginAt)
+                    .SetProperty(x => x.FailedLoginCount, 0);
                 if (newHash is not null)
                     set.SetProperty(x => x.PasswordHash, newHash).SetProperty(x => x.UpdatedAt, now);
             }, ct);
         if (updated == 0)
+        {
+            logger.LogWarning("Login for account {AccountId} lost a concurrent update and was rejected.", account.Id);
             return null;
+        }
 
+        logger.LogInformation("Account {AccountId} signed in as {Role}.", account.Id, profile.Role);
         return new(token, "Bearer", expiresAt, profile.Role, new(profile.Id, profile.FullName, profile.Phone));
+    }
+
+    // Tăng số lần sai trong một câu UPDATE nguyên tử; đủ MaxFailedLogins thì khóa tạm và đếm lại từ 0.
+    private async Task RecordFailedLoginAsync(Account account, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        DateTimeOffset? lockedUntil = now + LockoutDuration;
+        await db.Accounts
+            .Where(x => x.Id == account.Id && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.LockedUntilUtc, x => x.FailedLoginCount + 1 >= MaxFailedLogins ? lockedUntil : x.LockedUntilUtc)
+                .SetProperty(x => x.FailedLoginCount, x => x.FailedLoginCount + 1 >= MaxFailedLogins ? 0 : x.FailedLoginCount + 1), ct);
+
+        if (account.FailedLoginCount + 1 >= MaxFailedLogins)
+            logger.LogWarning("Account {AccountId} locked until {LockedUntilUtc} after {Attempts} failed logins.",
+                account.Id, lockedUntil, MaxFailedLogins);
+        else
+            logger.LogInformation("Login failed for account {AccountId}: wrong password ({Attempts}/{MaxAttempts}).",
+                account.Id, account.FailedLoginCount + 1, MaxFailedLogins);
     }
 
     // Đối chiếu JWT đã xác thực với trạng thái tài khoản và hồ sơ hiện tại.
@@ -77,7 +125,8 @@ internal sealed class LoginService(
 
         // Đối chiếu phiên bản, trạng thái và hồ sơ gắn với tài khoản.
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId, ct);
-        if (account is null || !CanLogin(account) || account.TokenVersion != version ||
+        // Khóa tạm chỉ chặn đăng nhập mới; phiên đang dùng vẫn hợp lệ để người đoán mật khẩu không đá được chủ tài khoản ra.
+        if (account is null || !account.IsEnabled || account.TokenVersion != version ||
             account.CustomerId != principal.GetCustomerId() || account.StaffId != principal.GetStaffId())
             return false;
 

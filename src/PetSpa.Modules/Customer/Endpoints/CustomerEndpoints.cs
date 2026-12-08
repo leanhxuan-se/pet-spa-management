@@ -24,8 +24,7 @@ public static class CustomerEndpoints
 
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
         group.MapGet("", GetCustomersAsync).WithName("GetCustomers")
-            .Produces<List<CustomerResponse>>()
-            .Produces(StatusCodes.Status404NotFound)
+            .Produces<CursorPage<CustomerResponse>>().ProducesValidationProblem()
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
         group.MapGet("/{id:long}", GetCustomerByIdAsync).WithName("GetCustomerById")
             .Produces<CustomerResponse>()
@@ -38,7 +37,7 @@ public static class CustomerEndpoints
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
         group.MapPut("/{id:long}", UpdateCustomerAsync).WithName("UpdateCustomer")
             .WithValidation<UpdateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
-            .Produces<CustomerResponse>(StatusCodes.Status201Created)
+            .Produces<CustomerResponse>()
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity)
@@ -49,14 +48,16 @@ public static class CustomerEndpoints
 
     // Đọc danh sách hồ sơ khách hàng và chuyển kết quả sang phản hồi HTTP.
     public static async Task<IResult> GetCustomersAsync(
+        string? cursor,
+        int? pageSize,
         ICustomerService customerService,
         CancellationToken ct
     )
     {
-        var customers = await customerService.GetAsync(ct);
-        return customers.Status == ResultStatus.NotFound
-            ? ApiProblems.NotFound("Không tìm thấy khách hàng nào")
-            : customers.ToHttpResult();
+        if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+            return ApiProblems.Validation(errors);
+
+        return (await customerService.GetAsync(window, ct)).ToHttpResult();
     }
 
     // Kiểm tra quyền quản lý hoặc quyền xem hồ sơ của chính mình trước khi đọc khách hàng.
@@ -117,8 +118,6 @@ public static class CustomerEndpoints
         var customer = await customerService.UpdateAsync(id, req, ct);
 
         // 3. Trả kết quả xử lý.
-        // Giữ mã 201 hiện có của tuyến cập nhật để không đổi hợp đồng với client.
-        return customer.ToHttpResult(onSuccess: updated =>
-            Results.CreatedAtRoute("GetCustomerById", new { id = updated.Id }, updated));
+        return customer.ToHttpResult();
     }
 }

@@ -4,6 +4,7 @@ using Npgsql;
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
 
@@ -11,7 +12,7 @@ public class ServiceRepository(ResourceDbContext db) : IServiceRepository
 {
     // Đọc danh sách dịch vụ.
     public async Task<IReadOnlyList<Service>> ListAsync(
-        long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false)
+        long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false, PageWindow? window = null)
     {
         // 1. Tạo truy vấn dữ liệu ban đầu.
         var query = db.Services.AsNoTracking();
@@ -28,7 +29,7 @@ public class ServiceRepository(ResourceDbContext db) : IServiceRepository
         }
 
         // Sắp xếp theo tên trước khi trả kết quả.
-        return await query.OrderBy(s => s.ServiceName).ThenBy(s => s.Id).ToListAsync(ct);
+        return await query.OrderBy(s => s.ServiceName).ThenBy(s => s.Id).ApplyWindow(window).ToListAsync(ct);
     }
 
     // Đọc dịch vụ theo mã và trả kết quả tìm thấy.

@@ -1,5 +1,6 @@
 // Định nghĩa dữ liệu tùy chọn dịch vụ trả về cho bên gọi.
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Endpoints.Responses;
 

@@ -100,7 +100,11 @@ internal sealed class AccountService(
         if (isEnabled.HasValue)
             account.IsEnabled = isEnabled.Value;
         if (isEnabled == true || password is not null)
+        {
+            // Bật lại hoặc đặt lại mật khẩu thì gỡ khóa tạm và đếm lại số lần sai.
             account.LockedUntilUtc = null;
+            account.FailedLoginCount = 0;
+        }
         account.TokenVersion++;
         account.UpdatedAt = DateTimeOffset.UtcNow;
         // Lưu thay đổi, xử lý xung đột đồng thời và xác nhận giao dịch.

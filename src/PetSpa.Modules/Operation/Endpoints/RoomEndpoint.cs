@@ -8,6 +8,7 @@ using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
+using PetSpa.Modules.Operation.Endpoints.Responses;
 
 namespace PetSpa.Modules.Operation.Endpoints
 {
@@ -16,25 +17,38 @@ namespace PetSpa.Modules.Operation.Endpoints
         // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho phòng dịch vụ.
         public static IEndpointRouteBuilder MapRoomEndpoint(this IEndpointRouteBuilder app)
         {
-            var group = app.MapGroup("/api/room").WithTags("Room");
-
-            // Đăng ký các tuyến xem, tạo và cập nhật phòng.
-            group.MapGet("", GetRoomsAsync).WithName("GetRooms").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapPost("", CreateRoomAsync).WithName("CreateRoom").RequireAuthorization(AuthorizationPolicies.Manager);
-            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom").RequireAuthorization(AuthorizationPolicies.Manager);
-            // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
-            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-
+            MapRoomRoutes(app.MapGroup("/api/rooms").WithTags("Room"), nameSuffix: string.Empty);
+            // Route số ít cũ, giữ trong thời gian client chuyển sang /api/rooms.
+            MapRoomRoutes(app.MapGroup("/api/room").WithTags("Room").AsDeprecatedAlias("/api/rooms"), nameSuffix: "Legacy");
             return app;
+        }
+
+        // Đăng ký các tuyến phòng trên một nhóm; tên route có hậu tố để alias không trùng tên với route chính.
+        private static void MapRoomRoutes(RouteGroupBuilder group, string nameSuffix)
+        {
+            // Đăng ký các tuyến xem, tạo và cập nhật phòng.
+            group.MapGet("", GetRoomsAsync).WithName("GetRooms" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<CursorPage<RoomResponse>>().ProducesValidationProblem();
+            group.MapPost("", CreateRoomAsync).WithName("CreateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
+            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
+            // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
+            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
         }
 
         // Đọc danh sách phòng dịch vụ.
         public async static Task<IResult> GetRoomsAsync(
+            string? cursor,
+            int? pageSize,
             RoomService service,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
-        => (await service.GetAllRoom(currentUser, ct)).ToHttpResult();
+        {
+            if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+                return ApiProblems.Validation(errors);
+
+            return (await service.GetAllRoom(window, currentUser, ct)).ToHttpResult();
+        }
 
         // Chuyển yêu cầu HTTP đến nghiệp vụ tạo phòng dịch vụ.
         public async static Task<IResult> CreateRoomAsync(

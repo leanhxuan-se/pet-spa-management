@@ -1,5 +1,6 @@
 ﻿// Lưu hồ sơ liên hệ, trạng thái và các thú cưng của khách hàng.
 using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Domain.Entities
 {
@@ -11,7 +12,7 @@ namespace PetSpa.Modules.Customer.Domain.Entities
         public DateOnly? DateOfBirth { get; set; }
         public string? Email { get; set; }
         public string Phone { get; set; } = null!;
-        public string? AvtURL { get; set; }
+        public string? AvatarUrl { get; set; }
         public string? Note { get; set; }
         public CustomerStatus Status { get; set; }
         public Guid AccessStamp { get; set; }

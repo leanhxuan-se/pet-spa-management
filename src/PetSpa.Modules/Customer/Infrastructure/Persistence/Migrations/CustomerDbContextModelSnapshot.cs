@@ -39,7 +39,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(new Guid("00000000-0000-0000-0000-000000000000"))
                         .HasColumnName("access_stamp");
 
-                    b.Property<string>("AvtURL")
+                    b.Property<string>("AvatarUrl")
                         .HasColumnType("text")
                         .HasColumnName("avatar_url");
 
@@ -120,7 +120,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<long>("CustomersId")
+                    b.Property<long>("CustomerId")
                         .HasColumnType("bigint")
                         .HasColumnName("customer_id");
 
@@ -175,7 +175,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CustomersId");
+                    b.HasIndex("CustomerId");
 
                     b.ToTable("pet", "customer", t =>
                         {
@@ -189,7 +189,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("PetSpa.Modules.Customer.Domain.Entities.Customer", "Customer")
                         .WithMany("Pets")
-                        .HasForeignKey("CustomersId")
+                        .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_pet_customer");

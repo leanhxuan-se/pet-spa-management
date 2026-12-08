@@ -1,6 +1,7 @@
 ﻿// Định nghĩa dữ liệu gửi lên khi cập nhật thú cưng.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests
 {

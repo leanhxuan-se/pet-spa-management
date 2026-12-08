@@ -2,6 +2,7 @@
 
 
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Domain.Entities
 {

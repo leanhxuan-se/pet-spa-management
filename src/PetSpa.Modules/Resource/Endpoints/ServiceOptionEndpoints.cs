@@ -9,6 +9,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.Modules.Resource.Endpoints.Responses;
 using PetSpa.SharedKernel.Http;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
@@ -20,7 +21,7 @@ public static class ServiceOptionEndpoints
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
         var group = app.MapGroup("/api/service-options").WithTags("Service Options");
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
-        group.MapGet("/", ListAsync).WithName("GetServiceOptions").Produces<IReadOnlyList<ServiceOptionResponse>>()
+        group.MapGet("/", ListAsync).WithName("GetServiceOptions").Produces<CursorPage<ServiceOptionResponse>>()
             .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetServiceOptionById").Produces<ServiceOptionResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateServiceOption")
@@ -39,16 +40,22 @@ public static class ServiceOptionEndpoints
 
     // Đọc danh sách tùy chọn dịch vụ.
     public static async Task<IResult> ListAsync(
-        long? serviceId, ServiceOptionService service, CancellationToken ct,
+        long? serviceId, string? cursor, int? pageSize, ServiceOptionService service, CancellationToken ct,
+        bool activeOnly = false, Species? species = null, decimal? weight = null)
+    {
+        if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+            return ApiProblems.Validation(errors);
+
+        return (await service.ListAsync(serviceId, ct, activeOnly, species, weight, window))
+            .ToHttpResult(dtos => Results.Ok(CursorPaging.ToPage(dtos.Select(ToResponse).ToList(), window)));
+    }
+
+    // Lấy toàn bộ tùy chọn của một dịch vụ (RES-02); danh sách theo một dịch vụ luôn nhỏ nên không phân trang.
+    public static async Task<IResult> ListByServiceAsync(
+        long serviceId, ServiceOptionService service, CancellationToken ct,
         bool activeOnly = false, Species? species = null, decimal? weight = null)
         => (await service.ListAsync(serviceId, ct, activeOnly, species, weight))
             .ToHttpResult(dtos => Results.Ok(dtos.Select(ToResponse).ToList()));
-
-    // Lấy tùy chọn theo dịch vụ.
-    public static Task<IResult> ListByServiceAsync(
-        long serviceId, ServiceOptionService service, CancellationToken ct,
-        bool activeOnly = false, Species? species = null, decimal? weight = null)
-        => ListAsync(serviceId, service, ct, activeOnly, species, weight);
 
     // Đọc tùy chọn dịch vụ theo mã và trả kết quả tìm thấy.
     public static async Task<IResult> GetByIdAsync(long id, ServiceOptionService service, CancellationToken ct)

@@ -28,15 +28,8 @@ internal static class PetSpaApplication
             "postgres", new PostgreSqlReadinessCheck(connectionString),
             failureStatus: HealthStatus.Unhealthy, tags: null, timeout: TimeSpan.FromSeconds(5)));
 
-        builder.Services.AddCors(options =>
-        {
-            options.AddPolicy("AllowAll", policy =>
-            {
-                policy.AllowAnyHeader()
-                      .AllowAnyMethod()
-                      .AllowAnyOrigin();
-            });
-        });
+        builder.AddPetSpaObservability();
+        builder.Services.AddPetSpaCors(builder.Configuration, builder.Environment);
         builder.Services.AddPetSpaErrorHandling();
         builder.Services.AddPetSpaOpenApi();
         builder.Services.ConfigureHttpJsonOptions(options =>
@@ -47,6 +40,7 @@ internal static class PetSpaApplication
         });
 
         var app = builder.Build();
+        app.UsePetSpaObservability();
         app.UsePetSpaErrorHandling();
         if (app.Environment.IsDevelopment())
         {
@@ -56,7 +50,7 @@ internal static class PetSpaApplication
         }
 
         app.UseHttpsRedirection();
-        app.UseCors("AllowAll");
+        app.UseCors(CorsRegistration.PolicyName);
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseRateLimiter();

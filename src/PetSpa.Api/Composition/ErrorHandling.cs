@@ -1,5 +1,5 @@
 // Chuẩn hóa mọi phản hồi lỗi của API thành ProblemDetails có "code" và "traceId".
-using System.Diagnostics;
+
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
@@ -20,8 +20,8 @@ internal static class ErrorHandling
             var problem = context.ProblemDetails;
             var status = problem.Status ?? context.HttpContext.Response.StatusCode;
             problem.Extensions.TryAdd("code", ProblemCodes.ForStatus(status));
-            problem.Extensions.TryAdd("traceId",
-                Activity.Current?.Id ?? context.HttpContext.TraceIdentifier);
+            // Cùng giá trị với header X-Correlation-ID để đối chiếu lỗi phía client với log server.
+            problem.Extensions.TryAdd("traceId", context.HttpContext.TraceIdentifier);
         });
         services.AddExceptionHandler<UnhandledExceptionHandler>();
         // Ném lỗi binding ở mọi môi trường để bộ xử lý bên dưới trả tên trường sai thay vì 400 rỗng.

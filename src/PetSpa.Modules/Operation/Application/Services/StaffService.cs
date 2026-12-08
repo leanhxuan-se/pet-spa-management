@@ -9,26 +9,23 @@ using PetSpa.SharedKernel.Application.Abstractions;
 using System.Security.Claims;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.Modules.Operation.Endpoints.Requests;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Application.Services
 {
     internal class StaffService(IStaffRepository _staffRepository, OperationDbContext db, IServiceProvider services)
     {
         // Đọc danh sách hồ sơ nhân viên theo quyền quản lý.
-        public async Task<Result<List<StaffResponse>>> GetStaffsAsync(ClaimsPrincipal currentUser, CancellationToken ct)
+        public async Task<Result<CursorPage<StaffResponse>>> GetStaffsAsync(
+            PageWindow window, ClaimsPrincipal currentUser, CancellationToken ct)
         {
             // Kiểm tra quyền quản lý nhân viên.
             if (!currentUser.CanManageStaff())
-            {
-                return Result<List<StaffResponse>>.BadRequest("message", "khách hàng, staff và receptionist không có quyền xem thông tin phòng ");
-            }
-            // Đọc danh sách và xác định kết quả khi không có nhân viên.
-            var staffs = await _staffRepository.GetAsync(ct);
-            if (staffs is [] or null)
-            {
-                return Result<List<StaffResponse>>.NotFound("Không có nhân viên nào trong hệ thống!");
-            }
-            return Result<List<StaffResponse>>.Success(staffs);
+                return Result<CursorPage<StaffResponse>>.Forbidden("Chỉ quản lý và quản trị viên được xem danh sách nhân viên.");
+
+            // Trang rỗng vẫn là kết quả hợp lệ (200 với items rỗng).
+            var staffs = await _staffRepository.GetPageAsync(window, ct);
+            return Result<CursorPage<StaffResponse>>.Success(CursorPaging.ToPage(staffs, window));
         }
         // Đọc hồ sơ nhân viên theo mã.
         public async Task<Result<StaffResponse>> GetStaffByIdAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)

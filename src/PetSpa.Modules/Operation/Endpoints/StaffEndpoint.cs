@@ -27,7 +27,8 @@ namespace PetSpa.Modules.Operation.Endpoints
                 .Produces<List<StaffResponse>>();
             // Giới hạn nhóm tuyến quản trị hồ sơ cho vai trò được phép.
             var management = group.MapGroup("").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
-            management.MapGet("", GetStaffsAsync).WithName("GetStaffs");
+            management.MapGet("", GetStaffsAsync).WithName("GetStaffs")
+                .Produces<CursorPage<StaffResponse>>().ProducesValidationProblem();
             management.MapGet("/{id:long}", GetStaffByIdAsync).WithName("GetStaffById");
             management.MapPost("", CreateStaffAsync).WithName("CreateStaff");
             management.MapPut("/{id:long}", UpdateStaffAsync).WithName("UpdateStaff");
@@ -38,10 +39,17 @@ namespace PetSpa.Modules.Operation.Endpoints
         }
         // Đọc danh sách hồ sơ nhân viên theo quyền quản lý.
         public async static Task<IResult> GetStaffsAsync(
+            string? cursor,
+            int? pageSize,
             ClaimsPrincipal currentUser,
             StaffService service,
             CancellationToken ct)
-        => (await service.GetStaffsAsync(currentUser, ct)).ToHttpResult();
+        {
+            if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+                return ApiProblems.Validation(errors);
+
+            return (await service.GetStaffsAsync(window, currentUser, ct)).ToHttpResult();
+        }
 
         // Đọc hồ sơ nhân viên theo mã.
         public async static Task<IResult> GetStaffByIdAsync(

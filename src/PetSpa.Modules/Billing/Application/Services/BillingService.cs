@@ -5,10 +5,12 @@ using PetSpa.Modules.Billing.Domain.Enums;
 using PetSpa.Modules.Booking.Contracts;
 using PetSpa.Modules.Resource.Contracts;
 using PetSpa.SharedKernel.Application.Abstractions;
+using Microsoft.Extensions.Logging;
 
 namespace PetSpa.Modules.Billing.Application.Services;
 
-internal sealed class BillingService(IBillingRepository invoices, IBookingModule booking, IResourceModule resource)
+internal sealed class BillingService(
+    IBillingRepository invoices, IBookingModule booking, IResourceModule resource, ILogger<BillingService> logger)
 {
     private const decimal MaxAmount = 9_999_999_999_999_999.99m;
 
@@ -104,11 +106,18 @@ internal sealed class BillingService(IBillingRepository invoices, IBookingModule
         {
             if (await invoices.FindPaymentAsync(idempotencyKey, ct) is { } previous)
             {
-                return previous.InvoiceId == id && previous.Status == PaymentStatus.SUCCESS &&
+                if (previous.InvoiceId == id && previous.Status == PaymentStatus.SUCCESS &&
                     previous.Amount == amount && previous.PaymentMethod == paymentMethod &&
-                    previous.TransactionReference == transactionReference
-                    ? Result<PaymentReceiptDto>.Success(ToReceipt(invoice, previous))
-                    : Result<PaymentReceiptDto>.Conflict("Idempotency-Key đã được sử dụng cho yêu cầu khác.");
+                    previous.TransactionReference == transactionReference)
+                {
+                    logger.LogInformation("Payment retry for invoice {InvoiceId} returned the recorded payment {PaymentId}.",
+                        id, previous.Id);
+                    return Result<PaymentReceiptDto>.Success(ToReceipt(invoice, previous));
+                }
+
+                logger.LogWarning("Idempotency-Key reused with a different payment request for invoice {InvoiceId} " +
+                    "(recorded payment {PaymentId} on invoice {RecordedInvoiceId}).", id, previous.Id, previous.InvoiceId);
+                return Result<PaymentReceiptDto>.Conflict("Idempotency-Key đã được sử dụng cho yêu cầu khác.");
             }
 
             if (invoice.Status != InvoiceStatus.UNPAID || invoice.Payments.Any(p => p.Status == PaymentStatus.SUCCESS))
@@ -140,9 +149,17 @@ internal sealed class BillingService(IBillingRepository invoices, IBookingModule
             await invoices.SaveAsync(ct);
 
             var paid = await booking.MarkPaidAsync(invoice.BookingId, transaction, ct);
-            return paid.Status == BookingContractStatus.Success
-                ? Result<PaymentReceiptDto>.Created(ToReceipt(invoice, payment))
-                : Result<PaymentReceiptDto>.Conflict(paid.Message ?? "Không thể đánh dấu lịch hẹn đã thanh toán.");
+            if (paid.Status != BookingContractStatus.Success)
+            {
+                // Không commit: lần thu, hóa đơn PAID và booking PAID cùng được hoàn tác (BR-BILL-08).
+                logger.LogWarning("Payment for invoice {InvoiceId} rolled back: booking {BookingId} could not be marked PAID ({Status}).",
+                    id, invoice.BookingId, paid.Status);
+                return Result<PaymentReceiptDto>.Conflict(paid.Message ?? "Không thể đánh dấu lịch hẹn đã thanh toán.");
+            }
+
+            logger.LogInformation("Payment {PaymentId} recorded for invoice {InvoiceId} ({Method}); booking {BookingId} is PAID.",
+                payment.Id, id, payment.PaymentMethod, invoice.BookingId);
+            return Result<PaymentReceiptDto>.Created(ToReceipt(invoice, payment));
         }, ct);
 
     private async Task<Result<InvoiceDto>> FindAfterConcurrentCreateAsync(long bookingId, string message, CancellationToken ct)

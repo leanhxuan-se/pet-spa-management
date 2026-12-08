@@ -1,5 +1,6 @@
 ﻿// Định nghĩa dữ liệu khách hàng trả về cho bên gọi.
 using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Responses
 {
@@ -10,7 +11,7 @@ namespace PetSpa.Modules.Customer.Endpoints.Responses
          DateOnly? DateOfBirth,
          string? Email,
          string Phone,
-         string? AvtURL,
+         string? AvatarUrl,
          string? Note,
          ICollection<PetResponse>? Pets,
          CustomerStatus Status = CustomerStatus.ACTIVE

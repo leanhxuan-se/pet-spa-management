@@ -24,14 +24,14 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
             builder.HasKey(x => x.Id);
 
             // 3. Cấu hình các cột và kiểu dữ liệu.
-            builder.Property(x => x.CustomersId)
+            builder.Property(x => x.CustomerId)
                 .HasColumnName("customer_id");
 
 
             // Khai báo quan hệ một khách hàng có nhiều thú cưng.
             builder.HasOne(x => x.Customer)
                 .WithMany(y => y.Pets)
-                .HasForeignKey(z => z.CustomersId)
+                .HasForeignKey(z => z.CustomerId)
                 .HasConstraintName("fk_pet_customer")
                 .OnDelete(DeleteBehavior.Restrict);
 

@@ -6,6 +6,7 @@ using PetSpa.Modules.Operation.Domain.Enums;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 {
@@ -19,6 +20,15 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .Select(x => new RoomResponse(x.Id, x.RoomName, x.RoomType))
                 .ToListAsync(ct);
         }
+
+        // Đọc một trang phòng; đọc thêm một phòng để biết còn trang sau.
+        public Task<List<RoomResponse>> GetPageAsync(PageWindow window, CancellationToken ct)
+            => db.Rooms
+                .AsNoTracking()
+                .OrderBy(x => x.Id)
+                .Skip(window.Skip).Take(window.Take)
+                .Select(x => new RoomResponse(x.Id, x.RoomName, x.RoomType))
+                .ToListAsync(ct);
 
         // Tạo phòng ở trạng thái khả dụng và trả danh sách phòng sau khi lưu.
         public async Task<List<RoomResponse>> CreateAsync(CreateRoomRequest request, CancellationToken ct)

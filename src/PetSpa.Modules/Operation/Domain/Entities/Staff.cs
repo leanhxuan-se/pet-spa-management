@@ -1,6 +1,7 @@
 ﻿// Định nghĩa nhân viên.
 
 using PetSpa.Modules.Operation.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Domain.Entities
 {

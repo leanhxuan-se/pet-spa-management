@@ -41,10 +41,8 @@ public static class PetEndpoints
         group.MapPut("/{id:long}", UpdatePetAsync).WithName("UpdatePet")
             .WithValidation<UpdatePetRequest>()
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement)
-            .Produces<PetResponse>(StatusCodes.Status201Created)
-            .Produces(StatusCodes.Status400BadRequest)
+            .Produces<PetResponse>()
             .Produces(StatusCodes.Status403Forbidden)
-            .ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound);
         group.MapPut("/{id:long}/special-note", UpdatePetSpecialNoteAsync).WithName("UpdatePetSpecialNote")
             .WithValidation<UpdatePetSpecialNoteRequest>()
@@ -77,7 +75,7 @@ public static class PetEndpoints
         if (pet.Status == ResultStatus.NotFound)
             return pet.ToHttpResult();
 
-        if (pet.Value is null || (!canManage && owner != pet.Value.CustomersId))
+        if (pet.Value is null || (!canManage && owner != pet.Value.CustomerId))
             return ApiProblems.NotFound("Không tìm thấy thú cưng.");
 
         return pet.ToHttpResult();
@@ -111,10 +109,10 @@ public static class PetEndpoints
         if (req.HasSpecialNote && !currentUser.IsReceptionist())
             return SpecialNoteForbidden();
 
-        if (req.CustomersId != customerId)
+        if (req.CustomerId != customerId)
             return ApiProblems.Validation(new Dictionary<string, string[]>
             {
-                ["customersId"] = ["ID khách hàng trong URL và body phải giống nhau"]
+                ["customerId"] = ["ID khách hàng trong URL và body phải giống nhau"]
             });
 
         return (await petServices.CreateAsync(req, ct)).ToHttpResult(onSuccess: pet =>
@@ -132,9 +130,7 @@ public static class PetEndpoints
         if (req.HasSpecialNote && !currentUser.IsReceptionist())
             return SpecialNoteForbidden();
 
-        // Giữ mã 201 hiện có của tuyến cập nhật để không đổi hợp đồng với client.
-        return (await petServices.UpdateAsync(id, req, ct)).ToHttpResult(onSuccess: pet =>
-            Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
+        return (await petServices.UpdateAsync(id, req, ct)).ToHttpResult();
     }
 
     // Chuyển ghi chú đặc biệt sang yêu cầu cập nhật hồ sơ thú cưng.
