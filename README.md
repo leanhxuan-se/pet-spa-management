@@ -11,7 +11,7 @@ Backend quản lý spa thú cưng, xây dựng bằng ASP.NET Core Minimal APIs,
 | Resource | Danh mục, dịch vụ và tùy chọn dịch vụ | `resource` |
 | Booking | Tạo, tra cứu, cập nhật và theo dõi trạng thái lịch hẹn | `booking` |
 | Operation | Phòng, nhân viên, ca làm, phiên dịch vụ, phân công và thông báo | `operation` |
-| Billing | Mô hình hóa đơn, thanh toán và tra cứu hóa đơn nội bộ. API hóa đơn, thanh toán đang ở giai đoạn thiết kế | `billing` |
+| Billing | Lập và tra cứu hóa đơn, áp dụng giảm giá, ghi nhận thanh toán tiền mặt hoặc chuyển khoản | `billing` |
 
 ## Kiến trúc
 
@@ -31,13 +31,12 @@ src/
 │   └── Resource/
 └── PetSpa.SharedKernel/
 tests/
-├── PetSpa.AuthenticationSmokeTests/
-├── PetSpa.BookingProviderTests/
-└── PetSpa.OperationSmokeTests/
+├── PetSpa.ArchitectureTests/
+├── PetSpa.ServerTests/
+├── PetSpa.UnitTests/
+└── run-tests.ps1
 docs/
-├── api/
-├── architecture/
-├── guides/
+├── decisions.md
 └── plans/
 ```
 
@@ -63,17 +62,18 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    dotnet run --project src/PetSpa.Api/PetSpa.Api.csproj --launch-profile http
    ```
 
-5. Từ một cửa sổ PowerShell khác, kiểm tra API trả về `200 OK` và `{"status":"ok"}`.
+5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` chạy một truy vấn PostgreSQL với thời hạn 5 giây và trả `503` nếu kết nối hoặc truy vấn thất bại.
 
    ```powershell
    curl.exe -i http://localhost:5052/health
+   curl.exe -i http://localhost:5052/health/ready
    ```
 
 Ở môi trường Development, mở Swagger UI tại `http://localhost:5052/swagger` hoặc lấy JSON OpenAPI tại `http://localhost:5052/openapi/v1.json`. WPF dùng `http://localhost:5052` làm URL gốc khi chạy cùng máy theo profile HTTP. Có thể thử các request bằng [PetSpa.Api.http](src/PetSpa.Api/PetSpa.Api.http).
 
 ## Khởi tạo cơ sở dữ liệu
 
-Bộ migration tạo sáu schema trong database mới và quản lý lịch sử riêng cho từng module. Database đã dùng bộ migration hiện hành có thể áp dụng tiếp các migration đang chờ. Với database dùng lịch sử từ trước khi gộp migration, xem [hướng dẫn Auth](docs/guides/auth.md#khởi-tạo-cơ-sở-dữ-liệu) để lên phương án chuyển dữ liệu.
+Bộ migration tạo sáu schema trong database mới và quản lý lịch sử riêng cho từng module. Database đã dùng bộ migration hiện hành có thể áp dụng tiếp các migration đang chờ. Nếu database dùng lịch sử từ trước khi gộp migration, sao lưu và kiểm tra phương án chuyển dữ liệu trên bản phục hồi trước khi chạy trên database đích.
 
 Nếu chưa có EF CLI, cài bằng `dotnet tool install --global dotnet-ef --version 10.0.13`. Chạy các lệnh sau với tài khoản PostgreSQL có quyền tạo schema và bảng. Booking chạy trước Operation vì migration Operation sử dụng bảng của Booking.
 
@@ -88,30 +88,36 @@ foreach ($module in 'Auth', 'Billing', 'Booking', 'Customer', 'Operation', 'Reso
 }
 ```
 
-Sau khi tạo schema, thiết lập tài khoản quản trị đầu tiên theo [hướng dẫn Auth](docs/guides/auth.md#khởi-tạo-cơ-sở-dữ-liệu). Các tài khoản còn lại dùng luồng cấp tài khoản nhân viên hoặc mã kích hoạt cho khách.
+### Tài khoản quản trị ban đầu
+
+- Nếu database đã có admin, thử `POST /api/auth/login` bằng tài khoản đó và xác nhận phản hồi `200` có `role: "admin"`.
+- Với database demo trống đã áp dụng migration, dùng [hướng dẫn nạp dữ liệu mẫu](tests/README.md#dữ-liệu-mẫu-để-thử-api-thủ-công) để tạo các tài khoản thử nghiệm. Với database dùng thật, người vận hành tạo hồ sơ `ADMIN` với trạng thái `ACTIVE` trong `operation.staff` và tài khoản tương ứng trong `petspa_auth.accounts` trong một giao dịch. Dùng truy vấn tham số hóa để lưu `staff_id`, `login_phone` đã chuẩn hóa và `password_hash` do `PasswordHasher<T>` của ASP.NET Core tạo từ mật khẩu riêng.
+
+## Cấu hình trên Azure App Service
+
+`dotnet publish` loại các tệp `appsettings*.json` khỏi gói API. Trong **App settings** của Web App, đặt `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Issuer`, `Jwt__Audience` và `Jwt__SigningKey`. Tạo khóa JWT ngẫu nhiên riêng có ít nhất 32 byte. Dùng `/health/ready` làm đường dẫn **Health check** của Azure.
 
 ## Kiểm thử
 
-Các bộ kiểm thử chạy bằng `dotnet run` với môi trường mặc định `Production`. Operation dùng kho dữ liệu mô phỏng. Hai bộ còn lại cần database PostgreSQL thử nghiệm trống, riêng cho mỗi lần chạy.
+Chạy từ thư mục gốc bằng PowerShell. Chế độ nhanh chạy Unit Test và Architecture Test, gồm ranh giới module và layer.
 
 ```powershell
-dotnet build PetSpa.slnx
-dotnet run --project tests/PetSpa.OperationSmokeTests
-
-$env:PETSPA_AUTH_TEST_CONNECTION = '<chuỗi kết nối DB thử Auth>'
-dotnet run --project tests/PetSpa.AuthenticationSmokeTests
-
-$env:PETSPA_BOOKING_TEST_CONNECTION = '<chuỗi kết nối DB thử Booking>'
-dotnet run --project tests/PetSpa.BookingProviderTests
+./tests/run-tests.ps1 -Quick
 ```
 
-Xem phạm vi của từng bộ trong [hướng dẫn kiểm thử](tests/README.md).
+Đặt `PETSPA_TEST_CONNECTION` trỏ đến database PostgreSQL thử nghiệm trống rồi chạy `./tests/run-tests.ps1` để chạy đủ tám hạng mục P0. [Hướng dẫn kiểm thử](tests/README.md)
+
+## Hóa đơn và thanh toán
+
+- Lễ tân hoặc quản lý chốt lịch sang `COMPLETED` rồi gọi `POST /api/invoices` với `bookingId`. Gửi lại yêu cầu trả hóa đơn đang hiệu lực.
+- Quản lý đặt số tiền giảm qua `PUT /api/invoices/{id}/discount` khi hóa đơn còn `UNPAID`.
+- Lễ tân hoặc quản lý ghi nhận số tiền đã nhận qua `POST /api/invoices/{id}/payments`. Gửi cùng `Idempotency-Key` và nội dung khi cần thử lại. Giao dịch ghi thanh toán đồng thời chuyển hóa đơn và lịch sang `PAID`.
+- Tra cứu theo lịch, trạng thái và thời gian qua `GET /api/invoices`. Chi tiết dòng dịch vụ và khoản thu có tại `GET /api/invoices/{id}`.
 
 ## Tài liệu
 
-- [Hợp đồng OpenAPI](openapi.yaml) và [đối chiếu giữa API và sơ đồ](docs/api/api-alignment.md)
-- [Xác thực, phân quyền và tích hợp WPF](docs/guides/auth.md)
-- [Bàn giao Customer, Resource và Booking](docs/api/customer-resource-booking.md)
-- [Hướng dẫn chuyển đổi đường dẫn API cho client](docs/api/api-transition.md)
-- [Sơ đồ trình tự nghiệp vụ](docs/architecture/sequence-diagrams.md)
+- [Hợp đồng OpenAPI](openapi.yaml)
+- [Tài khoản quản trị ban đầu](#tài-khoản-quản-trị-ban-đầu)
+- [Các quyết định lệch so với thiết kế gốc](docs/decisions.md)
 - [Các thay đổi API dự kiến](docs/plans/api-changes.md)
+- Thiết kế gốc (ERD, Quy tắc nghiệp vụ, Use Case, sơ đồ trình tự) nằm trong `docs/Base/`. Thư mục này chỉ lưu cục bộ, không đưa lên Git.
