@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
+using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
@@ -18,30 +19,30 @@ namespace PetSpa.Modules.Operation.Endpoints
         // Đăng ký các route phiên dịch vụ, phân công (OPS-07 -> OPS-07C) và bắt đầu thực hiện phiên (OPS-08).
         public static IEndpointRouteBuilder MapServiceSessionEndpoint(this IEndpointRouteBuilder app)
         {
-            var group = app.MapGroup("/api/service-sessions").WithTags("ServiceSession").RequireAuthorization();
+            var group = app.MapGroup("/api/service-sessions").WithTags("ServiceSession");
 
             // Đăng ký tuyến bàn giao lịch hẹn và đọc nhóm phiên.
-            group.MapPost("", CreateGroupAsync).WithName("CreateServiceSessionGroup")
+            group.MapPost("", CreateGroupAsync).WithName("CreateServiceSessionGroup").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces<ServiceSessionGroupResponse>(StatusCodes.Status201Created).Produces<ServiceSessionGroupResponse>();
-            group.MapGet("/current", GetCurrentAsync).WithName("GetCurrentServiceSessionGroups")
+            group.MapGet("/current", GetCurrentAsync).WithName("GetCurrentServiceSessionGroups").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces<CurrentServiceSessionPage>();
             // Đăng ký các thao tác trong vòng đời một phiên.
-            group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization();
-            group.MapPut("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization();
-            group.MapPost("/{id:long}/start", StartServiceSessionAsync).WithName("StartServiceSession")
+            group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapPut("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPost("/{id:long}/start", StartServiceSessionAsync).WithName("StartServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<ServiceSessionResponse>();
-            group.MapPost("/{id:long}/complete", CompleteServiceSessionAsync).WithName("CompleteServiceSession")
+            group.MapPost("/{id:long}/complete", CompleteServiceSessionAsync).WithName("CompleteServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<ServiceSessionResponse>();
-            group.MapDelete("/{id:long}", CancelServiceSessionAsync).WithName("CancelServiceSession")
+            group.MapDelete("/{id:long}", CancelServiceSessionAsync).WithName("CancelServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces(StatusCodes.Status204NoContent);
 
             // Đăng ký phân công, thay người và thu hồi phân công.
-            group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization();
-            group.MapPut("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization();
-            group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization();
+            group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPut("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization(AuthorizationPolicies.FrontDesk);
 
             // Đăng ký tuyến gửi nhắc việc cho nhân viên.
-            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization();
+            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization(AuthorizationPolicies.StaffOnly);
 
             return app;
         }

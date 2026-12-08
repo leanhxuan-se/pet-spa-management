@@ -29,7 +29,7 @@ internal static class BillingEndpoints
             .ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
         group.MapPut("/{id:long}/discount", SetDiscountAsync).WithName("SetInvoiceDiscount")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoles.Manager))
+            .RequireAuthorization(AuthorizationPolicies.Manager)
             .Produces<InvoiceSummaryDto>().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)

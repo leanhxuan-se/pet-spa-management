@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
+using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
@@ -18,13 +19,13 @@ namespace PetSpa.Modules.Operation.Endpoints
             var group = app.MapGroup("/api/staff-shifts").WithTags("StaffShift");
 
             // Đăng ký các tuyến tra, lập, chỉnh sửa và hủy ca.
-            group.MapGet("", GetStaffShiftsAsync).WithName("GetStaffShifts").RequireAuthorization();
-            group.MapPost("", CreateStaffShiftAsync).WithName("CreateStaffShift").RequireAuthorization();
-            group.MapPut("/{id:long}", UpdateStaffShiftAsync).WithName("UpdateStaffShift").RequireAuthorization();
-            group.MapDelete("/{id:long}", CancelStaffShiftAsync).WithName("CancelStaffShift").RequireAuthorization();
+            group.MapGet("", GetStaffShiftsAsync).WithName("GetStaffShifts").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
+            group.MapPost("", CreateStaffShiftAsync).WithName("CreateStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
+            group.MapPut("/{id:long}", UpdateStaffShiftAsync).WithName("UpdateStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
+            group.MapDelete("/{id:long}", CancelStaffShiftAsync).WithName("CancelStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
             // Đăng ký các tuyến ghi nhận vào ca và kết thúc ca.
-            group.MapPost("/{id:long}/start", StartStaffShiftAsync).WithName("StartStaffShift").RequireAuthorization();
-            group.MapPost("/{id:long}/finish", FinishStaffShiftAsync).WithName("FinishStaffShift").RequireAuthorization();
+            group.MapPost("/{id:long}/start", StartStaffShiftAsync).WithName("StartStaffShift").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapPost("/{id:long}/finish", FinishStaffShiftAsync).WithName("FinishStaffShift").RequireAuthorization(AuthorizationPolicies.StaffOnly);
 
             return app;
         }

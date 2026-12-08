@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Responses;
+using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
@@ -19,11 +20,11 @@ namespace PetSpa.Modules.Operation.Endpoints
         {
             var group = app.MapGroup("/api/me").WithTags("Me");
 
-            group.MapGet("/staff-shifts", GetMyStaffShiftsAsync).WithName("GetMyStaffShifts")
-                .RequireAuthorization().Produces<IReadOnlyList<StaffShiftResponse>>();
-            group.MapGet("/service-sessions", GetMyServiceSessionsAsync).WithName("GetMyServiceSessions").RequireAuthorization();
-            group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization();
-            group.MapPut("/notifications/{id:long}/read", MarkNotificationAsReadAsync).WithName("MarkMyNotificationAsRead").RequireAuthorization();
+            group.MapGet("/staff-shifts", GetMyStaffShiftsAsync).WithName("GetMyStaffShifts").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .Produces<IReadOnlyList<StaffShiftResponse>>();
+            group.MapGet("/service-sessions", GetMyServiceSessionsAsync).WithName("GetMyServiceSessions").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapPut("/notifications/{id:long}/read", MarkNotificationAsReadAsync).WithName("MarkMyNotificationAsRead").RequireAuthorization(AuthorizationPolicies.StaffOnly);
 
             return app;
         }

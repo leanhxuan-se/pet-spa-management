@@ -21,10 +21,10 @@ namespace PetSpa.Modules.Operation.Endpoints
             var group = app.MapGroup("/api/staff").WithTags("Staff"); // gom nhóm các endpoint liên quan đến staff lại ở swagger
 
             // Đăng ký tra nhân viên rảnh và bận theo quyền vận hành.
-            group.MapGet("/available", GetAvailableStaffAsync).WithName("GetAvailableStaffs")
-                .RequireAuthorization().Produces<List<StaffResponse>>();
-            group.MapGet("/unavailable", GetUnAvailableStaffAsync).WithName("GetUnavailableStaffs")
-                .RequireAuthorization().Produces<List<StaffResponse>>();
+            group.MapGet("/available", GetAvailableStaffAsync).WithName("GetAvailableStaffs").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<List<StaffResponse>>();
+            group.MapGet("/unavailable", GetUnAvailableStaffAsync).WithName("GetUnavailableStaffs").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<List<StaffResponse>>();
             // Giới hạn nhóm tuyến quản trị hồ sơ cho vai trò được phép.
             var management = group.MapGroup("").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
             management.MapGet("", GetStaffsAsync).WithName("GetStaffs");

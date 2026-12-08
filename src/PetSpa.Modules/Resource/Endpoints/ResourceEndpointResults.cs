@@ -23,7 +23,7 @@ internal static class ResourceEndpointResults
 
     // Gắn chính sách yêu cầu quyền quản lý danh mục vào tuyến.
     public static RouteHandlerBuilder RequireResourceManager(this RouteHandlerBuilder builder)
-        => builder.RequireAuthorization(AuthorizationPolicies.ResourceManager)
+        => builder.RequireAuthorization(AuthorizationPolicies.Manager)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 }

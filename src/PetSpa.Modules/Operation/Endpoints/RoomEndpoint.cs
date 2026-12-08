@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
+using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
@@ -18,12 +19,12 @@ namespace PetSpa.Modules.Operation.Endpoints
             var group = app.MapGroup("/api/room").WithTags("Room");
 
             // Đăng ký các tuyến xem, tạo và cập nhật phòng.
-            group.MapGet("", GetRoomsAsync).WithName("GetRooms").RequireAuthorization();
-            group.MapPost("", CreateRoomAsync).WithName("CreateRoom").RequireAuthorization();
-            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom").RequireAuthorization();
+            group.MapGet("", GetRoomsAsync).WithName("GetRooms").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPost("", CreateRoomAsync).WithName("CreateRoom").RequireAuthorization(AuthorizationPolicies.Manager);
+            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom").RequireAuthorization(AuthorizationPolicies.Manager);
             // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
-            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization();
-            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization();
+            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
 
             return app;
         }

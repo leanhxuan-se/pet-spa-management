@@ -298,7 +298,7 @@ paths:
       tags: ["Thú cưng"]
       summary: "Tạo hồ sơ thú cưng"
       operationId: CreatePet
-      description: "Chỉ dành cho receptionist. Chủ phải ACTIVE và customerId trên URL phải khớp customersId trong body."
+      description: "Dành cho receptionist và manager. Chỉ receptionist được gửi trường specialNote (kể cả null); manager gửi trường này nhận 403. Chủ phải ACTIVE và customerId trên URL phải khớp customersId trong body."
       requestBody:
         required: true
         content:
@@ -341,7 +341,7 @@ paths:
       tags: ["Thú cưng"]
       summary: "Cập nhật hồ sơ thú cưng"
       operationId: UpdatePet
-      description: "Chỉ dành cho receptionist. Gửi specialNote khi thú cưng đang ACTIVE và vẫn ACTIVE sau khi cập nhật. Gửi null để xóa ghi chú hoặc bỏ qua trường này để giữ nguyên."
+      description: "Dành cho receptionist và manager. Chỉ receptionist được gửi trường specialNote (kể cả null); manager gửi trường này nhận 403. Gửi specialNote khi thú cưng đang ACTIVE và vẫn ACTIVE sau khi cập nhật. Gửi null để xóa ghi chú hoặc bỏ qua trường này để giữ nguyên."
       requestBody:
         required: true
         content:
@@ -369,7 +369,7 @@ paths:
       tags: ["Thú cưng"]
       summary: "Cập nhật ghi chú chăm sóc"
       operationId: UpdatePetSpecialNote
-      description: "Dành cho receptionist và staff. Chỉ cập nhật ghi chú của thú cưng ACTIVE. Gửi specialNote null để xóa ghi chú."
+      description: "Chỉ dành cho receptionist (BR-CUS-08, OPS-19). Chỉ cập nhật ghi chú của thú cưng ACTIVE. Gửi specialNote null để xóa ghi chú."
       requestBody:
         required: true
         content:
@@ -988,7 +988,7 @@ paths:
       tags: ["Phòng"]
       summary: "Xem danh sách phòng"
       operationId: GetRooms
-      description: "Dành cho receptionist, manager và admin."
+      description: "Dành cho receptionist và manager."
       responses:
         "200": { $ref: "#/components/responses/RoomList" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -997,7 +997,7 @@ paths:
       tags: ["Phòng"]
       summary: "Tạo phòng"
       operationId: CreateRoom
-      description: "Dành cho receptionist, manager và admin. Phòng mới có trạng thái AVAILABLE. Phản hồi trả danh sách phòng sau khi tạo."
+      description: "Chỉ dành cho manager (OPS-01). Phòng mới có trạng thái AVAILABLE. Phản hồi trả danh sách phòng sau khi tạo."
       requestBody:
         required: true
         content:
@@ -1015,7 +1015,7 @@ paths:
       tags: ["Phòng"]
       summary: "Cập nhật phòng"
       operationId: UpdateRoom
-      description: "Dành cho receptionist, manager và admin. Trường bỏ qua hoặc null giữ giá trị hiện tại. Phản hồi trả danh sách phòng sau khi cập nhật. Đổi trạng thái trả 409 nếu phòng còn phiên đang làm hoặc còn lịch sử dụng."
+      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại. Phản hồi trả danh sách phòng sau khi cập nhật. Đổi trạng thái trả 409 nếu phòng còn phiên đang làm hoặc còn lịch sử dụng."
       requestBody:
         required: true
         content:
@@ -1033,7 +1033,7 @@ paths:
       tags: ["Phòng"]
       summary: "Tra phòng khả dụng"
       operationId: GetRoomsAvailable
-      description: "Dành cho receptionist, manager và admin. Bỏ cả hai mốc để tra theo giờ máy chủ. Truyền đủ cả hai mốc để tra khoảng [startTime, endTime)."
+      description: "Dành cho receptionist và manager. Bỏ cả hai mốc để tra theo giờ máy chủ. Truyền đủ cả hai mốc để tra khoảng [startTime, endTime)."
       parameters:
         - $ref: "#/components/parameters/RoomStartTime"
         - $ref: "#/components/parameters/RoomEndTime"
@@ -1047,7 +1047,7 @@ paths:
       tags: ["Phòng"]
       summary: "Tra phòng không khả dụng"
       operationId: GetRoomsUnavailable
-      description: "Dành cho receptionist, manager và admin. Gồm phòng bận hoặc có trạng thái khác AVAILABLE. Bỏ cả hai mốc để tra hiện tại hoặc truyền đủ cả hai mốc để tra theo khoảng."
+      description: "Dành cho receptionist và manager. Gồm phòng bận hoặc có trạng thái khác AVAILABLE. Bỏ cả hai mốc để tra hiện tại hoặc truyền đủ cả hai mốc để tra theo khoảng."
       parameters:
         - $ref: "#/components/parameters/RoomStartTime"
         - $ref: "#/components/parameters/RoomEndTime"
@@ -1134,7 +1134,7 @@ paths:
       tags: ["Nhân viên"]
       summary: "Tra nhân viên rảnh"
       operationId: GetAvailableStaffs
-      description: "Dành cho receptionist, manager và admin. Xét nhân viên ACTIVE có ca WORKING khi tra hiện tại, hoặc ca SCHEDULED/WORKING bao phủ toàn bộ khoảng yêu cầu, và không giao phân công còn hiệu lực. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
+      description: "Dành cho receptionist và manager. Xét nhân viên ACTIVE có ca WORKING khi tra hiện tại, hoặc ca SCHEDULED/WORKING bao phủ toàn bộ khoảng yêu cầu, và không giao phân công còn hiệu lực. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
       parameters:
         - $ref: "#/components/parameters/RoomStartTime"
         - $ref: "#/components/parameters/RoomEndTime"
@@ -1148,7 +1148,7 @@ paths:
       tags: ["Nhân viên"]
       summary: "Tra nhân viên bận"
       operationId: GetUnavailableStaffs
-      description: "Dành cho receptionist, manager và admin. Chỉ xét phân công còn hiệu lực của nhân viên ACTIVE trên phiên đang chờ hoặc đang thực hiện. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
+      description: "Dành cho receptionist và manager. Chỉ xét phân công còn hiệu lực của nhân viên ACTIVE trên phiên đang chờ hoặc đang thực hiện. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
       parameters:
         - $ref: "#/components/parameters/RoomStartTime"
         - $ref: "#/components/parameters/RoomEndTime"
@@ -1279,7 +1279,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Bàn giao lịch và tạo nhóm phiên"
       operationId: CreateServiceSessionGroup
-      description: "Dành cho receptionist, manager và admin. Cần lịch CONFIRMED và bố trí đủ các dòng còn hiệu lực. Gọi lại với cùng lịch và đúng tập dòng đã bàn giao trả nhóm hiện tại. Dùng PUT phiên để thay đổi bố trí."
+      description: "Dành cho receptionist và manager. Cần lịch CONFIRMED và bố trí đủ các dòng còn hiệu lực. Gọi lại với cùng lịch và đúng tập dòng đã bàn giao trả nhóm hiện tại. Dùng PUT phiên để thay đổi bố trí."
       requestBody:
         required: true
         content:
@@ -1306,7 +1306,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Theo dõi các nhóm phiên theo lịch"
       operationId: GetCurrentServiceSessionGroups
-      description: "Dành cho receptionist, manager và admin. Tải mọi phiên của các lịch đã bàn giao đang CONFIRMED hoặc COMPLETED chưa có hóa đơn hiệu lực. Gửi nextAfterBookingId vào afterBookingId để đọc trang tiếp theo."
+      description: "Dành cho receptionist và manager. Tải mọi phiên của các lịch đã bàn giao đang CONFIRMED hoặc COMPLETED chưa có hóa đơn hiệu lực. Gửi nextAfterBookingId vào afterBookingId để đọc trang tiếp theo."
       parameters:
         - { name: afterBookingId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
@@ -1326,7 +1326,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Xem chi tiết phiên dịch vụ"
       operationId: GetServiceSessionById
-      description: "Dành cho receptionist, manager, admin hoặc nhân viên có phân công còn hiệu lực trên phiên."
+      description: "Dành cho receptionist, manager hoặc nhân viên có phân công còn hiệu lực trên phiên."
       responses:
         "200": { $ref: "#/components/responses/ServiceSessionDetails" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1337,7 +1337,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Đổi phòng và khung giờ dự kiến"
       operationId: UpdateServiceSession
-      description: "Dành cho receptionist, manager và admin. Chỉ sửa phiên WAITING. Phòng và các nhân viên đang được phân công phải phù hợp với khung giờ mới."
+      description: "Dành cho receptionist và manager. Chỉ sửa phiên WAITING. Phòng và các nhân viên đang được phân công phải phù hợp với khung giờ mới."
       requestBody:
         required: true
         content:
@@ -1354,7 +1354,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Hủy phiên dịch vụ"
       operationId: CancelServiceSession
-      description: "Dành cho receptionist, manager và admin. Hủy phiên WAITING, thu hồi phân công và đặt dòng dịch vụ thành CANCELLED trong cùng giao dịch. Gọi lại cho phiên đã hủy trả 204."
+      description: "Dành cho receptionist và manager. Hủy phiên WAITING, thu hồi phân công và đặt dòng dịch vụ thành CANCELLED trong cùng giao dịch. Gọi lại cho phiên đã hủy trả 204."
       responses:
         "204": { description: "Phiên đã hủy." }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1399,7 +1399,7 @@ paths:
       tags: ["Phân công"]
       summary: "Phân công nhân viên"
       operationId: AssignStaffToSession
-      description: "Dành cho receptionist, manager và admin. Tạo phân công cho phiên WAITING và gửi thông báo ASSIGNED. Nếu nhân viên đã có phân công còn hiệu lực trên phiên, trả phân công hiện tại."
+      description: "Dành cho receptionist và manager. Tạo phân công cho phiên WAITING và gửi thông báo ASSIGNED. Nếu nhân viên đã có phân công còn hiệu lực trên phiên, trả phân công hiện tại."
       requestBody:
         required: true
         content:
@@ -1425,7 +1425,7 @@ paths:
       tags: ["Phân công"]
       summary: "Đổi nhân viên phụ trách"
       operationId: ReassignStaffOnSession
-      description: "Dành cho receptionist, manager và admin. Trên phiên WAITING, lưu lịch sử phân công cũ và gửi thông báo REASSIGNED cho nhân viên mới. Gửi lại cùng nhân viên trên phân công còn hiệu lực trả phân công hiện tại."
+      description: "Dành cho receptionist và manager. Trên phiên WAITING, lưu lịch sử phân công cũ và gửi thông báo REASSIGNED cho nhân viên mới. Gửi lại cùng nhân viên trên phân công còn hiệu lực trả phân công hiện tại."
       requestBody:
         required: true
         content:
@@ -1442,7 +1442,7 @@ paths:
       tags: ["Phân công"]
       summary: "Thu hồi phân công"
       operationId: RevokeStaffAssignment
-      description: "Dành cho receptionist, manager và admin. Thu hồi phân công còn hiệu lực trên phiên WAITING. Gọi lại với phân công đã thu hồi trả 204."
+      description: "Dành cho receptionist và manager. Thu hồi phân công còn hiệu lực trên phiên WAITING. Gọi lại với phân công đã thu hồi trả 204."
       responses:
         "204": { description: "Phân công đã thu hồi." }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1457,7 +1457,7 @@ paths:
       tags: ["Thông báo"]
       summary: "Gửi thông báo nhắc việc"
       operationId: SendAssignmentReminder
-      description: "Dành cho receptionist, manager, admin hoặc nhân viên có phân công còn hiệu lực trên phiên WAITING. Chọn phân công còn hiệu lực để gửi nhắc việc."
+      description: "Dành cho receptionist, manager hoặc nhân viên có phân công còn hiệu lực trên phiên WAITING. Chọn phân công còn hiệu lực để gửi nhắc việc."
       parameters:
         - name: Idempotency-Key
           in: header

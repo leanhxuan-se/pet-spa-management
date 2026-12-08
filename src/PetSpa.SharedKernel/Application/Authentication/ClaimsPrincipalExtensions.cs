@@ -25,25 +25,27 @@ public static class ClaimsPrincipalExtensions
     public static long? GetStaffId(this ClaimsPrincipal user) =>
         ReadAccount(user) is { Type: AccountTypes.Staff } account ? account.Id : null;
 
-    // Kiểm tra tài khoản có vai trò quản lý hoặc quản trị viên.
+    // Kiểm tra tài khoản nhân sự có vai trò quản lý (chính sách Manager).
+    public static bool IsManager(this ClaimsPrincipal user) =>
+        ReadAccount(user) is { Type: AccountTypes.Staff, Role: AccountRoles.Manager };
+
+    // Kiểm tra tài khoản nhân sự có vai trò quản lý hoặc quản trị viên (chính sách ManagerOrAdmin).
     public static bool CanManageStaff(this ClaimsPrincipal user) =>
-        ReadAccount(user) is { Role: AccountRoles.Manager or AccountRoles.Admin };
+        ReadAccount(user) is { Type: AccountTypes.Staff, Role: AccountRoles.Manager or AccountRoles.Admin };
 
     // Kiểm tra quyền ghi nhận vào ca hoặc kết thúc ca làm việc.
     public static bool CanRecordStaffShift(this ClaimsPrincipal user, long shiftStaffId) =>
         shiftStaffId > 0 && ReadAccount(user) switch
         {
-            { Role: AccountRoles.Manager or AccountRoles.Admin } => true,
+            { Type: AccountTypes.Staff, Role: AccountRoles.Manager or AccountRoles.Admin } => true,
             { Type: AccountTypes.Staff } account => account.Id == shiftStaffId,
             _ => false
         };
-    // Kiểm tra tài khoản có quyền quản lý hồ sơ khách hàng.
-    public static bool CanManageCustomers(this ClaimsPrincipal user) =>
-        ReadAccount(user) is { Role: AccountRoles.Receptionist or AccountRoles.Manager or AccountRoles.Admin };
+    // Kiểm tra tài khoản có quyền quản lý hồ sơ khách hàng (lễ tân, quản lý).
+    public static bool CanManageCustomers(this ClaimsPrincipal user) => user.HasFrontDeskRole();
 
-    // Kiểm tra quyền điều phối vận hành (Lễ tân, Quản lý, Admin).
-    public static bool CanManageOperations(this ClaimsPrincipal user) =>
-        ReadAccount(user) is { Type: AccountTypes.Staff, Role: AccountRoles.Receptionist or AccountRoles.Manager or AccountRoles.Admin };
+    // Kiểm tra quyền điều phối vận hành tại quầy (lễ tân, quản lý), cùng tập vai trò với chính sách FrontDesk.
+    public static bool CanManageOperations(this ClaimsPrincipal user) => user.HasFrontDeskRole();
 
     // Kiểm tra tài khoản có đúng vai trò lễ tân (dùng cho nghiệp vụ chỉ cho phép lễ tân).
     public static bool IsReceptionist(this ClaimsPrincipal user) =>
@@ -53,7 +55,7 @@ public static class ClaimsPrincipalExtensions
     public static bool CanAccessCustomer(this ClaimsPrincipal user, long customerId) =>
         customerId > 0 && ReadAccount(user) switch
         {
-            { Role: AccountRoles.Receptionist or AccountRoles.Manager or AccountRoles.Admin } => true,
+            { Type: AccountTypes.Staff, Role: AccountRoles.Receptionist or AccountRoles.Manager } => true,
             { Type: AccountTypes.Customer } account => account.Id == customerId,
             _ => false
         };

@@ -58,6 +58,7 @@ foreach (var missing in knownModules.Where(module => !discoveredModules.Contains
     violations.Add($"{missing}: expected module project was not found for architecture checks.");
 var sharedProject = Path.Combine(source, sharedKernel, sharedKernel + ".csproj");
 LayerBoundaries.Check(modules, assemblyDirectory, violations);
+EndpointAuthorization.Check(source, violations);
 foreach (var project in modules.Append(sharedProject))
 {
     var from = Path.GetFileNameWithoutExtension(project);
@@ -104,6 +105,7 @@ if (violations.Count > 0)
 foreach (var module in modules.Select(Path.GetFileNameWithoutExtension).Order())
     Console.WriteLine($"PASS Architecture {module}: module and layer boundaries.");
 Console.WriteLine("PASS Architecture SharedKernel: module dependencies.");
+Console.WriteLine("PASS Architecture Endpoints: every route uses a named authorization policy.");
 return 0;
 
 static bool CanReference(string from, string to) => (from, to) switch

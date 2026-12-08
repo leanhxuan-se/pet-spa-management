@@ -25,7 +25,7 @@ internal static class AuthEndpoints
             .RequireRateLimiting("auth-register").Produces<CustomerAccountResponse>(201).Produces(400).Produces(409).Produces(429);
         group.MapPost("/login", LoginAsync).WithName("Login").AllowAnonymous()
             .RequireRateLimiting("auth-login").Produces<LoginResponse>().Produces(400).Produces(401).Produces(429);
-        group.MapPost("/logout", LogoutAsync).WithName("Logout").RequireAuthorization().Produces(204).Produces(401);
+        group.MapPost("/logout", LogoutAsync).WithName("Logout").RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount).Produces(204).Produces(401);
 
         // Đăng ký các tuyến cấp mã kích hoạt và quản trị tài khoản theo quyền.
         group.MapPost("/customers/{customerId:long}/activation", IssueActivationAsync).WithName("IssueCustomerActivation")

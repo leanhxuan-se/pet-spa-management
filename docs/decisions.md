@@ -32,6 +32,13 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 - **Thiết kế gốc:** chỉ có 5 schema nghiệp vụ, Auth không có bảng riêng.
 - **Hiện tại:** schema thứ sáu tên `petspa_auth`, có tiền tố để không trùng schema `auth` mà Supabase dùng sẵn.
 
+## D-06. Phạm vi của admin và cách khai báo quyền
+
+- **Thiết kế gốc:** admin là vai trò quản trị hệ thống, nằm ngoài bảng Use Case nghiệp vụ, chỉ dùng các API mà policy cho phép (BR-AUTH-03, UseCase 1.1). Thiết kế không nói rõ admin được vào API nào.
+- **Hiện tại:** admin dùng chính sách `ManagerOrAdmin`, gồm quản lý nhân viên, ca làm và tài khoản nhân viên, cùng với manager. Admin không dùng nghiệp vụ quầy: khách hàng, booking, phiên dịch vụ, phân công, hóa đơn, phòng và ghi danh mục đều trả 403 cho admin. Trước đây admin bị chặn ở booking và hóa đơn nhưng lại điều phối được phòng và phiên; nay hai tầng đã thống nhất.
+- **Cách khai báo:** mọi route dùng một chính sách có tên trong `AuthorizationPolicies`. Không dùng `RequireAuthorization()` rỗng, `RequireRole` hay lambda. Mỗi chính sách gọi đúng helper trong `ClaimsPrincipalExtensions` mà service dùng, nên route và service không lệch nhau. Architecture test và ServerTests chặn việc thêm route vi phạm.
+- **Áp dụng nghiệp vụ:** ghi phòng chỉ cho manager (OPS-01). Ghi `specialNote` chỉ cho receptionist trên mọi đường (BR-CUS-08, BR-OPS-11). Manager vẫn tạo và sửa thú cưng nhưng không được gửi trường `specialNote`.
+
 ---
 
 Khi thêm một điểm lệch mới, ghi mục `D-xx` theo cùng khuôn: thiết kế gốc, cách làm hiện tại, lý do, kèm đánh đổi nếu có.

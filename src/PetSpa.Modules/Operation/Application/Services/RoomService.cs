@@ -24,8 +24,8 @@ namespace PetSpa.Modules.Operation.Application.Services
         // Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.
         public async Task<Result<List<RoomResponse>>> CreateRoom(CreateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
-            if (!currentUser.CanManageOperations())
-                return Result<List<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền tạo phòng.");
+            if (!currentUser.IsManager())
+                return Result<List<RoomResponse>>.Forbidden("Chỉ quản lý mới có quyền tạo phòng.");
 
             var response = await roomRepository.CreateAsync(request, ct);
             return Result<List<RoomResponse>>.Success(response);
@@ -34,9 +34,9 @@ namespace PetSpa.Modules.Operation.Application.Services
         // Kiểm tra quyền, mã phòng và trạng thái trước khi cập nhật.
         public async Task<Result<List<RoomResponse>>> UpdateRoom(long id, UpdateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
-            // Kiểm tra quyền điều phối vận hành.
-            if (!currentUser.CanManageOperations())
-                return Result<List<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền cập nhật thông tin phòng.");
+            // Chỉ quản lý được thay đổi phòng (OPS-01).
+            if (!currentUser.IsManager())
+                return Result<List<RoomResponse>>.Forbidden("Chỉ quản lý mới có quyền cập nhật thông tin phòng.");
 
             // Kiểm tra mã phòng và trạng thái yêu cầu.
             if (id <= 0)

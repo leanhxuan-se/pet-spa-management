@@ -25,7 +25,7 @@ public static class PetEndpoints
             .Produces<List<PetResponse>>()
             .Produces(StatusCodes.Status404NotFound);
         customerPets.MapPost("/", CreatePetAsync).WithName("CreatePet")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoles.Receptionist))
+            .RequireAuthorization(AuthorizationPolicies.CustomerManagement)
             .Produces<PetResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden)
@@ -38,14 +38,14 @@ public static class PetEndpoints
             .Produces<PetResponse>()
             .Produces(StatusCodes.Status404NotFound);
         group.MapPut("/{id:long}", UpdatePetAsync).WithName("UpdatePet")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoles.Receptionist))
+            .RequireAuthorization(AuthorizationPolicies.CustomerManagement)
             .Produces<PetResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden)
             .ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound);
         group.MapPut("/{id:long}/special-note", UpdatePetSpecialNoteAsync).WithName("UpdatePetSpecialNote")
-            .RequireAuthorization(policy => policy.RequireRole(AccountRoles.Receptionist, AccountRoles.Staff))
+            .RequireAuthorization(AuthorizationPolicies.Receptionist)
             .Produces<PetResponse>()
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden)
@@ -101,9 +101,13 @@ public static class PetEndpoints
     private static async Task<IResult> CreatePetAsync(
         long customerId,
         CreatePetRequest req,
+        ClaimsPrincipal currentUser,
         IPetServices petServices,
         CancellationToken ct)
     {
+        if (req.HasSpecialNote && !currentUser.IsReceptionist())
+            return SpecialNoteForbidden();
+
         if (req.CustomersId != customerId)
             return ApiProblems.Validation(new Dictionary<string, string[]>
             {
@@ -118,9 +122,13 @@ public static class PetEndpoints
     private static async Task<IResult> UpdatePetAsync(
         long id,
         UpdatePetRequest req,
+        ClaimsPrincipal currentUser,
         IPetServices petServices,
         CancellationToken ct)
     {
+        if (req.HasSpecialNote && !currentUser.IsReceptionist())
+            return SpecialNoteForbidden();
+
         // Giữ mã 201 hiện có của tuyến cập nhật để không đổi hợp đồng với client.
         return (await petServices.UpdateAsync(id, req, ct)).ToHttpResult(onSuccess: pet =>
             Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
@@ -133,4 +141,8 @@ public static class PetEndpoints
         IPetServices petServices,
         CancellationToken ct)
         => (await petServices.UpdateAsync(id, new UpdatePetRequest { SpecialNote = req.SpecialNote }, ct)).ToHttpResult();
+
+    // Chỉ lễ tân được ghi specialNote trên mọi đường tạo hoặc sửa; từ chối trước khi lưu bất kỳ trường nào (BR-CUS-08).
+    private static IResult SpecialNoteForbidden()
+        => ApiProblems.Forbidden("Chỉ lễ tân được ghi ghi chú đặc biệt của thú cưng.");
 }

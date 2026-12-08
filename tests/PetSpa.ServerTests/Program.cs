@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing;
 using Npgsql;
 using PetSpa.Modules.Billing.Contracts;
 using PetSpa.Modules.Booking.Contracts;
@@ -37,6 +39,16 @@ await using var db = new NpgsqlConnection(connection);
 await db.OpenAsync();
 await DatabaseFixture.PrepareAsync(app.Services, db, password);
 using var client = await StartClientAsync(app);
+
+// Mọi tuyến đã đăng ký phải cho phép ẩn danh có chủ đích hoặc dùng chính sách có tên (không RequireRole, không lambda).
+var unnamedRoutes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+    .Where(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null &&
+        endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>() is var rules &&
+        (rules.Count == 0 || rules.Any(rule => string.IsNullOrEmpty(rule.Policy) || rule.Roles is not null)))
+    .Select(endpoint => endpoint.DisplayName)
+    .ToList();
+Require(unnamedRoutes.Count == 0, $"Routes without a named policy: {string.Join(", ", unnamedRoutes)}");
+Console.WriteLine("PASS API authorization: every route is anonymous by intent or uses a named policy.");
 
 var health = await ExpectAsync(Get, "/health", OK);
 Require(health.GetProperty("status").GetString() == "ok", "Health reports liveness.");
@@ -120,10 +132,16 @@ await ExpectAsync(Put, petPath, Forbidden, customer, new { name = "Forbidden cha
 Require((await ExpectAsync(Put, petPath, Created, desk, new { name = "Pixel updated" }))
     .GetProperty("name").GetString() == "Pixel updated", "The receptionist can edit the pet profile.");
 await ExpectAsync(Put, petPath + "/special-note", Forbidden, customer, new { specialNote = "Forbidden note" });
-var staffNote = await SendAsync(Put, petPath + "/special-note", staff, new { specialNote = "Staff role probe" });
-Require(staffNote.Status is OK or Forbidden, $"Unexpected staff note response: {staffNote.Status}.");
-if (staffNote.Status == OK)
-    Console.WriteLine("DIAGRAM DIFFERENCE CUS-02/OPS-19: the dedicated note endpoint permits staff as well as receptionists.");
+// BR-CUS-08, BR-OPS-11: chỉ lễ tân ghi specialNote; quản lý vẫn sửa được các trường khác của thú cưng.
+await ExpectAsync(Put, petPath + "/special-note", Forbidden, staff, new { specialNote = "Staff role probe" });
+await ExpectAsync(Put, petPath + "/special-note", Forbidden, manager, new { specialNote = "Manager note" });
+await ExpectAsync(Put, petPath, Forbidden, manager, new { name = "Manager edit", specialNote = (string?)null });
+Require((await ExpectAsync(Put, petPath, Created, manager, new { name = "Pixel updated" }))
+    .GetProperty("name").GetString() == "Pixel updated", "The manager can edit pet fields other than the care note.");
+await ExpectAsync(Post, $"{customers}/{otherId}/pets", Forbidden, manager,
+    new { customersId = otherId, name = "Noted pet", species = "CAT", specialNote = (string?)null });
+Require(await SqlAsync("SELECT count(*) FROM customer.pet WHERE name = 'Noted pet'") is 0L,
+    "A forbidden care note stops pet creation before anything is saved.");
 Require((await ExpectAsync(Put, petPath + "/special-note", OK, desk, new { specialNote = "Sensitive skin" }))
     .GetProperty("specialNote").GetString() == "Sensitive skin" &&
     (await ExpectAsync(Get, petPath, OK, customer)).GetProperty("specialNote").GetString() == "Sensitive skin",
@@ -238,6 +256,19 @@ var roomId = Id(rooms.EnumerateArray().Single());
 var reserveRooms = await ExpectAsync(Post, "/api/room", OK, manager, new { roomName = "Reserve room", roomType = "BATH" });
 var reserveRoomId = Id(reserveRooms.EnumerateArray().Single(room => Id(room) != roomId));
 Require(ContainsId(await ExpectAsync(Get, "/api/room", OK, desk), reserveRoomId), "Desk can list rooms.");
+// Ma trận quyền: ghi phòng chỉ quản lý (OPS-01); admin quản trị nhân sự nhưng không làm nghiệp vụ quầy (D-06).
+await ExpectAsync(Post, "/api/room", Forbidden, desk, new { roomName = "Desk room", roomType = "BATH" });
+await ExpectAsync(Put, $"/api/room/{reserveRoomId}", Forbidden, desk, new { status = "MAINTENANCE" });
+foreach (var (path, token) in new[]
+{
+    ("/api/room", customer), ("/api/room", admin), (bookings, admin), (invoices, admin),
+    ("/api/service-sessions/current", admin), ("/api/service-sessions/current", customer),
+    ("/api/staff/available", staff), ("/api/staff-shifts", desk), ("/api/me/notifications", customer)
+})
+    await ExpectAsync(Get, path, Forbidden, token);
+await ExpectAsync(Get, "/api/staff", OK, admin);
+await ExpectAsync(Get, "/api/staff-shifts", OK, admin);
+Console.WriteLine("PASS API authorization: room writes, admin scope and staff-only routes follow the role matrix.");
 await ExpectAsync(Put, $"/api/room/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
 Require(ContainsId(await ExpectAsync(Get, "/api/room/unavailable", OK, desk), reserveRoomId),
     "Maintenance makes the reserve room unavailable now.");
