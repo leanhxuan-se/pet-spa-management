@@ -1,4 +1,4 @@
-﻿// Xử lý nghiệp vụ và cung cấp dịch vụ PetService.
+﻿// Xử lý tra cứu và cập nhật hồ sơ thú cưng.
 using FluentValidation;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +16,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
         CustomerDbContext db,
         IServiceProvider serviceProvider): IPetServices
     {
-        // Tìm đối tượng theo mã.
+        // Đọc hồ sơ thú cưng theo mã và trả phản hồi tương ứng.
         public async Task<Result<PetResponse>> GetByIdAsync(long petId, CancellationToken ct)
         {
             // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
@@ -32,7 +32,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 3. Trả kết quả xử lý.
             return Result<PetResponse>.Success(petResponse);
         }
-        // Lấy danh sách theo mã liên quan.
+        // Đọc danh sách thú cưng theo mã khách hàng và phân biệt hồ sơ khách hàng không tồn tại.
         public async Task<Result<List<PetResponse>>> GetAllByIdAsync(long id, CancellationToken ct)
         {
             // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
@@ -49,7 +49,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 3. Trả kết quả xử lý.
             return Result<List<PetResponse>>.Success(petResponse);
         }
-        // Tạo đối tượng mới.
+        // Tạo hồ sơ thú cưng dưới khóa của hồ sơ chủ nuôi đang hoạt động.
         public async Task<Result<PetResponse>> CreateAsync(CreatePetRequest req, CancellationToken ct)
         {
             // 1. Kiểm tra dữ liệu đầu vào.
@@ -103,7 +103,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             return Result<PetResponse>.Success(petResponse);
         }
 
-        // Cập nhật đối tượng.
+        // Khóa hồ sơ thú cưng rồi cập nhật các trường được gửi.
         public async Task<Result<PetResponse>> UpdateAsync(long petId, UpdatePetRequest req, CancellationToken ct)
         {
             // 1. Kiểm tra dữ liệu đầu vào.

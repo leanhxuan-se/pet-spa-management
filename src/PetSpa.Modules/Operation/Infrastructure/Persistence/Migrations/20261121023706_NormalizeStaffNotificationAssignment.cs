@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+﻿// Áp dụng hoặc hoàn tác thay đổi về liên kết thông báo nhân viên qua phân công.
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -7,7 +8,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class NormalizeStaffNotificationAssignment : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để cập nhật liên kết thông báo nhân viên qua phân công.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             // Do not silently change a notification's recipient or session on existing databases.
@@ -27,6 +28,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                 END $migration$;
                 """);
 
+            // Gỡ các khóa ngoại và chỉ mục phụ thuộc vào phiên và nhân viên.
             migrationBuilder.DropForeignKey(
                 name: "fk_staff_notification_service_session",
                 schema: "operation",
@@ -52,6 +54,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                 schema: "operation",
                 table: "staff_notification");
 
+            // Gỡ hai cột được suy ra từ phân công và tạo chỉ mục mới.
             migrationBuilder.DropColumn(
                 name: "service_session_id",
                 schema: "operation",
@@ -69,9 +72,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                 columns: new[] { "staff_assignment_id", "is_read", "created_at" });
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho liên kết thông báo nhân viên qua phân công.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ chỉ mục mới và thêm lại các cột tham chiếu trực tiếp.
             migrationBuilder.DropIndex(
                 name: "IX_staff_notification_staff_assignment_id_is_read_created_at",
                 schema: "operation",
@@ -91,6 +95,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                 type: "bigint",
                 nullable: true);
 
+            // Điền mã phiên và nhân viên từ phân công trước khi đặt lại ràng buộc.
             migrationBuilder.Sql("""
                 UPDATE operation.staff_notification AS n
                 SET staff_id = a.staff_id, service_session_id = a.service_session_id
@@ -118,6 +123,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                 oldType: "bigint",
                 oldNullable: true);
 
+            // Khôi phục chỉ mục và khóa ngoại của mô hình cũ.
             migrationBuilder.CreateIndex(
                 name: "IX_staff_notification_service_session_id",
                 schema: "operation",

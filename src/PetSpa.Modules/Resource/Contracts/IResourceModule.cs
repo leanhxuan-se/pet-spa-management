@@ -1,13 +1,13 @@
-// Định nghĩa giao tiếp giữa các module: IResourceModule.
+// Khai báo truy vấn tùy chọn có thể đặt và mô tả dùng cho lịch hẹn đã tạo.
 namespace PetSpa.Modules.Resource.Contracts;
 
 public interface IResourceModule
 {
-    // Only options whose entire catalog hierarchy is ACTIVE are bookable.
+    // Chỉ cho phép đặt tùy chọn khi tùy chọn, dịch vụ và danh mục đều hoạt động.
     Task<IReadOnlyList<BookableServiceOption>> GetActiveServiceOptionsAsync(
         IReadOnlyCollection<long> ids, CancellationToken ct);
 
-    // Includes inactive options referenced by existing bookings.
+    // Đọc cả tùy chọn đã ngừng hoạt động để hiển thị lịch hẹn cũ.
     Task<IReadOnlyList<ServiceOptionDescription>> GetServiceOptionDescriptionsAsync(
         IReadOnlyCollection<long> ids, CancellationToken ct);
 }

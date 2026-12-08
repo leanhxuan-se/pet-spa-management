@@ -1,3 +1,4 @@
+// Định nghĩa cách chuyển kết quả danh mục thành phản hồi HTTP và gắn chính sách quản lý.
 // Định nghĩa hoặc hỗ trợ các endpoint ResourceEndpointResults.
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,7 +9,7 @@ namespace PetSpa.Modules.Resource.Endpoints;
 
 internal static class ResourceEndpointResults
 {
-    // Chuyển kết quả xử lý thành phản hồi HTTP.
+    // Chuyển trạng thái nghiệp vụ và dữ liệu đi kèm thành phản hồi HTTP.
     public static IResult ToHttpResult<T>(this ResourceResult<T> result, Func<T, IResult> onSuccess)
         => result.Status switch
         {
@@ -19,6 +20,7 @@ internal static class ResourceEndpointResults
             _ => throw new InvalidOperationException("Unsupported resource result.")
         };
 
+    // Gắn chính sách yêu cầu quyền quản lý danh mục vào tuyến.
     public static RouteHandlerBuilder RequireResourceManager(this RouteHandlerBuilder builder)
         => builder.RequireAuthorization(AuthorizationPolicies.ResourceManager)
             .Produces(StatusCodes.Status401Unauthorized)

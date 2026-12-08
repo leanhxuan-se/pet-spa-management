@@ -1,4 +1,4 @@
-// Xử lý nghiệp vụ và cung cấp dịch vụ JwtTokenService.
+// Xử lý tạo JWT có chữ ký và thời hạn từ các claim.
 
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -13,7 +13,7 @@ internal sealed class JwtTokenService(IOptions<JwtOptions> jwtOptions)
 {
     private readonly JwtOptions options = jwtOptions.Value;
 
-    // Tạo token từ các claim.
+    // Tạo JWT có chữ ký, mã định danh và thời điểm hết hạn.
     public (string AccessToken, DateTime ExpiresAtUtc) Generate(IEnumerable<Claim> claims)
     {
         // 1. Xác định thời điểm tạo và hết hạn token.

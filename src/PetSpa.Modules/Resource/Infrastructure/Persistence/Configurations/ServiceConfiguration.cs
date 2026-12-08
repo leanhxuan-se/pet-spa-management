@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Service.
+﻿// Ánh xạ dịch vụ sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Resource.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations
 {
     public class ServiceConfiguration : IEntityTypeConfiguration<Service>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho dịch vụ.
         public void Configure(EntityTypeBuilder<Service> builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -61,6 +61,7 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations
                 .HasDefaultValueSql("NOW()")
                 .IsRequired();
 
+            // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
             builder.HasOne(x => x.Category)
                 .WithMany(y => y.Services)
                 .HasForeignKey(x => x.CategoryId)

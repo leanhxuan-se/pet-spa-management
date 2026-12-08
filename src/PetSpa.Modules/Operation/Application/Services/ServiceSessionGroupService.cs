@@ -1,3 +1,4 @@
+// Xử lý bàn giao lịch hẹn thành nhóm phiên và theo dõi tiến độ nhóm.
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.Modules.Billing.Contracts;
@@ -16,15 +17,18 @@ namespace PetSpa.Modules.Operation.Application.Services;
 internal sealed class ServiceSessionGroupService(
     IServiceSessionRepository sessions, IBookingModule booking, IBillingModule billing)
 {
+    // Tạo nhóm phiên từ lịch hẹn đã đủ điều kiện bàn giao.
     public async Task<Result<ServiceSessionGroupResponse>> CreateAsync(CreateServiceSessionGroupRequest request,
         ClaimsPrincipal currentUser, CancellationToken ct)
     {
+        // Kiểm tra quyền điều phối và dữ liệu nhóm phiên.
         if (!currentUser.CanManageOperations())
             return Result<ServiceSessionGroupResponse>.Forbidden("Chỉ nhân sự điều phối được bàn giao lịch.");
 
         if (request.BookingId <= 0 || request.Items is not { Count: > 0 })
             return Result<ServiceSessionGroupResponse>.BadRequest("bookingId", "Cần mã lịch hợp lệ và ít nhất một dòng dịch vụ.");
 
+        // Ghép mỗi chi tiết đặt lịch với phòng và khung giờ dự kiến.
         var group = new List<ServiceSession>();
         var detailIds = new HashSet<long>();
         foreach (var item in request.Items)
@@ -48,6 +52,7 @@ internal sealed class ServiceSessionGroupService(
             });
         }
 
+        // Mở giao dịch chung và lấy thông tin bàn giao của lịch hẹn.
         await using var transaction = await sessions.BeginWriteAsync(ct);
         var dbTransaction = transaction.GetDbTransaction();
         var candidate = await booking.GetHandoffCandidateAsync(request.BookingId, dbTransaction, ct);
@@ -56,6 +61,7 @@ internal sealed class ServiceSessionGroupService(
         if (candidate.Value is not { } handoff || !detailIds.SetEquals(handoff.Details.Select(detail => detail.BookingDetailId)))
             return Result<ServiceSessionGroupResponse>.Conflict(candidate.Message ?? "Cần bàn giao đúng và đủ các dòng của lịch.");
 
+        // Trả nhóm đã tạo nếu yêu cầu lặp khớp kết quả trước.
         if (handoff.SessionsCreatedAt is { } createdAt)
         {
             var existing = await sessions.GetByBookingIdsAsync([request.BookingId], ct);
@@ -65,6 +71,7 @@ internal sealed class ServiceSessionGroupService(
             return Result<ServiceSessionGroupResponse>.Success(ToResponse(request.BookingId, createdAt, existing));
         }
 
+        // Kiểm tra chi tiết chưa có phiên và phòng đáp ứng lịch dự kiến.
         if (await sessions.HasSessionsForDetailsAsync(detailIds.ToArray(), ct))
             return Result<ServiceSessionGroupResponse>.Conflict("Đã có phiên cho dòng dịch vụ. Cần đối chiếu dữ liệu bàn giao.");
 
@@ -89,6 +96,7 @@ internal sealed class ServiceSessionGroupService(
             }
         }
 
+        // Ghi các phiên, đánh dấu lịch đã bàn giao rồi xác nhận giao dịch chung.
         var now = NormalizeUtc(DateTime.UtcNow);
         foreach (var session in group)
         {
@@ -107,15 +115,18 @@ internal sealed class ServiceSessionGroupService(
         return Result<ServiceSessionGroupResponse>.Created(new(request.BookingId, saved.SessionsCreatedAt, createdSessions));
     }
 
+    // Đọc trang nhóm phiên hiện tại, ghép lịch hẹn với các phiên dịch vụ.
     public async Task<Result<CurrentServiceSessionPage>> GetCurrentAsync(long? afterBookingId, int? pageSize,
         ClaimsPrincipal currentUser, CancellationToken ct)
     {
+        // Kiểm tra quyền và giới hạn của bộ lọc phân trang.
         if (!currentUser.CanManageOperations())
             return Result<CurrentServiceSessionPage>.Forbidden("Chỉ nhân sự điều phối được xem nhóm phiên hiện tại.");
 
         if (afterBookingId is <= 0 || pageSize is < 1 or > 100)
             return Result<CurrentServiceSessionPage>.BadRequest("pagination", "Mốc phân trang phải dương và pageSize trong khoảng 1–100.");
 
+        // Đọc theo từng lô để tìm đủ nhóm phù hợp.
         var size = pageSize ?? 20;
         var cursor = afterBookingId ?? 0;
         var candidates = new List<BookingSessionGroup>(size + 1);
@@ -133,23 +144,28 @@ internal sealed class ServiceSessionGroupService(
                 break;
         }
 
+        // Cắt theo kích thước trang và tạo cursor tiếp theo.
         var page = candidates.Take(size).ToArray();
         var nextCursor = candidates.Count > size ? page[^1].BookingId : (long?)null;
         if (page.Length == 0)
             return Result<CurrentServiceSessionPage>.Success(new([], null));
 
+        // Ghép các phiên theo mã lịch để tính trạng thái từng nhóm.
         var rows = await sessions.GetByBookingIdsAsync(page.Select(group => group.BookingId).ToArray(), ct);
         var byBooking = rows.ToLookup(session => session.BookingId);
         var items = page.Select(group => ToCurrentGroup(group, byBooking[group.BookingId].ToArray())).ToArray();
         return Result<CurrentServiceSessionPage>.Success(new(items, nextCursor));
     }
 
+    // Tổng hợp số phiên theo trạng thái và xác định nhóm đã sẵn sàng hoàn tất.
     private static CurrentServiceSessionGroup ToCurrentGroup(BookingSessionGroup group, ServiceSession[] rows)
     {
+        // Đếm số phiên ở mỗi trạng thái.
         var waiting = rows.Count(session => session.Status == ServiceSessionStatus.WAITING);
         var inProgress = rows.Count(session => session.Status == ServiceSessionStatus.IN_PROGRESS);
         var completed = rows.Count(session => session.Status == ServiceSessionStatus.COMPLETED);
         var cancelled = rows.Count(session => session.Status == ServiceSessionStatus.CANCELLED);
+        // Đối chiếu các chi tiết đã bàn giao để xác định nhóm sẵn sàng.
         var ready = group.HandedOffDetailIds.Count > 0 && waiting == 0 && inProgress == 0
             && group.HandedOffDetailIds.Count == rows.Length
             && group.HandedOffDetailIds.ToHashSet().SetEquals(rows.Select(session => session.BookingDetailId));
@@ -161,10 +177,12 @@ internal sealed class ServiceSessionGroupService(
             rows.Select(ServiceSessionService.ToResponse).ToArray());
     }
 
+    // Ánh xạ nhóm phiên vừa bàn giao sang phản hồi HTTP.
     private static ServiceSessionGroupResponse ToResponse(long bookingId, DateTime createdAt,
         IEnumerable<ServiceSession> rows) => new(bookingId, createdAt, rows.OrderBy(session => session.BookingDetailId)
             .Select(ServiceSessionService.ToResponse).ToArray());
 
+    // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
     private static DateTime NormalizeUtc(DateTime value)
     {
         var utc = value.Kind == DateTimeKind.Local

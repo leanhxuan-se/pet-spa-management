@@ -1,4 +1,4 @@
-// Định nghĩa hoặc xử lý thông tin xác thực AuthorizationPolicies.
+// Định nghĩa tên chính sách xác thực và phân quyền dùng chung.
 namespace PetSpa.SharedKernel.Application.Authentication;
 
 public static class AuthorizationPolicies

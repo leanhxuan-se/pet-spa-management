@@ -1,3 +1,4 @@
+// Xử lý tra cứu và cập nhật hồ sơ khách hàng.
 using FluentValidation;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ internal sealed class CustomerService(
     CustomerDbContext db,
     IServiceProvider serviceProvider) : ICustomerService
 {
+    // Đọc danh sách hồ sơ khách hàng và chuyển sang dữ liệu phản hồi.
     public async Task<Result<List<CustomerResponse>>> GetAsync(CancellationToken ct)
     {
         var customers = await db.Customers.AsNoTracking()
@@ -30,6 +32,7 @@ internal sealed class CustomerService(
             : Result<List<CustomerResponse>>.Success(customers);
     }
 
+    // Đọc khách hàng theo mã và trả kết quả tìm thấy.
     public async Task<Result<CustomerResponse>> GetByIdAsync(long id, CancellationToken ct)
     {
         var customer = await db.Customers.AsNoTracking()
@@ -42,13 +45,16 @@ internal sealed class CustomerService(
             : Result<CustomerResponse>.Success(customer);
     }
 
+    // Kiểm tra dữ liệu và lưu hồ sơ khách hàng mới.
     public async Task<Result<CustomerResponse>> CreateAsync(CreateCustomerRequest req, CancellationToken ct)
     {
+        // Kiểm tra yêu cầu bằng bộ quy tắc tạo khách hàng.
         var validator = serviceProvider.GetRequiredService<IValidator<CreateCustomerRequest>>();
         var validation = await validator.ValidateAsync(req, ct);
         if (!validation.IsValid)
             return Result<CustomerResponse>.ValidationFailed(validation.ToDictionary());
 
+        // Chuẩn hóa thông tin liên hệ và tạo hồ sơ trước khi lưu.
         var customer = new CustomerTable
         {
             FullName = req.FullName.Trim(),
@@ -63,17 +69,21 @@ internal sealed class CustomerService(
         return await SaveAsync(customer, ct);
     }
 
+    // Cập nhật các trường được gửi và làm mới dấu quyền nếu trạng thái đổi.
     public async Task<Result<CustomerResponse>> UpdateAsync(long id, UpdateCustomerRequest req, CancellationToken ct)
     {
+        // Kiểm tra các trường được gửi trong yêu cầu cập nhật.
         var validator = serviceProvider.GetRequiredService<IValidator<UpdateCustomerRequest>>();
         var validation = await validator.ValidateAsync(req, ct);
         if (!validation.IsValid)
             return Result<CustomerResponse>.ValidationFailed(validation.ToDictionary());
 
+        // Đọc hồ sơ khách hàng cùng danh sách thú cưng.
         var customer = await db.Customers.Include(x => x.Pets).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (customer is null)
             return Result<CustomerResponse>.NotFound("Customer not found");
 
+        // Áp dụng các trường được gửi và đổi dấu quyền khi trạng thái thay đổi.
         customer.Gender = req.Gender ?? customer.Gender;
         customer.DateOfBirth = req.DateOfBirth ?? customer.DateOfBirth;
         if (req.Status is { } status && status != customer.Status)
@@ -88,11 +98,13 @@ internal sealed class CustomerService(
             customer.Note = req.Note;
         if (req.HasEmail)
             customer.Email = CustomerContact.NormalizeEmail(req.Email);
+        // Ghi thời điểm sửa rồi lưu hồ sơ.
         customer.UpdatedAt = DateTime.UtcNow;
 
         return await SaveAsync(customer, ct);
     }
 
+    // Lưu hồ sơ, ánh xạ phản hồi và xử lý lỗi trùng thông tin liên hệ.
     private async Task<Result<CustomerResponse>> SaveAsync(CustomerTable customer, CancellationToken ct)
     {
         try

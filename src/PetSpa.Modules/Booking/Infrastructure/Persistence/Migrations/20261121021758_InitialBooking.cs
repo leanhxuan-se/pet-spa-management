@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Tạo hoặc hoàn tác schema đặt lịch với lịch hẹn và chi tiết dịch vụ.
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -9,12 +10,14 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class InitialBooking : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để tạo schema đặt lịch với lịch hẹn và chi tiết dịch vụ.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Tạo schema của module nếu cần.
             migrationBuilder.EnsureSchema(
                 name: "booking");
 
+            // Tạo các bảng, khóa chính và quan hệ theo thứ tự phụ thuộc.
             migrationBuilder.CreateTable(
                 name: "booking",
                 schema: "booking",
@@ -72,6 +75,7 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            // Tạo các chỉ mục để tra cứu và áp dụng ràng buộc duy nhất.
             migrationBuilder.CreateIndex(
                 name: "IX_booking_booking_time",
                 schema: "booking",
@@ -116,9 +120,10 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Migrations
                 unique: true);
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho schema đặt lịch với lịch hẹn và chi tiết dịch vụ.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ các bảng phụ thuộc trước các bảng được tham chiếu.
             migrationBuilder.DropTable(
                 name: "booking_details",
                 schema: "booking");

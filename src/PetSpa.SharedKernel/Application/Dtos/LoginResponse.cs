@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu trao đổi LoginResponse.
+// Định nghĩa dữ liệu đăng nhập trả về cho bên gọi.
 namespace PetSpa.SharedKernel.Application.Dtos;
 
 public record LoginResponse(

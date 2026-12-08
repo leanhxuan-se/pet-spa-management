@@ -1,4 +1,4 @@
-// Đăng ký và kết nối các thành phần của BookingModule.
+// Đăng ký cơ sở dữ liệu và các thành phần của module đặt lịch.
 using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Modules.Booking.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;

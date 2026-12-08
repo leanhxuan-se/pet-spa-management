@@ -1,4 +1,4 @@
-// Định nghĩa hoặc xử lý thông tin xác thực AccountRoles.
+// Định nghĩa các vai trò được sử dụng để phân quyền tài khoản.
 namespace PetSpa.SharedKernel.Application.Authentication;
 
 public static class AccountRoles

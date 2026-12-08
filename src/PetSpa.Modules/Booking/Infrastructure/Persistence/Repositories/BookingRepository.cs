@@ -1,4 +1,4 @@
-// Định nghĩa thao tác lưu trữ và truy vấn BookingRepository.
+// Triển khai các thao tác truy vấn và ghi dữ liệu lịch hẹn qua EF Core.
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Modules.Booking.Application.Abstractions;
@@ -12,11 +12,14 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Repositories;
 
 public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
 {
+    // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     public Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct)
         => db.Bookings.AsNoTracking().Include(b => b.BookingDetails).SingleOrDefaultAsync(b => b.Id == id, ct);
 
+    // Khóa dòng lịch hẹn rồi tải chi tiết mới nhất để cập nhật.
     public async Task<BookingEntity?> GetForUpdateAsync(long id, CancellationToken ct)
     {
+        // Yêu cầu một giao dịch đang hoạt động trước khi lấy khóa.
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Booking updates require a database transaction.");
 
@@ -26,13 +29,16 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
         if (lockedIds.Count == 0)
             return null;
 
+        // Xóa dữ liệu đã theo dõi rồi tải lại lịch và chi tiết sau khi có khóa.
         db.ChangeTracker.Clear();
         return await db.Bookings.Include(b => b.BookingDetails).SingleAsync(b => b.Id == id, ct);
     }
 
+    // Áp dụng bộ lọc và cursor rồi đọc lịch hẹn cùng các dòng chi tiết.
     public async Task<IReadOnlyList<BookingEntity>> ReadPageAsync(
         BookingListQuery filters, BookingCursor? after, int limit, CancellationToken ct)
     {
+        // Khởi tạo truy vấn chỉ đọc và áp dụng các bộ lọc.
         var bookings = db.Bookings.AsNoTracking();
         if (filters.Date is { } day)
         {
@@ -46,6 +52,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
         if (filters.ContactPhone is { } phone)
             bookings = bookings.Where(b => b.ContactPhone == phone);
 
+        // Tính thứ tự ưu tiên của mỗi trạng thái.
         var ordered = bookings.Select(b => new
         {
             Booking = b,
@@ -54,6 +61,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
                 : b.Status == BookingStatus.PAID ? 2
                 : b.Status == BookingStatus.PENDING ? 3 : 4
         });
+        // Bỏ qua các dòng đứng trước hoặc trùng vị trí cursor.
         if (after is { } cursor)
         {
             if (cursor.BookingTime is { } time)
@@ -66,6 +74,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
                     || r.StatusOrder == cursor.StatusOrder && r.Booking.BookingTime == null && r.Booking.Id > cursor.Id);
         }
 
+        // Sắp xếp ổn định rồi tải chi tiết của trang.
         return await ordered.OrderBy(r => r.StatusOrder)
             .ThenBy(r => r.Booking.BookingTime == null)
             .ThenBy(r => r.Booking.BookingTime)
@@ -76,17 +85,23 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
             .ToListAsync(ct);
     }
 
+    // Mở giao dịch, chạy thao tác được truyền vào và xác nhận giao dịch khi hoàn tất.
     public async Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct)
     {
+        // Mở giao dịch để thao tác có thể giữ khóa đến cuối quá trình ghi.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var result = await action(ct);
+        // Xác nhận giao dịch sau khi thao tác hoàn tất.
         await transaction.CommitAsync(ct);
         return result;
     }
 
+    // Đưa bản ghi mới vào danh sách chờ lưu.
     public void Add(BookingEntity booking) => db.Bookings.Add(booking);
+    // Xóa chi tiết dịch vụ khỏi danh sách được lưu.
     public void RemoveDetail(BookingDetail detail) => db.BookingDetails.Remove(detail);
 
+    // Ghi các thay đổi đang được theo dõi xuống cơ sở dữ liệu.
     public async Task SaveChangesAsync(CancellationToken ct)
     {
         try

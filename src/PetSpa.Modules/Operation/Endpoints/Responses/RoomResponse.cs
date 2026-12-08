@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Định nghĩa dữ liệu phòng dịch vụ trả về cho bên gọi.
+using System;
 using System.Collections.Generic;
 using System.Text;
 

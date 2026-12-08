@@ -1,4 +1,4 @@
-// Định nghĩa thao tác lưu trữ và truy vấn IServiceOptionRepository.
+// Khai báo các thao tác truy vấn và ghi dữ liệu tùy chọn dịch vụ mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
 
@@ -6,12 +6,12 @@ namespace PetSpa.Modules.Resource.Application.Abstractions;
 
 public interface IServiceOptionRepository
 {
-    // Lấy danh sách đối tượng.
+    // Đọc danh sách tùy chọn dịch vụ.
     Task<IReadOnlyList<ServiceOption>> ListAsync(
         long? serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null);
-    // Tìm đối tượng theo mã.
+    // Đọc tùy chọn dịch vụ theo mã và trả kết quả tìm thấy.
     Task<ServiceOption?> GetByIdAsync(long id, CancellationToken ct);
-    // Thêm đối tượng mới.
+    // Đưa bản ghi mới vào danh sách chờ lưu.
     void Add(ServiceOption option);
     // Lưu thay đổi vào cơ sở dữ liệu.
     Task SaveChangesAsync(CancellationToken ct);

@@ -1,4 +1,4 @@
-// Định nghĩa cấu hình JwtOptions.
+// Định nghĩa cấu hình khóa ký, bên phát hành, đối tượng nhận và thời hạn JWT.
 namespace PetSpa.Modules.Auth.Infrastructure.Configuration;
 
 internal sealed class JwtOptions

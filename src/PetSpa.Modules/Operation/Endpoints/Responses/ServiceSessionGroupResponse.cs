@@ -1,3 +1,4 @@
+// Định nghĩa dữ liệu trả về cho nhóm phiên bàn giao và dữ liệu phân trang của nhóm đang xử lý.
 using PetSpa.Modules.Booking.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses;

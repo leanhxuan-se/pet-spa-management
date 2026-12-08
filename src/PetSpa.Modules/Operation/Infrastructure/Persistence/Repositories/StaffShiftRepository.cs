@@ -1,4 +1,6 @@
+// Triển khai các thao tác truy vấn và ghi dữ liệu ca làm của nhân viên qua EF Core.
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Domain.Enums;
@@ -8,6 +10,15 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 {
     internal class StaffShiftRepository(OperationDbContext db) : IStaffShiftRepository
     {
+        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
+
+        public async Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, CancellationToken ct)
+        {
+            var query = db.StaffShifts.AsNoTracking().Where(x => x.StaffId == staffId);
+            return await ProjectShifts(query).ToListAsync(ct);
+        }
+
+        // Lọc ca làm rồi lấy một trang theo thứ tự ngày, giờ và mã ca.
         public async Task<IReadOnlyList<StaffShiftResponse>> GetPageAsync(
             DateOnly? date,
             long? staffId,
@@ -16,6 +27,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             int limit,
             CancellationToken ct)
         {
+            // Tạo truy vấn chỉ đọc và lọc theo ngày, nhân viên hoặc trạng thái.
             var query = db.StaffShifts.AsNoTracking();
 
             if (date.HasValue)
@@ -25,6 +37,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             if (status.HasValue)
                 query = query.Where(x => x.Status == status.Value);
 
+            // Áp dụng khóa phân trang theo thứ tự ngày, giờ và mã ca.
             if (after is { } c)
             {
                 query = query.Where(x =>
@@ -33,11 +46,14 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     || (x.ShiftDate == c.ShiftDate && x.StartTime == c.StartTime && x.Id > c.Id));
             }
 
-            return await query
+            return await ProjectShifts(query).Take(limit).ToListAsync(ct);
+        }
+
+        private static IQueryable<StaffShiftResponse> ProjectShifts(IQueryable<StaffShift> query) =>
+            query
                 .OrderByDescending(x => x.ShiftDate)
                 .ThenBy(x => x.StartTime)
                 .ThenBy(x => x.Id)
-                .Take(limit)
                 .Select(x => new StaffShiftResponse(
                     x.Id,
                     x.StaffId,
@@ -49,10 +65,9 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     x.FinishedAt,
                     x.Status,
                     x.CreatedAt,
-                    x.UpdatedAt))
-                .ToListAsync(ct);
-        }
+                    x.UpdatedAt));
 
+        // Đọc mã, tên và trạng thái nhân viên phục vụ kiểm tra ca làm.
         public async Task<StaffShiftStaffInfo?> GetStaffInfoAsync(long staffId, CancellationToken ct)
         {
             return await db.Staffs
@@ -62,6 +77,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(ct);
         }
 
+        // Kiểm tra ca còn hiệu lực của nhân viên có giao với khung giờ yêu cầu.
         public async Task<bool> HasOverlappingShiftAsync(
             long staffId,
             DateOnly shiftDate,
@@ -82,11 +98,13 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     ct);
         }
 
+        // Đọc ca làm của nhân viên theo mã và trả kết quả tìm thấy.
         public async Task<StaffShift?> GetByIdAsync(long id, CancellationToken ct)
         {
             return await db.StaffShifts.FirstOrDefaultAsync(x => x.Id == id, ct);
         }
 
+        // Đọc ca làm theo mã kèm thông tin nhân viên.
         public async Task<StaffShift?> GetByIdWithStaffAsync(long id, CancellationToken ct)
         {
             return await db.StaffShifts
@@ -94,6 +112,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(x => x.Id == id, ct);
         }
 
+        // Tìm các phiên đã phân công từng được ca cũ bao phủ nhưng sẽ nằm ngoài ca mới.
         public async Task<IReadOnlyList<long>> GetConflictingSessionIdsForShiftUpdateAsync(
             long staffId,
             DateTime oldShiftStartUtc,
@@ -141,6 +160,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .ToListAsync(ct);
         }
 
+        // Kiểm tra nhân viên có phân công còn hiệu lực trong khung giờ của ca.
         public async Task<bool> HasActiveAssignedSessionsInWindowAsync(
             long staffId,
             DateTime shiftStartUtc,
@@ -175,6 +195,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     ct);
         }
 
+        // Kiểm tra nhân viên còn phân công trên phiên đang thực hiện.
         public async Task<bool> HasInProgressAssignedSessionsAsync(long staffId, CancellationToken ct)
         {
             return await db.StaffAssignments
@@ -186,11 +207,13 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     ct);
         }
 
+        // Đưa bản ghi mới vào danh sách chờ lưu.
         public async Task AddAsync(StaffShift shift, CancellationToken ct)
         {
             await db.StaffShifts.AddAsync(shift, ct);
         }
 
+        // Ghi các thay đổi đang được theo dõi xuống cơ sở dữ liệu.
         public async Task SaveChangesAsync(CancellationToken ct)
         {
             await db.SaveChangesAsync(ct);

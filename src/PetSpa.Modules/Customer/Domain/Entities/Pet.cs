@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể Pet và dữ liệu liên quan.
+﻿// Lưu hồ sơ thú cưng, chủ nuôi, đặc điểm và ghi chú chăm sóc.
 using PetSpa.Modules.Customer.Domain.Enums;
 
 namespace PetSpa.Modules.Customer.Domain.Entities

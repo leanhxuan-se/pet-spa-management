@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho BookingDetail.
+﻿// Ánh xạ chi tiết dịch vụ của lịch hẹn sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Booking.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
 {
     public class BookingDetailConfiguration: IEntityTypeConfiguration<BookingDetail>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho chi tiết dịch vụ của lịch hẹn.
         public void Configure(EntityTypeBuilder<BookingDetail> Builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -21,6 +21,7 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
 
             // 2. Cấu hình khóa chính.
             Builder.HasKey(x => x.Id);
+            // Đăng ký chỉ mục phục vụ tra cứu hoặc áp dụng tính duy nhất.
             Builder.HasIndex(x => new { x.Id, x.BookingId }).IsUnique();
 
             // 3. Cấu hình các cột và kiểu dữ liệu.
@@ -30,7 +31,7 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
 
             
 
-            // create 1 : N relationship Booking : BookingDetail
+            // Khai báo quan hệ một lịch hẹn có nhiều chi tiết dịch vụ.
             Builder.HasOne(x => x.Booking)
                 .WithMany(y => y.BookingDetails)
                 .HasForeignKey(z => z.BookingId)

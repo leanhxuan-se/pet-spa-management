@@ -1,3 +1,4 @@
+// Khai báo quy tắc kiểm tra dữ liệu khi tạo hồ sơ khách hàng.
 using FluentValidation;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
@@ -6,8 +7,10 @@ namespace PetSpa.Modules.Customer.Application.Validators;
 
 internal sealed class CreateCustomerRequestValidator : AbstractValidator<CreateCustomerRequest>
 {
+    // Đăng ký các quy tắc kiểm tra từng trường của yêu cầu.
     public CreateCustomerRequestValidator()
     {
+        // Khai báo quy tắc riêng cho từng trường dữ liệu.
         RuleFor(x => x.FullName == null ? null : x.FullName.Trim())
             .NotEmpty().WithMessage("Họ và tên không được để trống.")
             .MaximumLength(CustomerContact.FullNameMaxLength).WithMessage("Họ và tên tối đa 150 ký tự.")

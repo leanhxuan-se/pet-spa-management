@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu trao đổi BookingDto.
+// Định nghĩa dữ liệu lịch hẹn, chi tiết, phân trang và người thao tác.
 using PetSpa.Modules.Booking.Domain.Enums;
 
 namespace PetSpa.Modules.Booking.Application.Dtos;
@@ -18,5 +18,6 @@ public sealed record BookingDetailDto(
 
 public sealed record BookingActor(bool IsFrontDesk, long? CustomerId)
 {
+    // Kiểm tra người gọi thuộc nhóm lễ tân hoặc quản lý, hoặc là khách sở hữu lịch.
     public bool CanAccess(long customerId) => IsFrontDesk || CustomerId == customerId;
 }

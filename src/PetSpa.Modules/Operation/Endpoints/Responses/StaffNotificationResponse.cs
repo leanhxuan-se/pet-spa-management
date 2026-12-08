@@ -1,4 +1,4 @@
-// Dữ liệu phản hồi một thông báo nội bộ gửi cho nhân viên.
+// Định nghĩa dữ liệu thông báo nội bộ của nhân viên trả về cho bên gọi.
 using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses

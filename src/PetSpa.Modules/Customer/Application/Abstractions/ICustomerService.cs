@@ -1,4 +1,4 @@
-﻿// Định nghĩa hợp đồng hoặc kết quả dùng chung: ICustomerService.
+﻿// Khai báo các thao tác đọc và xử lý hồ sơ khách hàng cho tầng gọi.
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
@@ -7,19 +7,21 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
 {
     public interface ICustomerService
     {
+        // Đọc danh sách khách hàng.
         Task<Result<List<CustomerResponse>>> GetAsync(
             CancellationToken ct);
 
+        // Đọc khách hàng theo mã và trả kết quả tìm thấy.
         Task<Result<CustomerResponse>> GetByIdAsync(
             long id,
             CancellationToken ct);
 
-        // Tạo đối tượng mới.
+        // Tạo và lưu khách hàng.
         Task<Result<CustomerResponse>> CreateAsync(
             CreateCustomerRequest req,
             CancellationToken ct);
 
-        // Cập nhật đối tượng.
+        // Cập nhật dữ liệu được gửi cho khách hàng.
         Task<Result<CustomerResponse>> UpdateAsync(
             long id,
             UpdateCustomerRequest req,

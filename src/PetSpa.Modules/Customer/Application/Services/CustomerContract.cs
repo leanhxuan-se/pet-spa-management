@@ -1,3 +1,4 @@
+// Xử lý dịch vụ đọc hồ sơ khách hàng và thú cưng cho các module khác.
 using PetSpa.Modules.Customer.Application.Abstractions;
 using PetSpa.Modules.Customer.Contracts;
 using PetSpa.Modules.Customer.Contracts.Dtos;
@@ -8,6 +9,7 @@ namespace PetSpa.Modules.Customer.Application.Services;
 
 public class CustomerContract(ICustomerService customerService, IPetServices petServices) : ICustomerContract
 {
+    // Đọc hồ sơ khách hàng theo mã.
     public async Task<Result<CustomerDto>> GetCustomerByIdAsync(long id, CancellationToken ct)
     {
         var customer = (await customerService.GetByIdAsync(id, ct)).Value;
@@ -28,6 +30,7 @@ public class CustomerContract(ICustomerService customerService, IPetServices pet
             });
     }
 
+    // Đọc hồ sơ thú cưng theo mã.
     public async Task<Result<PetDto>> GetPetByIdAsync(long id, CancellationToken ct)
     {
         var pet = (await petServices.GetByIdAsync(id, ct)).Value;
@@ -36,6 +39,7 @@ public class CustomerContract(ICustomerService customerService, IPetServices pet
             : Result<PetDto>.Success(ToPetDto(pet));
     }
 
+    // Đọc danh sách thú cưng thuộc khách hàng được chỉ định.
     public async Task<Result<List<PetDto>>> GetPetsByCustomerIdAsync(long id, CancellationToken ct)
     {
         var pets = (await petServices.GetAllByIdAsync(id, ct)).Value;
@@ -44,6 +48,7 @@ public class CustomerContract(ICustomerService customerService, IPetServices pet
             : Result<List<PetDto>>.Success(pets.Select(ToPetDto).ToList());
     }
 
+    // Ánh xạ hồ sơ thú cưng sang dữ liệu chia sẻ giữa các module.
     private static PetDto ToPetDto(PetResponse pet) => new()
     {
         Id = pet.Id,

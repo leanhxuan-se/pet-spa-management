@@ -1,4 +1,4 @@
-// Định nghĩa hoặc xử lý thông tin xác thực ClaimsPrincipalExtensions.
+// Định nghĩa cách đọc danh tính và kiểm tra quyền từ claim của tài khoản.
 using System.Globalization;
 using System.Security.Claims;
 
@@ -13,6 +13,7 @@ public static class ClaimsPrincipalExtensions
     public static bool HasStaffRole(this ClaimsPrincipal user) =>
         ReadAccount(user) is { Type: AccountTypes.Staff };
 
+    // Kiểm tra tài khoản thuộc vai trò lễ tân hoặc quản lý.
     public static bool HasFrontDeskRole(this ClaimsPrincipal user) =>
         ReadAccount(user) is { Type: AccountTypes.Staff, Role: AccountRoles.Receptionist or AccountRoles.Manager };
 
@@ -24,7 +25,7 @@ public static class ClaimsPrincipalExtensions
     public static long? GetStaffId(this ClaimsPrincipal user) =>
         ReadAccount(user) is { Type: AccountTypes.Staff } account ? account.Id : null;
 
-    // Kiểm tra quyền quản lý khách hàng.
+    // Kiểm tra tài khoản có vai trò quản lý hoặc quản trị viên.
     public static bool CanManageStaff(this ClaimsPrincipal user) =>
         ReadAccount(user) is { Role: AccountRoles.Manager or AccountRoles.Admin };
 
@@ -36,6 +37,7 @@ public static class ClaimsPrincipalExtensions
             { Type: AccountTypes.Staff } account => account.Id == shiftStaffId,
             _ => false
         };
+    // Kiểm tra tài khoản có quyền quản lý hồ sơ khách hàng.
     public static bool CanManageCustomers(this ClaimsPrincipal user) =>
         ReadAccount(user) is { Role: AccountRoles.Receptionist or AccountRoles.Manager or AccountRoles.Admin };
 

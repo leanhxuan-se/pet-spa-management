@@ -1,3 +1,4 @@
+// Lưu thông tin đăng nhập, liên kết hồ sơ và phiên bản token của tài khoản.
 namespace PetSpa.Modules.Auth.Infrastructure.Persistence;
 
 internal sealed class Account

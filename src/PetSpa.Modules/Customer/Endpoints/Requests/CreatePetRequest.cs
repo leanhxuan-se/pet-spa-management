@@ -1,4 +1,4 @@
-﻿// Định nghĩa dữ liệu đầu vào CreatePetRequest.
+﻿// Định nghĩa dữ liệu gửi lên khi tạo thú cưng.
 using PetSpa.Modules.Customer.Domain.Enums;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests

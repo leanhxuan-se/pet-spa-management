@@ -1,4 +1,4 @@
-// Định nghĩa các giá trị PaymentMethod.
+// Khai báo các phương thức thanh toán được hỗ trợ.
 namespace PetSpa.Modules.Billing.Domain.Enums;
 
 public enum PaymentMethod

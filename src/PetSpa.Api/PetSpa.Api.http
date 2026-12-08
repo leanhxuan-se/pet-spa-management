@@ -1,3 +1,4 @@
+# Các yêu cầu mẫu để thử kiểm tra hệ thống và xác thực trên API cục bộ.
 @PetSpa.Api_HostAddress = http://localhost:5052
 @phone = 0900000001
 @password = Example-passphrase-001
@@ -8,15 +9,23 @@
 @staffId = 2
 @managerOrAdminToken = paste-manager-or-admin-login-token
 
+# Kiểm tra API đang hoạt động.
 GET {{PetSpa.Api_HostAddress}}/health
 
 ###
 
+# Kiểm tra kết nối PostgreSQL.
+GET {{PetSpa.Api_HostAddress}}/health/ready
+
+###
+
+# Cấp mã kích hoạt cho khách bằng tài khoản lễ tân hoặc quản lý.
 POST {{PetSpa.Api_HostAddress}}/api/auth/customers/{{customerId}}/activation
 Authorization: Bearer {{frontDeskToken}}
 
 ###
 
+# Đăng ký cho khách bằng số điện thoại và mã kích hoạt.
 POST {{PetSpa.Api_HostAddress}}/api/auth/register
 Content-Type: application/json
 
@@ -28,6 +37,7 @@ Content-Type: application/json
 
 ###
 
+# Đăng nhập và lấy token dùng trong các yêu cầu tiếp theo.
 POST {{PetSpa.Api_HostAddress}}/api/auth/login
 Content-Type: application/json
 
@@ -38,16 +48,19 @@ Content-Type: application/json
 
 ###
 
+# Đăng xuất và thu hồi các token đã phát hành cho tài khoản.
 POST {{PetSpa.Api_HostAddress}}/api/auth/logout
 Authorization: Bearer {{accessToken}}
 
 ###
 
+# Tra cứu hồ sơ nhân viên bằng tài khoản quản lý hoặc quản trị viên.
 GET {{PetSpa.Api_HostAddress}}/api/staff
 Authorization: Bearer {{managerOrAdminToken}}
 
 ###
 
+# Tạo tài khoản đăng nhập cho nhân viên đã có hồ sơ.
 POST {{PetSpa.Api_HostAddress}}/api/auth/staff-accounts
 Authorization: Bearer {{managerOrAdminToken}}
 Content-Type: application/json
@@ -59,6 +72,7 @@ Content-Type: application/json
 
 ###
 
+# Tắt đăng nhập cho tài khoản nhân viên được chỉ định.
 PATCH {{PetSpa.Api_HostAddress}}/api/auth/staff-accounts/{{staffId}}
 Authorization: Bearer {{managerOrAdminToken}}
 Content-Type: application/json

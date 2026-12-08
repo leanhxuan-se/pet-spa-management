@@ -1,24 +1,24 @@
-// Định nghĩa thực thể InvoiceItem và dữ liệu liên quan.
+// Lưu dịch vụ, số lượng, đơn giá và thành tiền của từng dòng hóa đơn.
 namespace PetSpa.Modules.Billing.Domain.Entities;
 
 public class InvoiceItem
 {
     public long Id { get; set; }
 
-    // FK thật trong Billing module
+    // Khóa ngoại đến hóa đơn trong module Billing.
     public long InvoiceId { get; set; }
 
-    // Logical reference sang Booking module
+    // Tham chiếu bằng mã đến dữ liệu do module Booking quản lý.
     public long BookingDetailId { get; set; }
 
     public string Description { get; set; } = string.Empty;
 
     public int Quantity { get; set; }
 
-    public long UnitPrice { get; set; }
+    public decimal UnitPrice { get; set; }
 
-    public long Amount { get; set; }
+    public decimal Amount { get; set; }
 
-    // Navigation nội bộ Billing
+    // Thuộc tính điều hướng đến hóa đơn trong module Billing.
     public Invoice Invoice { get; set; } = null!;
 }

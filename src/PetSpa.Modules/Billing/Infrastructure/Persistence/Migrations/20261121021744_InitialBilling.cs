@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Tạo hoặc hoàn tác schema thanh toán với hóa đơn, chi tiết và lần thanh toán.
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -9,12 +10,14 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class InitialBilling : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để tạo schema thanh toán với hóa đơn, chi tiết và lần thanh toán.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Tạo schema của module nếu cần.
             migrationBuilder.EnsureSchema(
                 name: "billing");
 
+            // Tạo các bảng, khóa chính và quan hệ theo thứ tự phụ thuộc.
             migrationBuilder.CreateTable(
                 name: "invoice",
                 schema: "billing",
@@ -90,6 +93,7 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            // Tạo các chỉ mục để tra cứu và áp dụng ràng buộc duy nhất.
             migrationBuilder.CreateIndex(
                 name: "IX_invoice_item_invoice_id",
                 schema: "billing",
@@ -103,9 +107,10 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                 column: "invoice_id");
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho schema thanh toán với hóa đơn, chi tiết và lần thanh toán.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ các bảng phụ thuộc trước các bảng được tham chiếu.
             migrationBuilder.DropTable(
                 name: "invoice_item",
                 schema: "billing");

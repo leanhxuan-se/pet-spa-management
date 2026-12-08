@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể Booking và dữ liệu liên quan.
+﻿// Lưu lịch hẹn, thông tin liên hệ, mốc bàn giao và các chi tiết dịch vụ.
 
 using PetSpa.Modules.Booking.Domain.Enums;
 
@@ -26,20 +26,24 @@ namespace PetSpa.Modules.Booking.Domain.Entities
 
         public ICollection<BookingDetail> BookingDetails { get; set; } = [];
 
+        // Kiểm tra dấu bàn giao và danh sách chi tiết bàn giao có nhất quán với lịch.
         public bool HasCompleteHandoff()
         {
+            // Kiểm tra thời điểm bàn giao và dấu cần rà soát.
             if (LegacyHandoffNeedsReview || SessionsCreatedAt is null || HandedOffDetailIds is not { Length: > 0 } ids)
                 return false;
 
+            // Đối chiếu tập mã đã bàn giao với các chi tiết hiện có.
             var handedOff = ids.ToHashSet();
             var current = BookingDetails.Select(detail => detail.Id).ToHashSet();
             return handedOff.Count == ids.Length && handedOff.IsSubsetOf(current)
                 && BookingDetails.All(detail => detail.Status == BookingDetailStatus.CANCELLED || handedOff.Contains(detail.Id));
         }
 
-        // PostgreSQL lưu timestamptz đến micro giây, giữ kết quả ghi và đọc nhất quán.
+        // Cắt phần nhỏ hơn micro giây để khớp độ chính xác của PostgreSQL.
         public static DateTime AtDatabasePrecision(DateTime time) => time.AddTicks(-(time.Ticks % 10));
 
+        // Lấy thời điểm UTC hiện tại với độ chính xác của cột thời gian.
         public static DateTime UtcNow() => AtDatabasePrecision(DateTime.UtcNow);
     }
 }

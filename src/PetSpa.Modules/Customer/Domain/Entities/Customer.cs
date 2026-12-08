@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể Customer và dữ liệu liên quan.
+﻿// Lưu hồ sơ liên hệ, trạng thái và các thú cưng của khách hàng.
 using PetSpa.Modules.Customer.Domain.Enums;
 
 namespace PetSpa.Modules.Customer.Domain.Entities
@@ -18,7 +18,7 @@ namespace PetSpa.Modules.Customer.Domain.Entities
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
-        // reference to get pets from a Customer, obligated for a 1 (Customer) : N (pet) relationship, will not create Pets column in database
+        // Thuộc tính điều hướng để đọc các thú cưng thuộc khách hàng.
         public ICollection<Pet> Pets { get; set; } = [];
     }
 }

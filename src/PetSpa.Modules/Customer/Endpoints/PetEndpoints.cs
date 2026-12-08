@@ -1,3 +1,4 @@
+// Đăng ký các tuyến HTTP và chính sách truy cập cho thú cưng.
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -13,8 +14,10 @@ namespace PetSpa.Modules.Customer.Endpoints;
 
 public static class PetEndpoints
 {
+    // Đăng ký các tuyến hồ sơ và ghi chú thú cưng theo quyền truy cập.
     public static IEndpointRouteBuilder MapPetEndpoint(this IEndpointRouteBuilder app)
     {
+        // Nhóm tuyến đọc danh sách và tạo thú cưng theo mã khách hàng.
         var customerPets = app.MapGroup("/api/customers/{customerId:long}/pets").WithTags("Pets")
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);
         customerPets.MapGet("/", GetAllPetsAsync).WithName("GetAllPets")
@@ -27,6 +30,7 @@ public static class PetEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
+        // Nhóm tuyến đọc, sửa hồ sơ và sửa riêng ghi chú theo mã thú cưng.
         var group = app.MapGroup("/api/pets").WithTags("Pets")
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);
         group.MapGet("/{id:long}", GetPetByIdAsync).WithName("GetPet")
@@ -50,6 +54,7 @@ public static class PetEndpoints
         return app;
     }
 
+    // Đọc thú cưng và kiểm tra người gọi có quyền quản lý hoặc là chủ nuôi.
     private static async Task<IResult> GetPetByIdAsync(
         long id,
         ClaimsPrincipal currentUser,
@@ -57,11 +62,13 @@ public static class PetEndpoints
         IPetServices petServices,
         CancellationToken ct)
     {
+        // Xác định quyền quản lý và mã khách hàng của người gọi.
         var owner = currentUser.GetCustomerId();
         var canManage = (await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded;
         if (!canManage && owner is null)
             return Results.Forbid();
 
+        // Đọc hồ sơ rồi đối chiếu mã chủ nuôi nếu người gọi không có quyền quản lý.
         var pet = await petServices.GetByIdAsync(id, ct);
         if (pet.Status == ResultStatus.NotFound)
             return pet.ToHttpResult();
@@ -72,6 +79,7 @@ public static class PetEndpoints
         return pet.ToHttpResult();
     }
 
+    // Kiểm tra quyền và trả danh sách thú cưng của khách hàng.
     private static async Task<IResult> GetAllPetsAsync(
         long customerId,
         ClaimsPrincipal currentUser,
@@ -88,6 +96,7 @@ public static class PetEndpoints
         return (await petServices.GetAllByIdAsync(customerId, ct)).ToHttpResult();
     }
 
+    // Kiểm tra mã khách hàng trên URL khớp với nội dung trước khi tạo thú cưng.
     private static async Task<IResult> CreatePetAsync(
         long customerId,
         CreatePetRequest req,
@@ -100,6 +109,7 @@ public static class PetEndpoints
         return (await petServices.CreateAsync(req, ct)).ToHttpResult("GetPet", pet => new { id = pet.Id });
     }
 
+    // Chuyển yêu cầu cập nhật thú cưng sang nghiệp vụ và trả kết quả HTTP.
     private static async Task<IResult> UpdatePetAsync(
         long id,
         UpdatePetRequest req,
@@ -112,6 +122,7 @@ public static class PetEndpoints
             : pet.ToHttpResult("GetPet", value => new { id = value.Id });
     }
 
+    // Chuyển ghi chú đặc biệt sang yêu cầu cập nhật hồ sơ thú cưng.
     private static async Task<IResult> UpdatePetSpecialNoteAsync(
         long id,
         UpdatePetSpecialNoteRequest req,

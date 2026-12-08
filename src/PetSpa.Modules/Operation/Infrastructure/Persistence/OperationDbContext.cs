@@ -1,4 +1,4 @@
-// Quản lý truy cập cơ sở dữ liệu qua OperationDbContext.
+// Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module vận hành.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -18,6 +18,7 @@ internal class OperationDbContext: DbContext
     public DbSet<StaffNotification> StaffNotifications => Set<StaffNotification>();
     public DbSet<StaffShift> StaffShifts => Set<StaffShift>();
 
+    // Mở giao dịch và giữ khóa dùng chung cho các thao tác ghi lịch vận hành.
     internal async Task<IDbContextTransaction> BeginScheduleWriteAsync(CancellationToken ct)
     {
         const long scheduleLockKey = 557032943960932458L;
@@ -39,9 +40,9 @@ internal class OperationDbContext: DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        //Add all table to Operation schema to prevent table name conflicts with other modules
+        // Dùng schema operation cho các bảng vận hành.
         modelBuilder.HasDefaultSchema("operation");
-        //Apply all column configurations in the future 
+        // Áp dụng cấu hình bảng và cột của các thực thể trong module.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(OperationDbContext).Assembly);
     }
 }

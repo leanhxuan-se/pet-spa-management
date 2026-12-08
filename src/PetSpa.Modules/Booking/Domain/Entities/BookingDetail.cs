@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể BookingDetail và dữ liệu liên quan.
+﻿// Lưu tùy chọn dịch vụ, giá tại thời điểm đặt và tiến độ của từng dòng lịch hẹn.
 using PetSpa.Modules.Booking.Domain.Enums;
 
 namespace PetSpa.Modules.Booking.Domain.Entities

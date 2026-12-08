@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Booking.
+﻿// Ánh xạ lịch hẹn sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Booking.Domain.Enums;
@@ -9,7 +9,7 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
 {
     internal class BookingConfiguration: IEntityTypeConfiguration<BookingEntity>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho lịch hẹn.
         public void Configure(EntityTypeBuilder<BookingEntity> Builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -27,6 +27,7 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
 
             // 2. Cấu hình khóa chính.
             Builder.HasKey(x => x.Id);
+            // Đăng ký chỉ mục phục vụ tra cứu hoặc áp dụng tính duy nhất.
             Builder.HasIndex(x => x.CustomerId);
             Builder.HasIndex(x => x.PetId);
             Builder.HasIndex(x => x.BookingTime);

@@ -1,4 +1,4 @@
-// Quản lý truy cập cơ sở dữ liệu qua BookingDbContext.
+// Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module đặt lịch.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Booking.Domain.Entities;
 using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
@@ -18,9 +18,9 @@ public class BookingDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        //Add all table to booking schema to prevent table name conflicts with other modules
+        // Dùng schema booking cho các bảng đặt lịch.
         modelBuilder.HasDefaultSchema("booking");
-        // Apply configurations owned by this module.
+        // Áp dụng cấu hình ánh xạ của các thực thể thuộc module.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BookingDbContext).Assembly);
     }
 }

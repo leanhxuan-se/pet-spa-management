@@ -1,3 +1,4 @@
+// Định nghĩa phát hành và kiểm tra mã kích hoạt cho khách hàng.
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography;
 
@@ -8,8 +9,10 @@ internal sealed class ActivationTokens(IDataProtectionProvider provider)
     private readonly ITimeLimitedDataProtector protector = provider
         .CreateProtector("PetSpa.Auth.CustomerRegistration.v1").ToTimeLimitedDataProtector();
 
+    // Tạo mã kích hoạt có thời hạn từ thông tin hồ sơ khách hàng.
     public string Issue(long id, string phone) => protector.Protect(Payload(id, phone), TimeSpan.FromMinutes(15));
 
+    // Giải mã và đối chiếu mã kích hoạt với hồ sơ khách hàng hiện tại.
     public bool Matches(string token, long id, string phone)
     {
         try
@@ -22,5 +25,6 @@ internal sealed class ActivationTokens(IDataProtectionProvider provider)
         }
     }
 
+    // Ghép mã khách hàng và số điện thoại thành dữ liệu được bảo vệ.
     private static string Payload(long id, string phone) => FormattableString.Invariant($"{id}:{phone}");
 }

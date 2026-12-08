@@ -1,18 +1,18 @@
-// Định nghĩa thao tác lưu trữ và truy vấn ICategoryRepository.
+// Khai báo các thao tác truy vấn và ghi dữ liệu danh mục dịch vụ mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Resource.Domain.Entities;
 
 namespace PetSpa.Modules.Resource.Application.Abstractions;
 
 public interface ICategoryRepository
 {
-    // Lấy danh sách đối tượng.
+    // Đọc danh sách danh mục dịch vụ.
     Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct);
-    // Tìm đối tượng theo mã.
+    // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     Task<Category?> GetByIdAsync(long id, CancellationToken ct);
-    // Check all records, including deleted ones, to respect the unique database index.
+    // Kiểm tra cả bản ghi ngừng hoạt động vì chỉ mục duy nhất áp dụng cho toàn bảng.
     Task<bool> NameExistsAsync(string name, long? exceptId, CancellationToken ct);
-    // Thêm đối tượng mới.
+    // Đưa bản ghi mới vào danh sách chờ lưu.
     void Add(Category category);
-    // False means the unique category name constraint was violated.
+    // Trả false khi tên danh mục vi phạm ràng buộc duy nhất.
     Task<bool> TrySaveChangesAsync(CancellationToken ct);
 }

@@ -1,10 +1,12 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿// Định nghĩa cách chuyển kết quả nghiệp vụ vận hành thành phản hồi HTTP.
+using Microsoft.AspNetCore.Http;
 using PetSpa.SharedKernel.Application.Abstractions;
 
 namespace PetSpa.Modules.Operation.Endpoints
 {
     internal static class OperationResultExtensions
     {
+        // Chuyển trạng thái nghiệp vụ và dữ liệu đi kèm thành phản hồi HTTP.
         public static IResult ToHttpResult<T>(
             this Result<T> result,
             string? routeName = null,

@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Category.
+﻿// Ánh xạ danh mục dịch vụ sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Resource.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations
 {
     public class CategoryConfiguration : IEntityTypeConfiguration<Category>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho danh mục dịch vụ.
         public void Configure(EntityTypeBuilder<Category> builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.

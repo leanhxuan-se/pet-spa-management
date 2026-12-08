@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Customer.
+﻿// Ánh xạ khách hàng sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Customer.Application;
@@ -13,7 +13,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
         public const string UniquePhoneIndex = "IX_customer_phone";
         public const string UniqueEmailIndex = "IX_customer_email";
 
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho khách hàng.
         public void Configure(EntityTypeBuilder<CustomerTable> builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.

@@ -1,3 +1,4 @@
+// Đăng ký các tuyến HTTP và chính sách truy cập cho khách hàng.
 // Định nghĩa hoặc hỗ trợ các endpoint CustomerEndpoints.
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -14,7 +15,7 @@ namespace PetSpa.Modules.Customer.Endpoints;
 
 public static class CustomerEndpoints
 {
-    // Đăng ký endpoint khách hàng.
+    // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho khách hàng.
     public static IEndpointRouteBuilder MapCustomerEndpoint(this IEndpointRouteBuilder app)
     {
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
@@ -43,6 +44,7 @@ public static class CustomerEndpoints
         return app;
     }
 
+    // Đọc danh sách hồ sơ khách hàng và chuyển kết quả sang phản hồi HTTP.
     public static async Task<IResult> GetCustomersAsync(
         ICustomerService customerService,
         CancellationToken ct
@@ -54,6 +56,7 @@ public static class CustomerEndpoints
             : customers.ToHttpResult();
     }
 
+    // Kiểm tra quyền quản lý hoặc quyền xem hồ sơ của chính mình trước khi đọc khách hàng.
     public static async Task<IResult> GetCustomerByIdAsync(
         long id,
         ClaimsPrincipal currentUser,
@@ -96,7 +99,7 @@ public static class CustomerEndpoints
 
     }
 
-    // Cập nhật thông tin khách hàng.
+    // Kiểm tra quyền quản lý hoặc quyền tự sửa trường được phép rồi cập nhật hồ sơ.
     public static async Task<IResult> UpdateCustomerAsync(
         long id,
         UpdateCustomerRequest req,

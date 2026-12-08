@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-// Đăng ký và cấu hình thành phần AuthorizationRegistration.
+// Đăng ký các chính sách xác thực và phân quyền dùng chung cho các tuyến API.
 using Microsoft.AspNetCore.Authorization;
 using PetSpa.SharedKernel.Application.Authentication;
 
@@ -12,6 +12,7 @@ public static class AuthorizationRegistration
     {
         return services.AddAuthorization(options =>
         {
+            // Tạo chính sách yêu cầu tài khoản hợp lệ và dùng mặc định cho API.
             var authenticatedAccount = new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .RequireAssertion(context => context.User.HasValidAccount())
@@ -21,6 +22,7 @@ public static class AuthorizationRegistration
             options.FallbackPolicy = authenticatedAccount;
             options.AddPolicy(AuthorizationPolicies.AuthenticatedAccount, authenticatedAccount);
 
+            // Áp dụng chính sách nhân viên và lễ tân cho các tuyến tương ứng.
             options.AddPolicy(AuthorizationPolicies.StaffOnly, policy =>
                 policy.RequireAuthenticatedUser()
                     .RequireAssertion(context => context.User.HasStaffRole()));
@@ -32,6 +34,7 @@ public static class AuthorizationRegistration
             options.AddPolicy(AuthorizationPolicies.CustomerManagement, frontDesk);
             options.AddPolicy(AuthorizationPolicies.FrontDesk, frontDesk);
 
+            // Khai báo quyền quản lý danh mục và quyền quản lý hoặc quản trị viên.
             options.AddPolicy(AuthorizationPolicies.ResourceManager, policy =>
                 policy.RequireAuthenticatedUser()
                     .RequireAssertion(context => context.User.HasStaffRole())

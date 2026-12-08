@@ -1,7 +1,8 @@
-// Đăng ký và cấu hình thành phần OpenApiRegistration.
+// Cấu hình tài liệu OpenAPI, bảo mật Bearer và schema của API.
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.OpenApi;
+using PetSpa.Modules.Billing.Domain.Enums;
 using PetSpa.Modules.Booking.Application.Dtos;
 using PetSpa.Modules.Booking.Domain.Enums;
 using PetSpa.Modules.Booking.Endpoints.Requests;
@@ -19,6 +20,7 @@ public static class OpenApiRegistration
     {
         services.AddOpenApi(options =>
         {
+            // Định nghĩa cơ chế xác thực Bearer dùng chung trong tài liệu.
             options.AddDocumentTransformer((document, _, _) =>
             {
                 document.Components ??= new OpenApiComponents();
@@ -32,6 +34,7 @@ public static class OpenApiRegistration
                 return Task.CompletedTask;
             });
 
+            // Gắn yêu cầu xác thực và các phản hồi lỗi theo chính sách của từng tuyến.
             options.AddOperationTransformer((operation, context, _) =>
             {
                 if (context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
@@ -40,7 +43,7 @@ public static class OpenApiRegistration
                     return Task.CompletedTask;
                 }
 
-                // All other endpoints are covered by an explicit policy or the fallback policy.
+                // Mọi tuyến còn lại dùng chính sách riêng hoặc chính sách mặc định khi không có khai báo.
                 operation.Security =
                 [
                     new OpenApiSecurityRequirement
@@ -56,9 +59,20 @@ public static class OpenApiRegistration
                 {
                     status.Enum = Enum.GetNames<BookingStatus>().Select(name => (JsonNode)JsonValue.Create(name)!).ToList();
                 }
+                if (operation.OperationId == "ListInvoices" &&
+                    operation.Parameters?.FirstOrDefault(parameter => parameter.Name == "status")?.Schema is OpenApiSchema invoiceStatus)
+                {
+                    invoiceStatus.Enum = Enum.GetNames<InvoiceStatus>().Select(name => (JsonNode)JsonValue.Create(name)!).ToList();
+                }
+                if (operation.OperationId == "RecordInvoicePayment" &&
+                    operation.Parameters?.FirstOrDefault(parameter => parameter.Name == "Idempotency-Key") is OpenApiParameter key)
+                {
+                    key.Required = true;
+                }
                 return Task.CompletedTask;
             });
 
+            // Điều chỉnh schema để biểu diễn đúng dữ liệu đăng nhập và hồ sơ.
             options.AddSchemaTransformer((schema, context, _) =>
             {
                 if (context.JsonTypeInfo.Type == typeof(LoginResponse) &&

@@ -1,4 +1,5 @@
-﻿using PetSpa.Modules.Operation.Domain.Enums;
+﻿// Định nghĩa dữ liệu gửi lên khi cập nhật nhân viên.
+using PetSpa.Modules.Operation.Domain.Enums;
 using System;
 using System.Collections.Generic;
 using System.Text;

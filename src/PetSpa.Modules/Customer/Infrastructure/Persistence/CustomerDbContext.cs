@@ -1,4 +1,4 @@
-// Quản lý truy cập cơ sở dữ liệu qua CustomerDbContext.
+// Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module khách hàng và thú cưng.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Customer.Domain.Entities;
 
@@ -18,9 +18,9 @@ internal class CustomerDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        //Add all table to customer schema to prevent table name conflicts with other modules
+        // Dùng schema customer cho các bảng khách hàng và thú cưng.
         modelBuilder.HasDefaultSchema("customer");
-        //Apply all column configurations in the future 
+        // Áp dụng cấu hình bảng và cột của các thực thể trong module.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CustomerDbContext).Assembly);
     }
 }

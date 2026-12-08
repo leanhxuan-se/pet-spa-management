@@ -1,4 +1,4 @@
-// Cấu hình ánh xạ cơ sở dữ liệu cho InvoiceItem.
+// Ánh xạ dòng chi tiết hóa đơn sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Billing.Domain.Entities;
@@ -8,11 +8,12 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Configurations;
 public class InvoiceItemConfiguration
     : IEntityTypeConfiguration<InvoiceItem>
 {
-    // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+    // Cấu hình bảng, cột và các ràng buộc cho dòng chi tiết hóa đơn.
     public void Configure(EntityTypeBuilder<InvoiceItem> builder)
     {
         // 1. Cấu hình tên bảng và các ràng buộc.
-        builder.ToTable("invoice_item", "billing");
+        builder.ToTable("invoice_item", "billing", table => table.HasCheckConstraint(
+            "ck_invoice_item_amount", "quantity > 0 AND unit_price >= 0 AND amount = quantity * unit_price"));
 
         // 2. Cấu hình khóa chính.
         builder.HasKey(x => x.Id);
@@ -41,15 +42,16 @@ public class InvoiceItemConfiguration
 
         builder.Property(x => x.UnitPrice)
             .HasColumnName("unit_price")
-            .HasColumnType("bigint")
+            .HasPrecision(18, 2)
             .IsRequired();
 
         builder.Property(x => x.Amount)
             .HasColumnName("amount")
-            .HasColumnType("bigint")
+            .HasPrecision(18, 2)
             .IsRequired();
 
         // 4. Cấu hình quan hệ hoặc chỉ mục.
         builder.HasIndex(x => x.InvoiceId);
+        builder.HasIndex(x => x.BookingDetailId);
     }
 }

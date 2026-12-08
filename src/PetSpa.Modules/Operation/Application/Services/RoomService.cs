@@ -1,4 +1,5 @@
-﻿using System.Security.Claims;
+﻿// Xử lý quản lý phòng và tra tình trạng sử dụng theo thời gian.
+using System.Security.Claims;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Enums;
 using PetSpa.Modules.Operation.Endpoints.Requests;
@@ -10,6 +11,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 {
     internal class RoomService(IRoomRepository roomRepository)
     {
+        // Lấy danh sách phòng theo quyền điều phối vận hành.
         public async Task<Result<List<RoomResponse>>> GetAllRoom(ClaimsPrincipal currentUser, CancellationToken ct)
         {
             if (!currentUser.CanManageOperations())
@@ -19,6 +21,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<List<RoomResponse>>.Success(response);
         }
 
+        // Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.
         public async Task<Result<List<RoomResponse>>> CreateRoom(CreateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
             if (!currentUser.CanManageOperations())
@@ -28,11 +31,14 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<List<RoomResponse>>.Success(response);
         }
 
+        // Kiểm tra quyền, mã phòng và trạng thái trước khi cập nhật.
         public async Task<Result<List<RoomResponse>>> UpdateRoom(long id, UpdateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
+            // Kiểm tra quyền điều phối vận hành.
             if (!currentUser.CanManageOperations())
                 return Result<List<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền cập nhật thông tin phòng.");
 
+            // Kiểm tra mã phòng và trạng thái yêu cầu.
             if (id <= 0)
                 return Result<List<RoomResponse>>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
 
@@ -59,6 +65,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             CancellationToken ct)
             => QueryRoomsByTimeAsync(startTime, endTime, available: false, currentUser, ct);
 
+        // Tra phòng theo tình trạng sử dụng tại thời điểm hiện tại hoặc theo khoảng giờ.
         private async Task<Result<List<RoomResponse>>> QueryRoomsByTimeAsync(
             DateTime? startTime,
             DateTime? endTime,
@@ -66,9 +73,11 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
+            // Kiểm tra quyền trước khi tra phòng.
             if (!currentUser.CanManageOperations())
                 return Result<List<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền tra cứu phòng.");
 
+            // Nếu không có khoảng giờ, tìm theo thời điểm hiện tại.
             if (startTime is null && endTime is null)
             {
                 var nowUtc = DateTime.UtcNow;
@@ -78,6 +87,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 return Result<List<RoomResponse>>.Success(currentRooms);
             }
 
+            // Yêu cầu đủ hai đầu mốc rồi kiểm tra thứ tự sau khi chuẩn hóa UTC.
             if (startTime is null || endTime is null)
                 return Result<List<RoomResponse>>.BadRequest("time", "Cần truyền đủ cả startTime và endTime, hoặc bỏ trống cả hai để tra cứu hiện tại.");
 
@@ -86,6 +96,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (startUtc >= endUtc)
                 return Result<List<RoomResponse>>.BadRequest("time", "Thời gian bắt đầu phải nhỏ hơn thời gian kết thúc.");
 
+            // Tra phòng trống hoặc bận theo khoảng giờ đã kiểm tra.
             var rangeRooms = available
                 ? await roomRepository.GetAvailableAsync(startUtc, endUtc, ct)
                 : await roomRepository.GetUnAvailableAsync(startUtc, endUtc, ct);
@@ -93,6 +104,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<List<RoomResponse>>.Success(rangeRooms);
         }
 
+        // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
         private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
         {
             DateTimeKind.Utc => value,

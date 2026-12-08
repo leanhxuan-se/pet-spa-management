@@ -1,4 +1,5 @@
-﻿// Định nghĩa hoặc hỗ trợ các endpoint CustomerResultExtensions.
+﻿// Định nghĩa cách chuyển kết quả nghiệp vụ khách hàng và thú cưng thành phản hồi HTTP.
+// Định nghĩa hoặc hỗ trợ các endpoint CustomerResultExtensions.
 using Microsoft.AspNetCore.Http;
 using PetSpa.SharedKernel.Application.Abstractions;
 using System;
@@ -9,7 +10,7 @@ namespace PetSpa.Modules.Customer.Endpoints
 {
     internal static class CustomerResultExtensions
     {
-        // Chuyển kết quả xử lý thành phản hồi HTTP.
+        // Chuyển trạng thái nghiệp vụ và dữ liệu đi kèm thành phản hồi HTTP.
         public static IResult ToHttpResult<T>(
             this Result<T> result,
             string? routeName = null,

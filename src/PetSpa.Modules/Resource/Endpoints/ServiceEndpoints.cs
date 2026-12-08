@@ -1,3 +1,4 @@
+// Đăng ký các tuyến HTTP và chính sách truy cập cho dịch vụ.
 // Định nghĩa hoặc hỗ trợ các endpoint ServiceEndpoints.
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,7 @@ namespace PetSpa.Modules.Resource.Endpoints;
 
 public static class ServiceEndpoints
 {
-    // Đăng ký endpoint dịch vụ.
+    // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho dịch vụ.
     public static IEndpointRouteBuilder MapServiceEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
@@ -31,33 +32,33 @@ public static class ServiceEndpoints
         return app;
     }
 
-    // Lấy danh sách đối tượng.
+    // Đọc danh sách dịch vụ.
     public static async Task<IResult> ListAsync(
         long? categoryId, string? keyword, ServiceCatalogService service, CancellationToken ct, bool activeOnly = false)
         => (await service.ListAsync(categoryId, keyword, ct, activeOnly))
             .ToHttpResult(dtos => Results.Ok(dtos.Select(ToResponse).ToList()));
 
-    // Tìm đối tượng theo mã.
+    // Đọc dịch vụ theo mã và trả kết quả tìm thấy.
     public static async Task<IResult> GetByIdAsync(long id, ServiceCatalogService service, CancellationToken ct)
         => (await service.GetByIdAsync(id, ct)).ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Tạo đối tượng mới.
+    // Chuyển yêu cầu HTTP đến nghiệp vụ tạo dịch vụ.
     public static async Task<IResult> CreateAsync(
         SaveServiceRequest request, ServiceCatalogService service, CancellationToken ct)
         => (await service.CreateAsync(request.CategoryId, request.ServiceName, request.Description, request.Status, ct))
             .ToHttpResult(dto => Results.CreatedAtRoute("GetServiceById", new { id = dto.Id }, ToResponse(dto)));
 
-    // Cập nhật đối tượng.
+    // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật dịch vụ.
     public static async Task<IResult> UpdateAsync(
         long id, SaveServiceRequest request, ServiceCatalogService service, CancellationToken ct)
         => (await service.UpdateAsync(id, request.CategoryId, request.ServiceName, request.Description, request.Status, ct))
             .ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Xóa đối tượng.
+    // Yêu cầu chuyển sang không hoạt động cho dịch vụ.
     public static async Task<IResult> DeleteAsync(long id, ServiceCatalogService service, CancellationToken ct)
         => (await service.DeleteAsync(id, ct)).ToHttpResult(_ => Results.NoContent());
 
-    // Chuyển đối tượng thành dữ liệu phản hồi.
+    // Chuyển dữ liệu dịch vụ sang cấu trúc phản hồi HTTP.
     private static ServiceResponse ToResponse(ServiceDto dto)
         => new(dto.Id, dto.CategoryId, dto.ServiceName, dto.Description, dto.Status);
 }

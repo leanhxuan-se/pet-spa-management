@@ -1,4 +1,4 @@
-﻿// Định nghĩa dữ liệu trao đổi PetResponse.
+﻿// Định nghĩa dữ liệu thú cưng trả về cho bên gọi.
 using PetSpa.Modules.Customer.Domain.Enums;
 
 namespace PetSpa.Modules.Customer.Endpoints.Responses

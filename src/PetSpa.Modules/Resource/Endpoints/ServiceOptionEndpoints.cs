@@ -1,3 +1,4 @@
+// Đăng ký các tuyến HTTP và chính sách truy cập cho tùy chọn dịch vụ.
 // Định nghĩa hoặc hỗ trợ các endpoint ServiceOptionEndpoints.
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -12,7 +13,7 @@ namespace PetSpa.Modules.Resource.Endpoints;
 
 public static class ServiceOptionEndpoints
 {
-    // Đăng ký endpoint tùy chọn dịch vụ.
+    // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho tùy chọn dịch vụ.
     public static IEndpointRouteBuilder MapServiceOptionEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
@@ -35,7 +36,7 @@ public static class ServiceOptionEndpoints
         return app;
     }
 
-    // Lấy danh sách đối tượng.
+    // Đọc danh sách tùy chọn dịch vụ.
     public static async Task<IResult> ListAsync(
         long? serviceId, ServiceOptionService service, CancellationToken ct,
         bool activeOnly = false, Species? species = null, decimal? weight = null)
@@ -48,29 +49,29 @@ public static class ServiceOptionEndpoints
         bool activeOnly = false, Species? species = null, decimal? weight = null)
         => ListAsync(serviceId, service, ct, activeOnly, species, weight);
 
-    // Tìm đối tượng theo mã.
+    // Đọc tùy chọn dịch vụ theo mã và trả kết quả tìm thấy.
     public static async Task<IResult> GetByIdAsync(long id, ServiceOptionService service, CancellationToken ct)
         => (await service.GetByIdAsync(id, ct)).ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Tạo đối tượng mới.
+    // Chuyển yêu cầu HTTP đến nghiệp vụ tạo tùy chọn dịch vụ.
     public static async Task<IResult> CreateAsync(
         SaveServiceOptionRequest request, ServiceOptionService service, CancellationToken ct)
         => (await service.CreateAsync(request.ServiceId, request.Species, request.MinWeight, request.MaxWeight,
             request.DurationMinutes, request.UnitPrice, request.Status, ct))
             .ToHttpResult(dto => Results.CreatedAtRoute("GetServiceOptionById", new { id = dto.Id }, ToResponse(dto)));
 
-    // Cập nhật đối tượng.
+    // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật tùy chọn dịch vụ.
     public static async Task<IResult> UpdateAsync(
         long id, SaveServiceOptionRequest request, ServiceOptionService service, CancellationToken ct)
         => (await service.UpdateAsync(id, request.ServiceId, request.Species, request.MinWeight, request.MaxWeight,
             request.DurationMinutes, request.UnitPrice, request.Status, ct))
             .ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Xóa đối tượng.
+    // Yêu cầu chuyển sang không hoạt động cho tùy chọn dịch vụ.
     public static async Task<IResult> DeleteAsync(long id, ServiceOptionService service, CancellationToken ct)
         => (await service.DeleteAsync(id, ct)).ToHttpResult(_ => Results.NoContent());
 
-    // Chuyển đối tượng thành dữ liệu phản hồi.
+    // Chuyển dữ liệu tùy chọn dịch vụ sang cấu trúc phản hồi HTTP.
     private static ServiceOptionResponse ToResponse(ServiceOptionDto dto)
         => new(dto.Id, dto.ServiceId, dto.Species, dto.MinWeight, dto.MaxWeight,
             dto.DurationMinutes, dto.UnitPrice, dto.Status);

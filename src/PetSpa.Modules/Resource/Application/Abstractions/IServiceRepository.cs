@@ -1,18 +1,18 @@
-// Định nghĩa thao tác lưu trữ và truy vấn IServiceRepository.
+// Khai báo các thao tác truy vấn và ghi dữ liệu dịch vụ mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Resource.Domain.Entities;
 
 namespace PetSpa.Modules.Resource.Application.Abstractions;
 
 public interface IServiceRepository
 {
-    // Lấy danh sách đối tượng.
+    // Đọc danh sách dịch vụ.
     Task<IReadOnlyList<Service>> ListAsync(
         long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false);
-    // Tìm đối tượng theo mã.
+    // Đọc dịch vụ theo mã và trả kết quả tìm thấy.
     Task<Service?> GetByIdAsync(long id, CancellationToken ct);
     // Kiểm tra tên đã tồn tại.
     Task<bool> NameExistsAsync(long categoryId, string name, long? exceptId, CancellationToken ct);
-    // Thêm đối tượng mới.
+    // Đưa bản ghi mới vào danh sách chờ lưu.
     void Add(Service service);
     // Thử lưu thay đổi vào cơ sở dữ liệu.
     Task<bool> TrySaveChangesAsync(CancellationToken ct);

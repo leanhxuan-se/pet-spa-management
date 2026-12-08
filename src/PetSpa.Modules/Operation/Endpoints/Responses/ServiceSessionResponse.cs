@@ -1,3 +1,4 @@
+// Định nghĩa dữ liệu phiên dịch vụ trả về cho bên gọi.
 using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses

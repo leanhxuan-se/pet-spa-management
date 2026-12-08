@@ -1,4 +1,4 @@
-// Định nghĩa thực thể Category và dữ liệu liên quan.
+// Định nghĩa danh mục dịch vụ.
 using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Domain.Entities

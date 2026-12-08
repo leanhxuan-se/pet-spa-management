@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Quản lý phòng, nhân viên, ca làm, phiên dịch vụ và thông báo. -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -6,11 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="PetSpa.OperationSmokeTests" />
-    <InternalsVisibleTo Include="PetSpa.AuthenticationSmokeTests" />
-  </ItemGroup>
-
+  <!-- Khai báo các gói NuGet cần dùng. -->
   <ItemGroup>
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageReference Include="Mapster" Version="10.0.13" />
@@ -22,10 +19,12 @@
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
       </ItemGroup>
 
+	<!-- Sử dụng các API từ framework ASP.NET Core. -->
 	<ItemGroup>
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
+  <!-- Tham chiếu các dự án được sử dụng khi biên dịch. -->
   <ItemGroup>
     <ProjectReference Include="..\..\PetSpa.SharedKernel\PetSpa.SharedKernel.csproj" />
     <ProjectReference Include="..\Resource\PetSpa.Modules.Resource.csproj" />
@@ -33,4 +32,8 @@
     <ProjectReference Include="..\Billing\PetSpa.Modules.Billing.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="PetSpa.UnitTests" />
+    <InternalsVisibleTo Include="PetSpa.ServerTests" />
+  </ItemGroup>
 </Project>

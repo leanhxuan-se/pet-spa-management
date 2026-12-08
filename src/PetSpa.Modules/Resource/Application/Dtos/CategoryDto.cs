@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu trao đổi CategoryDto.
+// Định nghĩa dữ liệu danh mục dịch vụ trả về cho bên gọi.
 using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Application.Dtos;

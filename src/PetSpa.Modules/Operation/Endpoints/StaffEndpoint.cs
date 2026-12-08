@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Builder;
+﻿// Đăng ký các tuyến HTTP và chính sách truy cập cho nhân viên.
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
@@ -13,14 +14,17 @@ namespace PetSpa.Modules.Operation.Endpoints
 {
     internal static class StaffEndpoint
     {
+        // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho nhân viên.
         public static IEndpointRouteBuilder MapStaffEndpoint(this IEndpointRouteBuilder app)
         {
             var group = app.MapGroup("/api/staff").WithTags("Staff"); // gom nhóm các endpoint liên quan đến staff lại ở swagger
 
+            // Đăng ký tra nhân viên rảnh và bận theo quyền vận hành.
             group.MapGet("/available", GetAvailableStaffAsync).WithName("GetAvailableStaffs")
                 .RequireAuthorization().Produces<List<StaffResponse>>();
             group.MapGet("/unavailable", GetUnAvailableStaffAsync).WithName("GetUnavailableStaffs")
                 .RequireAuthorization().Produces<List<StaffResponse>>();
+            // Giới hạn nhóm tuyến quản trị hồ sơ cho vai trò được phép.
             var management = group.MapGroup("").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
             management.MapGet("", GetStaffsAsync).WithName("GetStaffs");
             management.MapGet("/{id:long}", GetStaffByIdAsync).WithName("GetStaffById");
@@ -31,12 +35,14 @@ namespace PetSpa.Modules.Operation.Endpoints
 
             return app;
         }
+        // Đọc danh sách hồ sơ nhân viên theo quyền quản lý.
         public async static Task<IResult> GetStaffsAsync(
             ClaimsPrincipal currentUser,
             StaffService service,
             CancellationToken ct)
         => (await service.GetStaffsAsync(currentUser, ct)).ToHttpResult();
 
+        // Đọc hồ sơ nhân viên theo mã.
         public async static Task<IResult> GetStaffByIdAsync(
             [FromRoute] long id,
             ClaimsPrincipal currentUser,
@@ -44,6 +50,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.GetStaffByIdAsync(id, currentUser, ct)).ToHttpResult();
 
+        // Chuyển yêu cầu HTTP đến nghiệp vụ tạo nhân viên.
         public async static Task<IResult> CreateStaffAsync(
             [FromBody] CreateStaffRequest request,
             ClaimsPrincipal currentUser,
@@ -51,6 +58,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.CreateStaffAsync(request, currentUser, ct)).ToHttpResult();
 
+        // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật nhân viên.
         public async static Task<IResult> UpdateStaffAsync(
             [FromRoute] long id,
             [FromBody] UpdateStaffRequest request,
@@ -59,6 +67,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.UpdateStaffAsync(id, request, currentUser, ct)).ToHttpResult();
 
+        // Yêu cầu chuyển sang không hoạt động cho nhân viên.
         public async static Task<IResult> DeleteStaffAsync(
             [FromRoute] long id,
             ClaimsPrincipal currentUser,
@@ -66,6 +75,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.DeleteStaffAsync(id, currentUser, ct)).ToHttpResult();
 
+        // Tra nhân viên có thể nhận việc theo khung giờ yêu cầu.
         public async static Task<IResult> GetAvailableStaffAsync(
             [FromQuery] DateTime? startTime,
             [FromQuery] DateTime? endTime,
@@ -73,6 +83,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             StaffService service,
             CancellationToken ct)
         => (await service.GetAvailabilityAsync(startTime, endTime, true, currentUser, ct)).ToHttpResult();
+        // Tra nhân viên đang bận theo khung giờ yêu cầu.
         public async static Task<IResult> GetUnAvailableStaffAsync(
             [FromQuery] DateTime? startTime,
             [FromQuery] DateTime? endTime,

@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Room.
+﻿// Ánh xạ phòng dịch vụ sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 {
     internal class RoomConfiguration : IEntityTypeConfiguration<Room>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho phòng dịch vụ.
         public void Configure(EntityTypeBuilder<Room> Builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.

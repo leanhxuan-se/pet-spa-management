@@ -1,4 +1,4 @@
-// Định nghĩa giao tiếp giữa các module: ICustomerContract.
+// Khai báo các thao tác đọc và xử lý hồ sơ khách hàng cho tầng gọi.
 using PetSpa.Modules.Customer.Contracts.Dtos;
 using PetSpa.SharedKernel.Application.Abstractions;
 

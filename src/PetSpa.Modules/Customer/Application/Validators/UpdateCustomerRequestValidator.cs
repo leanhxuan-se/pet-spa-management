@@ -1,3 +1,4 @@
+// Khai báo quy tắc kiểm tra dữ liệu khi cập nhật hồ sơ khách hàng.
 using FluentValidation;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 
@@ -5,8 +6,10 @@ namespace PetSpa.Modules.Customer.Application.Validators;
 
 public sealed class UpdateCustomerRequestValidator : AbstractValidator<UpdateCustomerRequest>
 {
+    // Đăng ký các quy tắc kiểm tra từng trường của yêu cầu.
     public UpdateCustomerRequestValidator()
     {
+        // Khai báo quy tắc riêng cho từng trường dữ liệu.
         RuleFor(x => x).Must(HasChanges).WithMessage("Cần cung cấp ít nhất một thông tin để cập nhật.");
         RuleFor(x => x.FullName!.Trim())
             .NotEmpty().WithMessage("Họ và tên không được để trống.")
@@ -28,6 +31,7 @@ public sealed class UpdateCustomerRequestValidator : AbstractValidator<UpdateCus
         RuleFor(x => x.Status).IsInEnum().WithMessage("Trạng thái khách hàng không hợp lệ.");
     }
 
+    // Kiểm tra yêu cầu cập nhật có gửi ít nhất một trường cần sửa.
     private static bool HasChanges(UpdateCustomerRequest req)
         => req.FullName is not null || req.Gender is not null || req.DateOfBirth is not null || req.HasEmail ||
             req.Phone is not null || req.AvtURL is not null || req.Note is not null ||

@@ -1,4 +1,4 @@
-﻿// Định nghĩa dữ liệu đầu vào UpdateCustomerRequest.
+﻿// Định nghĩa dữ liệu gửi lên khi cập nhật khách hàng.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Customer.Domain.Enums;
 
@@ -24,7 +24,9 @@ namespace PetSpa.Modules.Customer.Endpoints.Requests
 
         public string? Email
         {
+            // Đọc email được gửi trong yêu cầu.
             get => email;
+            // Ghi nhận trường email có mặt để phân biệt yêu cầu xóa với bỏ qua trường.
             init
             {
                 email = value;
@@ -34,7 +36,9 @@ namespace PetSpa.Modules.Customer.Endpoints.Requests
 
         public CustomerStatus? Status
         {
+            // Đọc trạng thái được gửi trong yêu cầu.
             get => status;
+            // Ghi nhận trường trạng thái có mặt để kiểm tra quyền cập nhật.
             init
             {
                 status = value;

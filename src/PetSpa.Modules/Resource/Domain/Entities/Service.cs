@@ -1,4 +1,4 @@
-// Định nghĩa thực thể Service và dữ liệu liên quan.
+// Xử lý dịch vụ.
 using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Domain.Entities
@@ -12,7 +12,7 @@ namespace PetSpa.Modules.Resource.Domain.Entities
         public ResourceStatus Status { get; set; } = ResourceStatus.ACTIVE;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
-        // Navigation trong Resource module
+        // Thuộc tính điều hướng giữa các bảng của module danh mục dịch vụ.
         public Category Category { get; set; } = null!;
         public ICollection<ServiceOption> ServiceOptions { get; set; } = [];
     }

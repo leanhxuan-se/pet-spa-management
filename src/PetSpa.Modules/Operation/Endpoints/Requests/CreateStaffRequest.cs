@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+﻿// Định nghĩa dữ liệu gửi lên khi tạo nhân viên.
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using PetSpa.Modules.Operation.Domain.Enums;
 using System;
 using System.Collections.Generic;

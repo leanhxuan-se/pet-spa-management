@@ -1,8 +1,9 @@
+# Mô tả hợp đồng HTTP của PetSpa cho ứng dụng gọi API.
 openapi: "3.0.3"
 info:
   title: "Pet Spa API"
   version: "1.0.0"
-  description: "API xác thực, khách hàng, thú cưng, danh mục dịch vụ, lịch hẹn và vận hành PetSpa. Gửi các mốc ngày giờ UTC với hậu tố Z. Xem docs/api/api-alignment.md để biết phạm vi các luồng trong sơ đồ."
+  description: "API xác thực, khách hàng, thú cưng, danh mục dịch vụ, lịch hẹn, vận hành và thanh toán PetSpa. Gửi các mốc ngày giờ UTC với hậu tố Z."
 servers:
   - url: "http://localhost:5052"
     description: "Profile http"
@@ -11,6 +12,7 @@ servers:
 security:
   - bearerAuth: []
 paths:
+  # Kiểm tra tình trạng hoạt động của API.
   /health:
     get:
       tags: ["Hệ thống"]
@@ -26,6 +28,23 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, enum: [ok] }
+  /health/ready:
+    get:
+      tags: ["Hệ thống"]
+      summary: "Kiểm tra kết nối PostgreSQL"
+      security: []
+      responses:
+        "200":
+          description: "PostgreSQL phản hồi truy vấn kiểm tra."
+          content:
+            text/plain:
+              schema: { type: string, enum: [Healthy] }
+        "503":
+          description: "Kết nối hoặc truy vấn PostgreSQL thất bại."
+          content:
+            text/plain:
+              schema: { type: string, enum: [Unhealthy] }
+  # Xác thực, kích hoạt và quản trị tài khoản.
   /api/auth/register:
     post:
       tags: ["Auth"]
@@ -170,6 +189,7 @@ paths:
         "409": { description: "Trạng thái hiện tại không cho phép thao tác." }
         "503": { $ref: "#/components/responses/AuthUnavailable" }
 
+  # Hồ sơ khách hàng, thú cưng và ghi chú chăm sóc.
   /api/customers/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -370,6 +390,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/CustomerValidationFailed" }
+  # Quản lý danh mục, dịch vụ và tùy chọn dùng để đặt lịch.
   /api/categories:
     get:
       tags: ["Danh mục dịch vụ"]
@@ -664,6 +685,7 @@ paths:
                 items: { $ref: "#/components/schemas/ServiceOption" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  # Tra cứu, cập nhật và chuyển trạng thái lịch hẹn.
   /api/bookings:
     get:
       tags: ["Lịch hẹn"]
@@ -811,6 +833,156 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /api/invoices:
+    get:
+      tags: ["Billing"]
+      summary: "Tìm và phân trang hóa đơn"
+      operationId: ListInvoices
+      description: "Dành cho receptionist và manager. Sắp xếp theo mã hóa đơn giảm dần. from và to lọc theo thời điểm tạo."
+      parameters:
+        - { name: bookingId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/InvoiceStatus" } }
+        - { name: from, in: query, description: "Từ mốc này, gồm cả mốc.", schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: "Trước mốc này.", schema: { type: string, format: date-time } }
+        - { name: cursor, in: query, description: "Giá trị nextCursor của trang trước.", schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: "Trang hóa đơn. nextCursor bằng null ở trang cuối."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoicePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: ["Billing"]
+      summary: "Lập hóa đơn từ lịch hẹn đã chốt"
+      operationId: CreateInvoice
+      description: "Dành cho receptionist và manager. Tính các dòng COMPLETED theo đơn giá đã chốt trong booking."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [bookingId]
+              properties:
+                bookingId: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "200":
+          description: "Hóa đơn hiệu lực đã có."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "201":
+          description: "Hóa đơn UNPAID đã tạo."
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/BillingNotFound" }
+        "409": { $ref: "#/components/responses/BillingConflict" }
+  /api/invoices/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      tags: ["Billing"]
+      summary: "Xem chi tiết hóa đơn"
+      operationId: GetInvoiceById
+      description: "Dành cho receptionist và manager. Trả các dòng dịch vụ snapshot và những lần thanh toán của hóa đơn."
+      responses:
+        "200":
+          description: "Chi tiết hóa đơn."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/BillingNotFound" }
+  /api/invoices/{id}/discount:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: ["Billing"]
+      summary: "Đặt mức giảm giá cho hóa đơn"
+      operationId: SetInvoiceDiscount
+      description: "Dành cho manager. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [discountAmount]
+              properties:
+                discountAmount: { type: number, minimum: 0, multipleOf: 0.01 }
+      responses:
+        "200":
+          description: "Hóa đơn sau khi tính lại tổng tiền."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceSummary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/BillingNotFound" }
+        "409": { $ref: "#/components/responses/BillingConflict" }
+        "422": { $ref: "#/components/responses/BillingValidation" }
+        "503": { $ref: "#/components/responses/BillingUnavailable" }
+  /api/invoices/{id}/payments:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      tags: ["Billing"]
+      summary: "Ghi nhận thanh toán đủ tiền"
+      operationId: RecordInvoicePayment
+      description: "Dành cho receptionist và manager. Số tiền phải dương và bằng tổng phải thu. Khi cần thử lại, gửi cùng Idempotency-Key và nội dung."
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: "Khóa duy nhất của lần thu. Dùng ký tự ASCII hiển thị, trừ dấu phẩy."
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount, paymentMethod]
+              properties:
+                amount: { type: number, minimum: 0.01, multipleOf: 0.01 }
+                paymentMethod: { type: string, enum: [CASH, BANK_TRANSFER] }
+                transactionReference: { type: string, maxLength: 255, nullable: true }
+      responses:
+        "200":
+          description: "Biên nhận của lần thu đã được ghi."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentReceipt" }
+        "201":
+          description: "Biên nhận sau khi thanh toán, hóa đơn và lịch hẹn đã được ghi."
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PaymentReceipt" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/BillingNotFound" }
+        "409": { $ref: "#/components/responses/BillingConflict" }
+        "422": { $ref: "#/components/responses/BillingValidation" }
+        "503": { $ref: "#/components/responses/BillingUnavailable" }
+  # Phòng dịch vụ và truy vấn mức độ sử dụng phòng.
   /api/room:
     get:
       tags: ["Phòng"]
@@ -884,6 +1056,7 @@ paths:
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
+  # Quản lý hồ sơ và tra khả dụng của nhân viên.
   /api/staff:
     get:
       tags: ["Nhân viên"]
@@ -984,6 +1157,7 @@ paths:
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
+  # Lập lịch ca và ghi nhận thời gian làm việc.
   /api/staff-shifts:
     get:
       tags: ["Ca làm"]
@@ -1099,6 +1273,7 @@ paths:
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
         "409": { $ref: "#/components/responses/OperationConflict" }
+  # Bàn giao lịch, xử lý phiên và quản lý phân công.
   /api/service-sessions:
     post:
       tags: ["Phiên dịch vụ"]
@@ -1309,6 +1484,23 @@ paths:
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
         "409": { $ref: "#/components/responses/OperationConflict" }
+  # Ca làm, phiên được giao và thông báo của nhân viên hiện tại.
+  /api/me/staff-shifts:
+    get:
+      tags: ["Ca làm"]
+      summary: "Xem ca làm của tôi"
+      operationId: GetMyStaffShifts
+      description: "Lấy toàn bộ ca làm theo staff_id của tài khoản đang đăng nhập, gồm cả ca đã hủy. Kết quả sắp xếp theo ngày giảm dần, giờ bắt đầu và mã ca tăng dần."
+      responses:
+        "200":
+          description: "Danh sách ca làm, trả về mảng rỗng nếu chưa có ca."
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StaffShift" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/OperationForbidden" }
   /api/me/service-sessions:
     get:
       tags: ["Công việc cá nhân"]
@@ -1353,6 +1545,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
+# Dùng lại cấu hình xác thực, schema dữ liệu và các phản hồi chung.
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -1432,6 +1625,26 @@ components:
       schema:
         type: string
   responses:
+    BillingNotFound:
+      description: "Không tìm thấy hóa đơn hoặc lịch hẹn."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/BillingProblem" }
+    BillingConflict:
+      description: "Trạng thái không cho phép thao tác hoặc trùng khóa lần thu hay mã giao dịch."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/BillingProblem" }
+    BillingValidation:
+      description: "Mức giảm hoặc dữ liệu thanh toán không hợp lệ."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+    BillingUnavailable:
+      description: "Cơ sở dữ liệu gặp lỗi tạm thời. Có thể thử lại cùng khóa lần thu."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/BillingProblem" }
     BadRequest:
       description: "Request không hợp lệ. Lỗi binding có thể có body rỗng."
       content:
@@ -1526,6 +1739,76 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/StaffAssignment" }
   schemas:
+    BillingProblem:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+    InvoiceStatus: { type: string, enum: [DRAFT, UNPAID, PARTIALLY_PAID, PAID, CANCELLED] }
+    InvoiceSummary:
+      type: object
+      required: [id, bookingId, subtotal, discountAmount, totalAmount, status, createdAt, updatedAt, paidAt]
+      properties:
+        id: { type: integer, format: int64 }
+        bookingId: { type: integer, format: int64 }
+        subtotal: { type: number }
+        discountAmount: { type: number }
+        totalAmount: { type: number }
+        status: { $ref: "#/components/schemas/InvoiceStatus" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        paidAt: { type: string, format: date-time, nullable: true }
+    Invoice:
+      allOf:
+        - $ref: "#/components/schemas/InvoiceSummary"
+        - type: object
+          required: [items, payments]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/InvoiceItem" }
+            payments:
+              type: array
+              items: { $ref: "#/components/schemas/Payment" }
+    InvoiceItem:
+      type: object
+      required: [id, bookingDetailId, description, quantity, unitPrice, amount]
+      properties:
+        id: { type: integer, format: int64 }
+        bookingDetailId: { type: integer, format: int64 }
+        description: { type: string }
+        quantity: { type: integer, minimum: 1 }
+        unitPrice: { type: number }
+        amount: { type: number }
+    InvoicePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceSummary" }
+        nextCursor: { type: integer, format: int64, nullable: true }
+    Payment:
+      type: object
+      required: [id, invoiceId, amount, paymentMethod, status, transactionReference, paidAt, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        invoiceId: { type: integer, format: int64 }
+        amount: { type: number }
+        paymentMethod: { type: string, enum: [CASH, BANK_TRANSFER, CARD, E_WALLET] }
+        status: { type: string, enum: [PENDING, SUCCESS, FAILED, REFUNDED] }
+        transactionReference: { type: string, nullable: true }
+        paidAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+    PaymentReceipt:
+      type: object
+      required: [payment, invoice, bookingStatus]
+      properties:
+        payment: { $ref: "#/components/schemas/Payment" }
+        invoice: { $ref: "#/components/schemas/InvoiceSummary" }
+        bookingStatus: { type: string, enum: [PAID] }
     LoginRequest:
       type: object
       required: [phone, password]

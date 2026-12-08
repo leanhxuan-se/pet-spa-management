@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể ServiceSession và dữ liệu liên quan.
+﻿// Định nghĩa phiên dịch vụ.
 
 using PetSpa.Modules.Operation.Domain.Enums;
 
@@ -7,7 +7,7 @@ namespace PetSpa.Modules.Operation.Domain.Entities
     internal class ServiceSession
     {
         public long Id { get; set; } 
-        // Cross-module reference: Booking owns this entity in a separate DbContext.
+        // Tham chiếu bằng mã đến chi tiết lịch hẹn do module Booking quản lý.
         public long BookingDetailId { get; set; }
         public long? BookingId { get; set; }
         public long RoomId { get; set; }

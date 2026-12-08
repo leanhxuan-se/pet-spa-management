@@ -1,4 +1,4 @@
-﻿// Khai báo hợp đồng truy xuất và cập nhật dữ liệu phân công nhân viên trên phiên dịch vụ.
+﻿// Khai báo các thao tác truy vấn và ghi dữ liệu phân công nhân viên mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Operation.Domain.Entities;
 
 namespace PetSpa.Modules.Operation.Application.Abstractions

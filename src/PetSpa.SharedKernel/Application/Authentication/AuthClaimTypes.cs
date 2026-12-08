@@ -1,4 +1,4 @@
-// Định nghĩa hoặc xử lý thông tin xác thực AuthClaimTypes.
+// Định nghĩa tên các claim chuẩn dùng trong JWT.
 namespace PetSpa.SharedKernel.Application.Authentication;
 
 public static class AuthClaimTypes

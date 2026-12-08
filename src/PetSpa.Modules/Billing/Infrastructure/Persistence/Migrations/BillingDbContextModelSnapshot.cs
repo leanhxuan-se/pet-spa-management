@@ -40,25 +40,32 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<long>("DiscountAmount")
-                        .HasColumnType("bigint")
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
                         .HasColumnName("discount_amount");
 
                     b.Property<DateTime?>("FinishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
 
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("character varying")
                         .HasColumnName("status");
 
-                    b.Property<long>("Subtotal")
-                        .HasColumnType("bigint")
+                    b.Property<decimal>("Subtotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
                         .HasColumnName("subtotal");
 
-                    b.Property<long>("TotalAmount")
-                        .HasColumnType("bigint")
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
                         .HasColumnName("total_amount");
 
                     b.Property<DateTime>("UpdatedAt")
@@ -67,7 +74,22 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("invoice", "billing");
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex(new[] { "BookingId" }, "ux_invoice_active_booking")
+                        .IsUnique()
+                        .HasFilter("status <> 'CANCELLED'");
+
+                    b.ToTable("invoice", "billing", t =>
+                        {
+                            t.HasCheckConstraint("ck_invoice_status", "status IN ('DRAFT', 'UNPAID', 'PARTIALLY_PAID', 'PAID', 'CANCELLED')");
+
+                            t.HasCheckConstraint("ck_invoice_totals", "discount_amount >= 0 AND discount_amount <= subtotal AND total_amount = subtotal - discount_amount");
+                        });
                 });
 
             modelBuilder.Entity("PetSpa.Modules.Billing.Domain.Entities.InvoiceItem", b =>
@@ -79,8 +101,9 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
-                    b.Property<long>("Amount")
-                        .HasColumnType("bigint")
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
                     b.Property<long>("BookingDetailId")
@@ -100,15 +123,21 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("quantity");
 
-                    b.Property<long>("UnitPrice")
-                        .HasColumnType("bigint")
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
                         .HasColumnName("unit_price");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BookingDetailId");
+
                     b.HasIndex("InvoiceId");
 
-                    b.ToTable("invoice_item", "billing");
+                    b.ToTable("invoice_item", "billing", t =>
+                        {
+                            t.HasCheckConstraint("ck_invoice_item_amount", "quantity > 0 AND unit_price >= 0 AND amount = quantity * unit_price");
+                        });
                 });
 
             modelBuilder.Entity("PetSpa.Modules.Billing.Domain.Entities.Payment", b =>
@@ -121,19 +150,25 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
                     b.Property<decimal>("Amount")
-                        .HasColumnType("decimal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<long>("InvoiceId")
                         .HasColumnType("bigint")
                         .HasColumnName("invoice_id");
 
-                    b.Property<DateTime>("PaidAt")
-                        .HasColumnType("timestamp without time zone")
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at");
 
                     b.Property<string>("PaymentMethod")
@@ -147,7 +182,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnName("status");
 
                     b.Property<string>("TransactionReference")
-                        .IsRequired()
                         .HasColumnType("character varying")
                         .HasColumnName("transaction_reference");
 
@@ -157,9 +191,26 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_payment_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
                     b.HasIndex("InvoiceId");
 
-                    b.ToTable("payment", "billing");
+                    b.HasIndex("TransactionReference")
+                        .IsUnique()
+                        .HasDatabaseName("ux_payment_transaction_reference")
+                        .HasFilter("transaction_reference IS NOT NULL");
+
+                    b.ToTable("payment", "billing", t =>
+                        {
+                            t.HasCheckConstraint("ck_payment_amount", "amount > 0");
+
+                            t.HasCheckConstraint("ck_payment_method", "payment_method IN ('CASH', 'BANK_TRANSFER') OR (idempotency_key IS NULL AND payment_method IN ('CARD', 'E_WALLET'))");
+
+                            t.HasCheckConstraint("ck_payment_status", "status IN ('PENDING', 'SUCCESS', 'FAILED', 'REFUNDED')");
+                        });
                 });
 
             modelBuilder.Entity("PetSpa.Modules.Billing.Domain.Entities.InvoiceItem", b =>

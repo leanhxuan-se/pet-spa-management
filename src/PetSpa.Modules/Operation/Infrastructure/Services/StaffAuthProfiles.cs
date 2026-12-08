@@ -1,3 +1,4 @@
+// Xử lý truy vấn hồ sơ nhân viên và quản trị viên để xác thực và kiểm tra quyền.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Operation.Domain.Enums;
 using PetSpa.Modules.Operation.Infrastructure.Persistence;
@@ -7,6 +8,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Services;
 
 internal sealed class StaffAuthProfiles(OperationDbContext db) : IStaffAuthProfiles
 {
+    // Đọc hồ sơ xác thực tương ứng với mã nhân viên.
     public async Task<AccountProfile?> GetStaffForAuthAsync(long staffId, CancellationToken ct)
     {
         var staff = await db.Staffs.AsNoTracking().Where(x => x.Id == staffId)
@@ -15,6 +17,7 @@ internal sealed class StaffAuthProfiles(OperationDbContext db) : IStaffAuthProfi
             staff.Status == StaffStatus.ACTIVE, staff.Role.ToString().ToLowerInvariant(), staff.AccessStamp);
     }
 
+    // Lấy danh sách mã quản trị viên đang hoạt động.
     public Task<long[]> GetActiveAdminIdsAsync(CancellationToken ct) => db.Staffs.AsNoTracking()
         .Where(x => x.Status == StaffStatus.ACTIVE && x.Role == StaffRole.ADMIN)
         .Select(x => x.Id).ToArrayAsync(ct);

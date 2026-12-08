@@ -1,4 +1,4 @@
-﻿// Cài đặt truy xuất dữ liệu EF Core cho phiên dịch vụ trong Operation.
+﻿// Triển khai các thao tác truy vấn và ghi dữ liệu phiên dịch vụ qua EF Core.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.Modules.Operation.Application.Abstractions;
@@ -11,8 +11,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     // Repository quản lý truy vấn và cập nhật bảng operation.service_session.
     internal class ServiceSessionRepository(OperationDbContext db) : IServiceSessionRepository
     {
+        // Bắt đầu giao dịch cho thao tác thay đổi phiên dịch vụ.
         public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
 
+        // Đọc các phiên thuộc danh sách mã lịch hẹn.
         public Task<List<ServiceSession>> GetByBookingIdsAsync(long[] bookingIds, CancellationToken ct)
             => db.ServiceSessions.AsNoTracking()
                 .Where(session => session.BookingId.HasValue && bookingIds.Contains(session.BookingId.Value))
@@ -21,13 +23,16 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .OrderBy(session => session.BookingDetailId)
                 .ToListAsync(ct);
 
+        // Kiểm tra có phiên nào đã được tạo cho các chi tiết lịch hẹn được chỉ định.
         public Task<bool> HasSessionsForDetailsAsync(long[] bookingDetailIds, CancellationToken ct)
             => db.ServiceSessions.AnyAsync(session => bookingDetailIds.Contains(session.BookingDetailId), ct);
 
+        // Kiểm tra phòng đang có phiên thực hiện, có thể loại trừ một phiên.
         public Task<bool> HasRunningRoomSessionAsync(long roomId, CancellationToken ct)
             => db.ServiceSessions.AnyAsync(session => session.RoomId == roomId
                 && session.Status == ServiceSessionStatus.IN_PROGRESS, ct);
 
+        // Đưa nhóm phiên dịch vụ mới vào danh sách chờ lưu.
         public void AddRange(IReadOnlyCollection<ServiceSession> sessions) => db.ServiceSessions.AddRange(sessions);
 
         // Đọc phiên kèm phòng và toàn bộ phân công (kèm thông tin nhân viên) có tracking để cập nhật hoặc bắt đầu phiên.

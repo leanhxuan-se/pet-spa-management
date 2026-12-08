@@ -1,4 +1,4 @@
-// Đăng ký và kết nối các thành phần của ResourceModule.
+// Đăng ký cơ sở dữ liệu và các thành phần của module danh mục dịch vụ.
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Routing;
@@ -40,6 +40,7 @@ public static class ResourceModule
     // Đăng ký các endpoint của module danh mục dịch vụ.
     public static IEndpointRouteBuilder MapResourceModuleEndpoint(this IEndpointRouteBuilder app)
     {
+        // Gắn riêng các nhóm tuyến danh mục, dịch vụ và tùy chọn.
         app.MapCategoryEndpoints();
         app.MapServiceEndpoints();
         app.MapServiceOptionEndpoints();
