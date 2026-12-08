@@ -1,0 +1,91 @@
+using Microsoft.AspNetCore.DataProtection;
+using PetSpa.Modules.Auth.Infrastructure.Tokens;
+using PetSpa.Modules.Billing.Domain.Entities;
+using PetSpa.Modules.Billing.Domain.Enums;
+using PetSpa.Modules.Booking.Domain.Entities;
+using PetSpa.Modules.Booking.Domain.Enums;
+using PetSpa.Modules.Customer.Application.Validators;
+using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.Modules.Customer.Endpoints.Requests;
+using PetSpa.Modules.Operation.Application.Services;
+using PetSpa.Modules.Resource.Application.Validators;
+using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Application.Authentication;
+
+Equal("0901234567", AccountPhone.Normalize("  +84901234567  "), "Normalize a Vietnamese mobile number");
+Equal(true, AccountPhone.IsVietnameseMobile("0901234567"), "Accept a domestic mobile number");
+Equal(false, AccountPhone.IsVietnameseMobile("+84281234567"), "Reject a landline as a mobile number");
+Equal(false, AccountPhone.IsVietnameseMobile("090123456"), "Reject incomplete mobile numbers");
+
+var activation = new ActivationTokens(new EphemeralDataProtectionProvider());
+var token = activation.Issue(21, "0901234567");
+Equal(true, activation.Matches(token, 21, "0901234567"), "Auth accepts a token for its own customer");
+Equal(false, activation.Matches(token, 22, "0901234567"), "Auth rejects a token for another customer ID");
+Equal(false, activation.Matches(token, 21, "0901234568"), "Auth rejects a token for another phone");
+Equal(false, activation.Matches("invalid-token", 21, "0901234567"), "Auth rejects malformed tokens");
+Console.WriteLine("PASS Unit Auth: activation is bound to the customer ID and phone.");
+
+var activeInvoice = Invoice.ActiveForBookings([21]).Compile();
+Equal(true, activeInvoice(new Invoice { BookingId = 21, Status = InvoiceStatus.PAID }), "Billing includes paid invoices");
+Equal(false, activeInvoice(new Invoice { BookingId = 21, Status = InvoiceStatus.CANCELLED }), "Billing excludes cancelled invoices");
+Equal(false, activeInvoice(new Invoice { BookingId = 22, Status = InvoiceStatus.UNPAID }), "Billing excludes unrequested bookings");
+Console.WriteLine("PASS Unit Billing: active invoice selection.");
+
+var customerValidator = new CreateCustomerRequestValidator();
+var validCustomer = new CreateCustomerRequest("  Customer  ", "+84901234567", Email: " Customer@example.test ");
+Equal(true, customerValidator.Validate(validCustomer).IsValid, "Customer accepts a valid profile with optional whitespace");
+var customerErrors = customerValidator.Validate(validCustomer with
+    { FullName = " ", Phone = "123", Status = CustomerStatus.INACTIVE });
+Equal(true, customerErrors.Errors.Select(error => error.PropertyName).ToHashSet()
+    .SetEquals(["FullName", "Phone", "Status"]), "Customer rejects an empty name, invalid phone and inactive new profile");
+Console.WriteLine("PASS Unit Customer: validates new profiles.");
+
+Equal(0, ResourceValidation.NameAndStatus("  Bath  ", "name", 4, ResourceStatus.ACTIVE).Count,
+    "Resource checks the name length after trimming");
+Equal(true, ResourceValidation.NameAndStatus("Grooming", "name", 4, (ResourceStatus)999).Keys.ToHashSet()
+    .SetEquals(["name", "Status"]), "Resource rejects overlong names and unknown statuses");
+var resourceErrors = new Dictionary<string, string[]>();
+ResourceValidation.ParentId(0, "categoryId", resourceErrors);
+Equal(true, resourceErrors.ContainsKey("categoryId"), "Resource rejects an invalid parent reference");
+Console.WriteLine("PASS Unit Resource: validates catalog names, statuses and parent references.");
+
+var shiftDate = new DateOnly(2026, 1, 1);
+var shiftStart = new TimeOnly(9, 0);
+var shiftEnd = new TimeOnly(12, 0);
+var shiftErrors = new Dictionary<string, string[]>();
+StaffShiftService.ValidateShiftDateAndTime(shiftDate, shiftStart, shiftEnd, shiftErrors);
+Equal(0, shiftErrors.Count, "Operation accepts a shift within one day");
+StaffShiftService.ValidateShiftDateAndTime(DateOnly.MinValue, shiftStart, shiftStart, shiftErrors);
+Equal(true, shiftErrors.Keys.ToHashSet().SetEquals(["shiftDate", "time"]), "Operation rejects a sentinel date and a zero-length shift");
+Console.WriteLine("PASS Unit Operation: validates shift dates and time ranges.");
+
+var time = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+var booking = new Booking
+{
+    BookingDetails =
+    [
+        new BookingDetail { Id = 21 },
+        new BookingDetail { Id = 22, Status = BookingDetailStatus.CANCELLED },
+        new BookingDetail { Id = 23 }
+    ]
+};
+Equal(false, booking.HasCompleteHandoff(), "Reject a missing handoff marker");
+booking.SessionsCreatedAt = time;
+booking.HandedOffDetailIds = [21];
+Equal(false, booking.HasCompleteHandoff(), "Reject a handoff missing an active detail");
+booking.HandedOffDetailIds = [21, 23, 99];
+Equal(false, booking.HasCompleteHandoff(), "Reject a handoff containing a foreign detail");
+booking.HandedOffDetailIds = [21, 23, 23];
+Equal(false, booking.HasCompleteHandoff(), "Reject a duplicate detail");
+booking.HandedOffDetailIds = [23, 21];
+Equal(true, booking.HasCompleteHandoff(), "Accept all active details with a cancelled detail omitted");
+booking.LegacyHandoffNeedsReview = true;
+Equal(false, booking.HasCompleteHandoff(), "Reject a legacy handoff awaiting review");
+
+Console.WriteLine("PASS Unit Booking: handoff details are complete and consistent.");
+
+static void Equal<T>(T expected, T actual, string scenario)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new InvalidOperationException($"{scenario}: expected {expected}, got {actual}.");
+}

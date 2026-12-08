@@ -1,30 +1,31 @@
+# Loại trừ tệp cục bộ, dữ liệu bí mật và đầu ra có thể tạo lại khỏi Git.
 
-# Local reference documents and editor settings
+# Tài liệu tham khảo cục bộ và thiết lập trình soạn thảo
 /docs/Base/
 /.vscode/*
 !/.vscode/settings.json
 
-# .NET build output and packages
+# Kết quả biên dịch và gói .NET
 **/bin/
 **/obj/
 artifacts/
 *.nupkg
 *.snupkg
 
-# Visual Studio and .NET user files
+# Thiết lập cá nhân của Visual Studio và .NET
 .vs/
 *.user
 *.suo
 *.userosscache
 *.rsuser
 *.sln.docstates
-# Rider / ReSharper
+# Thiết lập cá nhân của Rider và ReSharper
 .idea/
 *.sln.iml
 *.DotSettings.user
 _ReSharper*/
 
-# Test and coverage output
+# Kết quả kiểm thử và báo cáo độ bao phủ
 TestResults/
 coverage/
 *.coverage
@@ -32,7 +33,7 @@ coverage/
 *.trx
 coverage*.xml
 
-# Local environment and secrets
+# Cấu hình môi trường cục bộ và dữ liệu bí mật
 .env
 .env.*
 !.env.example
@@ -42,18 +43,18 @@ secrets.json
 *.pfx
 *.p12
 
-# Runtime files
+# Tệp phát sinh khi chạy ứng dụng
 logs/
 *.log
 *.db
 *.sqlite
 *.sqlite3
 
-# OS files
+# Tệp do hệ điều hành tạo
 .DS_Store
 Thumbs.db
 
-# Publish output
+# Kết quả đóng gói để triển khai
 publish/
 *.PublishSettings
 *.pubxml
