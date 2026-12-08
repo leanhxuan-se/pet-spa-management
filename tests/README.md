@@ -2,7 +2,9 @@
 
 ## Chạy cục bộ
 
-Cần .NET 10 SDK và PowerShell. Từ thư mục gốc, chạy chế độ nhanh để build solution và chạy Unit Test cùng Architecture Test. Chế độ này không cần PostgreSQL.
+Cần .NET 10 SDK và PowerShell. Bộ test dùng xUnit v3 trên Microsoft.Testing.Platform; `global.json` ở thư mục gốc bật chế độ này cho `dotnet test`. Cấu hình chung của các project test nằm trong `tests/Directory.Build.props`.
+
+Từ thư mục gốc, chạy chế độ nhanh để build solution và chạy Unit Test cùng Architecture Test. Chế độ này không cần PostgreSQL.
 
 ```powershell
 ./tests/run-tests.ps1 -Quick
@@ -21,6 +23,14 @@ Khi PostgreSQL báo `accepting connections`, chạy các lệnh sau.
 $env:PETSPA_TEST_CONNECTION = 'Host=127.0.0.1;Port=55432;Database=petspa_test;Username=petspa_test;Password=petspa_test'
 ./tests/run-tests.ps1
 ```
+
+Thêm `-Coverage` để ghi báo cáo độ bao phủ Cobertura vào `TestResults/` (đã được Git bỏ qua).
+
+```powershell
+./tests/run-tests.ps1 -Coverage
+```
+
+Có thể chạy từng project bằng `dotnet test --project tests/PetSpa.UnitTests`, hoặc cả solution bằng `dotnet test --solution PetSpa.slnx`. Khi chưa đặt `PETSPA_TEST_CONNECTION`, test server được đánh dấu skipped; `run-tests.ps1` ở chế độ đầy đủ coi skipped là lỗi.
 
 Sau khi chạy, dùng `docker stop petspa-test-postgres` để xóa container và dữ liệu thử nghiệm. Tạo lại container hoặc dùng database trống khác cho lần chạy đầy đủ tiếp theo.
 
@@ -62,7 +72,7 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 | Concurrency Test | P0 | Hai lần đăng ký cùng tài khoản chỉ tạo một tài khoản. Hai yêu cầu bàn giao được quan sát cùng chờ khóa PostgreSQL và chỉ tạo một nhóm phiên. |
 | End-to-End Test | P0 | Tạo và tiếp nhận lịch, bàn giao phiên, phân công, thực hiện dịch vụ, chốt booking, lập hóa đơn và ghi nhận thu tiền. |
 
-`PetSpa.UnitTests` và `PetSpa.ArchitectureTests` chạy độc lập. `PetSpa.ServerTests` chạy sáu hạng mục còn lại qua Kestrel, JWT và PostgreSQL thật, với cùng điểm cấu hình API và middleware như ứng dụng. Kho khóa Data Protection dùng bộ nhớ để cô lập lần chạy. Suite tự động áp dụng migration trên database trống.
+`PetSpa.UnitTests` chia theo module thành các lớp test xUnit (`AuthTests`, `CustomerValidationTests`, `ResourceValidationTests`, `BookingHandoffTests`, `SharedKernelHttpTests`...). `PetSpa.ArchitectureTests` tách mỗi luật thành một test riêng. Hai project này chạy độc lập. `PetSpa.ServerTests` có một test, `ServerScenarioTests`, gọi kịch bản tuần tự trong `ServerScenario.cs` vì các bước dùng dữ liệu do bước trước tạo; nó chạy sáu hạng mục còn lại qua Kestrel, JWT và PostgreSQL thật, với cùng điểm cấu hình API và middleware như ứng dụng. Kho khóa Data Protection dùng bộ nhớ để cô lập lần chạy. Suite tự động áp dụng migration trên database trống.
 
 ### Bao phủ P0 theo module
 
@@ -90,4 +100,4 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 
 Ở ranh giới module, Booking dùng `Contracts` của Customer và Resource. Billing dùng `Contracts` của Booking và Resource. Operation dùng `Contracts` của Booking, Billing và Resource. Các module dùng SharedKernel, còn SharedKernel đứng độc lập. Hai enum `BookingStatus` và `BookingDetailStatus` là ngoại lệ cho Operation vì xuất hiện trong chữ ký contract Booking.
 
-Architecture quét project, assembly và mã nguồn của từng module, với kết quả riêng cho từng module. Ở ranh giới layer, Domain đứng độc lập với các layer ngoài và framework web hoặc lưu trữ. Endpoints truy cập nghiệp vụ qua Application. Application và Infrastructure chỉ dùng DTO của Endpoints. Bộ test ghi cụ thể những phụ thuộc cũ ở Application và Contracts để vẫn phát hiện việc thêm phụ thuộc sai vào tệp khác hoặc namespace mới.
+Architecture quét project, assembly và mã nguồn của từng module. Nó cũng bắt buộc mọi route khai báo quyền bằng chính sách có tên trong `AuthorizationPolicies`. Ở ranh giới layer, Domain đứng độc lập với các layer ngoài và framework web hoặc lưu trữ. Endpoints truy cập nghiệp vụ qua Application. Application và Infrastructure chỉ dùng DTO của Endpoints. Bộ test ghi cụ thể những phụ thuộc cũ ở Application và Contracts để vẫn phát hiện việc thêm phụ thuộc sai vào tệp khác hoặc namespace mới.

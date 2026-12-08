@@ -105,7 +105,7 @@ Chạy từ thư mục gốc bằng PowerShell. Chế độ nhanh chạy Unit Te
 ./tests/run-tests.ps1 -Quick
 ```
 
-Đặt `PETSPA_TEST_CONNECTION` trỏ đến database PostgreSQL thử nghiệm trống rồi chạy `./tests/run-tests.ps1` để chạy đủ tám hạng mục P0. [Hướng dẫn kiểm thử](tests/README.md)
+Đặt `PETSPA_TEST_CONNECTION` trỏ đến database PostgreSQL thử nghiệm trống rồi chạy `./tests/run-tests.ps1` để chạy đủ tám hạng mục P0. Thêm `-Coverage` để ghi báo cáo độ bao phủ. Bộ test dùng xUnit v3 và chạy được bằng `dotnet test`. [Hướng dẫn kiểm thử](tests/README.md)
 
 ## Định dạng lỗi
 
