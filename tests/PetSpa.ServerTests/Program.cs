@@ -68,9 +68,17 @@ Console.WriteLine("PASS API Auth: login response, malformed input, and last-admi
 var invalidCustomer = await SendAsync(Post, customers, desk, new { fullName = " ", phone = "123" });
 Require(invalidCustomer.Status == UnprocessableEntity,
     $"Invalid Customer profile should return 422, got {(int)invalidCustomer.Status}: {invalidCustomer.Text}");
-var validationErrors = JsonSerializer.Deserialize<JsonElement>(invalidCustomer.Text);
+var validationProblem = JsonSerializer.Deserialize<JsonElement>(invalidCustomer.Text);
+RequireProblem(validationProblem, 422, "Unprocessable", "Customer validation");
+var validationErrors = validationProblem.GetProperty("errors");
 Require(validationErrors.GetProperty("FullName").GetArrayLength() > 0 &&
     validationErrors.GetProperty("Phone").GetArrayLength() > 0, "Customer returns validation errors for both fields.");
+var missingCustomer = await SendAsync(Get, $"{customers}/987654321", desk);
+Require(missingCustomer.Status == NotFound, $"Missing customer should return 404, got {(int)missingCustomer.Status}.");
+RequireProblem(JsonSerializer.Deserialize<JsonElement>(missingCustomer.Text), 404, "ResourceNotFound", "Customer not found");
+var anonymous = await SendAsync(Get, customers);
+RequireProblem(JsonSerializer.Deserialize<JsonElement>(anonymous.Text), 401, "Unauthorized", "Anonymous access");
+Console.WriteLine("PASS API errors: validation, not found and unauthorized responses share the ProblemDetails format.");
 var customerId = Id(await ExpectAsync(Post, customers, Created, desk, new { fullName = "Pet owner", phone = customerPhone }));
 var otherId = Id(await ExpectAsync(Post, customers, Created, desk, new { fullName = "Other owner", phone = "0900000012" }));
 var petId = Id(await ExpectAsync(Post, $"{customers}/{customerId}/pets", Created, desk,
@@ -807,6 +815,16 @@ static void Require(bool condition, string message)
 {
     if (!condition)
         throw new InvalidOperationException(message);
+}
+
+// Kiểm tra phản hồi lỗi theo định dạng ProblemDetails chung: status, code và traceId.
+static void RequireProblem(JsonElement problem, int status, string code, string scenario)
+{
+    Require(problem.ValueKind == JsonValueKind.Object &&
+        problem.TryGetProperty("status", out var actualStatus) && actualStatus.GetInt32() == status &&
+        problem.TryGetProperty("code", out var actualCode) && actualCode.GetString() == code &&
+        problem.TryGetProperty("traceId", out var traceId) && !string.IsNullOrEmpty(traceId.GetString()),
+        $"{scenario}: expected ProblemDetails with status {status} and code {code}, got {problem}.");
 }
 
 internal sealed class InMemoryKeyRepository : IXmlRepository

@@ -159,7 +159,7 @@ internal sealed class BillingService(IBillingRepository invoices, IBookingModule
     }
 
     private static Result<T> Invalid<T>(string field, string message)
-        => Result<T>.ValidationFailed(new Dictionary<string, string[]> { [field] = [message] });
+        => Result<T>.Unprocessable(new Dictionary<string, string[]> { [field] = [message] });
 
     private static InvoiceSummaryDto ToSummary(Invoice invoice) => new(invoice.Id, invoice.BookingId, invoice.Subtotal,
         invoice.DiscountAmount, invoice.TotalAmount, invoice.Status, invoice.CreatedAt, invoice.UpdatedAt, invoice.PaidAt);

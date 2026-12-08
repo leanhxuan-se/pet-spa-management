@@ -8,6 +8,7 @@ using System.Security.Claims;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 
 namespace PetSpa.Modules.Operation.Endpoints

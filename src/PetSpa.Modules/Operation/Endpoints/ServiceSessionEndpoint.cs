@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
 {

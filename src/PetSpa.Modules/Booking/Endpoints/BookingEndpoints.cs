@@ -8,6 +8,7 @@ using PetSpa.Modules.Booking.Application.Services;
 using PetSpa.Modules.Booking.Domain.Enums;
 using PetSpa.Modules.Booking.Endpoints.Requests;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Booking.Endpoints;
 
@@ -62,7 +63,7 @@ public static class BookingEndpoints
             if (!Enum.TryParse<BookingStatus>(status, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed) ||
                 !string.Equals(parsed.ToString(), status, StringComparison.OrdinalIgnoreCase))
             {
-                return Results.ValidationProblem(new Dictionary<string, string[]>
+                return ApiProblems.Validation(new Dictionary<string, string[]>
                 {
                     [nameof(status)] = ["Trạng thái lịch hẹn không hợp lệ."]
                 });
@@ -110,7 +111,7 @@ public static class BookingEndpoints
         };
         if (status is null)
         {
-            return Results.ValidationProblem(new Dictionary<string, string[]>
+            return ApiProblems.Validation(new Dictionary<string, string[]>
             {
                 ["status"] = ["Trạng thái phải là confirmed hoặc completed."]
             });
@@ -130,10 +131,10 @@ public static class BookingEndpoints
         => result.Status switch
         {
             BookingResultStatus.Success => onSuccess(result.Value!),
-            BookingResultStatus.NotFound => Results.NotFound(new { result.Message }),
-            BookingResultStatus.ValidationFailed => Results.ValidationProblem(result.Errors!),
-            BookingResultStatus.Conflict => Results.Conflict(new { result.Message }),
-            BookingResultStatus.Forbidden => Results.Forbid(),
+            BookingResultStatus.NotFound => ApiProblems.NotFound(result.Message),
+            BookingResultStatus.ValidationFailed => ApiProblems.Validation(result.Errors!),
+            BookingResultStatus.Conflict => ApiProblems.Conflict(result.Message),
+            BookingResultStatus.Forbidden => ApiProblems.Forbidden(result.Message),
             _ => throw new InvalidOperationException("Unsupported booking result.")
         };
 }

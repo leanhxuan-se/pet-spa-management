@@ -9,6 +9,7 @@ using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Endpoints;
 
@@ -66,7 +67,7 @@ public static class PetEndpoints
         var owner = currentUser.GetCustomerId();
         var canManage = (await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded;
         if (!canManage && owner is null)
-            return Results.Forbid();
+            return ApiProblems.Forbidden("Bạn không có quyền xem thú cưng này.");
 
         // Đọc hồ sơ rồi đối chiếu mã chủ nuôi nếu người gọi không có quyền quản lý.
         var pet = await petServices.GetByIdAsync(id, ct);
@@ -74,7 +75,7 @@ public static class PetEndpoints
             return pet.ToHttpResult();
 
         if (pet.Value is null || (!canManage && owner != pet.Value.CustomersId))
-            return Results.NotFound();
+            return ApiProblems.NotFound("Không tìm thấy thú cưng.");
 
         return pet.ToHttpResult();
     }
@@ -90,7 +91,7 @@ public static class PetEndpoints
         if (currentUser.GetCustomerId() != customerId &&
             !(await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded)
         {
-            return Results.Forbid();
+            return ApiProblems.Forbidden("Bạn chỉ được xem thú cưng của chính mình.");
         }
 
         return (await petServices.GetAllByIdAsync(customerId, ct)).ToHttpResult();
@@ -104,9 +105,13 @@ public static class PetEndpoints
         CancellationToken ct)
     {
         if (req.CustomersId != customerId)
-            return Results.BadRequest(new { Message = "ID khách hàng trong URL và body phải giống nhau" });
+            return ApiProblems.Validation(new Dictionary<string, string[]>
+            {
+                ["customersId"] = ["ID khách hàng trong URL và body phải giống nhau"]
+            });
 
-        return (await petServices.CreateAsync(req, ct)).ToHttpResult("GetPet", pet => new { id = pet.Id });
+        return (await petServices.CreateAsync(req, ct)).ToHttpResult(onSuccess: pet =>
+            Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
     }
 
     // Chuyển yêu cầu cập nhật thú cưng sang nghiệp vụ và trả kết quả HTTP.
@@ -116,10 +121,9 @@ public static class PetEndpoints
         IPetServices petServices,
         CancellationToken ct)
     {
-        var pet = await petServices.UpdateAsync(id, req, ct);
-        return pet.Status == ResultStatus.ValidationFailed
-            ? Results.ValidationProblem(pet.Errors!)
-            : pet.ToHttpResult("GetPet", value => new { id = value.Id });
+        // Giữ mã 201 hiện có của tuyến cập nhật để không đổi hợp đồng với client.
+        return (await petServices.UpdateAsync(id, req, ct)).ToHttpResult(onSuccess: pet =>
+            Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
     }
 
     // Chuyển ghi chú đặc biệt sang yêu cầu cập nhật hồ sơ thú cưng.

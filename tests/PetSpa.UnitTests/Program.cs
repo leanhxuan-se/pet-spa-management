@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using PetSpa.Modules.Auth.Infrastructure.Tokens;
 using PetSpa.Modules.Billing.Domain.Entities;
 using PetSpa.Modules.Billing.Domain.Enums;
@@ -10,7 +12,9 @@ using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 Equal("0901234567", AccountPhone.Normalize("  +84901234567  "), "Normalize a Vietnamese mobile number");
 Equal(true, AccountPhone.IsVietnameseMobile("0901234567"), "Accept a domestic mobile number");
@@ -83,6 +87,38 @@ booking.LegacyHandoffNeedsReview = true;
 Equal(false, booking.HasCompleteHandoff(), "Reject a legacy handoff awaiting review");
 
 Console.WriteLine("PASS Unit Booking: handoff details are complete and consistent.");
+
+(Result<int> Result, int Status, string Code)[] problemCases =
+[
+    (Result<int>.ValidationFailed(new Dictionary<string, string[]> { ["name"] = ["Bắt buộc."] }), 400, ProblemCodes.ValidationFailed),
+    (Result<int>.BadRequest("name", "Sai."), 400, ProblemCodes.ValidationFailed),
+    (Result<int>.TimeError("Khoảng giờ sai."), 400, ProblemCodes.InvalidTimeRange),
+    (Result<int>.UnActive("staffId", "Ngừng hoạt động."), 400, ProblemCodes.Inactive),
+    (Result<int>.Unauthorized("Hết phiên."), 401, ProblemCodes.Unauthorized),
+    (Result<int>.Forbidden("Thiếu quyền."), 403, ProblemCodes.Forbidden),
+    (Result<int>.NotFound("Không thấy."), 404, ProblemCodes.ResourceNotFound),
+    (Result<int>.Duplicate("phone", "Trùng."), 409, ProblemCodes.Duplicate),
+    (Result<int>.Conflict("Sai trạng thái."), 409, ProblemCodes.Conflict),
+    (Result<int>.Unprocessable(new Dictionary<string, string[]> { ["amount"] = ["Sai số tiền."] }), 422, ProblemCodes.Unprocessable),
+    (Result<int>.ServiceUnavailable("Thử lại."), 503, ProblemCodes.TemporaryFailure)
+];
+foreach (var (result, status, code) in problemCases)
+{
+    var problem = (ProblemHttpResult)result.ToHttpResult();
+    Equal(status, problem.StatusCode, $"{result.Status} maps to HTTP {status}");
+    Equal(code, problem.ProblemDetails.Extensions["code"] as string, $"{result.Status} carries code {code}");
+    Equal(true, !string.IsNullOrEmpty(problem.ProblemDetails.Detail), $"{result.Status} carries a readable detail");
+}
+var fieldProblem = (ProblemHttpResult)Result<int>.BadRequest("name", "Sai.").ToHttpResult();
+Equal(true, fieldProblem.ProblemDetails is HttpValidationProblemDetails { Errors.Count: 1 },
+    "Field errors are returned in the errors member");
+var messageProblem = (ProblemHttpResult)Result<int>.NotFound("Không thấy.").ToHttpResult();
+Equal(false, messageProblem.ProblemDetails is HttpValidationProblemDetails,
+    "A single message is returned as detail without an errors member");
+Equal(StatusCodes.Status200OK, ((IStatusCodeHttpResult)Result<int>.Success(1).ToHttpResult()).StatusCode, "Success maps to 200");
+Equal(StatusCodes.Status201Created, ((IStatusCodeHttpResult)Result<int>.Created(1).ToHttpResult()).StatusCode, "Created maps to 201");
+Equal(StatusCodes.Status204NoContent, ((IStatusCodeHttpResult)Result<int>.NoContent().ToHttpResult()).StatusCode, "NoContent maps to 204");
+Console.WriteLine("PASS Unit SharedKernel: results map to one ProblemDetails format with stable codes.");
 
 static void Equal<T>(T expected, T actual, string scenario)
 {

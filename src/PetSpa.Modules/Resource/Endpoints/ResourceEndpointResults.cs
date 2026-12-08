@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
@@ -14,9 +15,9 @@ internal static class ResourceEndpointResults
         => result.Status switch
         {
             ResourceResultStatus.Success => onSuccess(result.Value!),
-            ResourceResultStatus.NotFound => Results.NotFound(new { result.Message }),
-            ResourceResultStatus.ValidationFailed => Results.ValidationProblem(result.Errors!),
-            ResourceResultStatus.Conflict => Results.Conflict(new { result.Message }),
+            ResourceResultStatus.NotFound => ApiProblems.NotFound(result.Message),
+            ResourceResultStatus.ValidationFailed => ApiProblems.Validation(result.Errors!),
+            ResourceResultStatus.Conflict => ApiProblems.Conflict(result.Message),
             _ => throw new InvalidOperationException("Unsupported resource result.")
         };
 

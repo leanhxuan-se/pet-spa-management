@@ -8,6 +8,7 @@ using PetSpa.Modules.Auth.Application.Services;
 using PetSpa.Modules.Auth.Endpoints.Requests;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Application.Dtos;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Auth.Endpoints;
 
@@ -16,19 +17,8 @@ internal static class AuthEndpoints
     // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho xác thực.
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
+        // Lỗi kết nối PostgreSQL được bộ xử lý ngoại lệ toàn cục của API chuyển thành 503.
         var group = app.MapGroup("/api/auth").WithTags("Auth");
-        // Chuyển lỗi kết nối hoặc timeout PostgreSQL thành phản hồi tạm thời không khả dụng.
-        group.AddEndpointFilter(async (context, next) =>
-        {
-            try
-            {
-                return await next(context);
-            }
-            catch (Exception exception) when (AuthModule.IsDatabaseUnavailable(exception))
-            {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-            }
-        });
 
         // Đăng ký các tuyến tự phục vụ và áp dụng giới hạn theo IP.
         group.MapPost("/register", RegisterAsync).WithName("Register").AllowAnonymous()
@@ -59,7 +49,7 @@ internal static class AuthEndpoints
         return result.Status switch
         {
             AccountChangeStatus.Success => Results.Created((string?)null, new CustomerAccountResponse(result.ProfileId!.Value)),
-            AccountChangeStatus.Conflict => Results.Conflict(),
+            AccountChangeStatus.Conflict => ApiProblems.Conflict("Số điện thoại đã có tài khoản.", ProblemCodes.Duplicate),
             _ => InvalidRegistration()
         };
     }
@@ -70,17 +60,22 @@ internal static class AuthEndpoints
         // Loại yêu cầu thiếu số điện thoại hoặc mật khẩu.
         if (string.IsNullOrWhiteSpace(request.Phone) || request.Phone.Length > 30 ||
             string.IsNullOrEmpty(request.Password) || request.Password.Length > 4096)
-            return Results.BadRequest(new { message = "Cần số điện thoại và mật khẩu hợp lệ." });
+            return ApiProblems.Validation(new Dictionary<string, string[]>
+            {
+                ["credentials"] = ["Cần số điện thoại và mật khẩu hợp lệ."]
+            });
 
         // Chuẩn hóa số, xác thực tài khoản và yêu cầu client không lưu phản hồi vào bộ nhớ đệm.
         var response = await login.LoginAsync(AccountPhone.Normalize(request.Phone), request.Password, ct);
         context.Response.Headers.CacheControl = "no-store";
-        return response is null ? Results.Unauthorized() : Results.Ok(response);
+        return response is null
+            ? ApiProblems.Unauthorized("Số điện thoại hoặc mật khẩu không đúng.")
+            : Results.Ok(response);
     }
 
     // Yêu cầu thu hồi phiên đăng nhập và trả mã HTTP tương ứng.
     private static async Task<IResult> LogoutAsync(ClaimsPrincipal user, LoginService login, CancellationToken ct) =>
-        await login.LogoutAsync(user, ct) ? Results.NoContent() : Results.Unauthorized();
+        await login.LogoutAsync(user, ct) ? Results.NoContent() : ApiProblems.Unauthorized("Phiên đăng nhập không còn hiệu lực.");
 
     // Cấp mã kích hoạt theo mã khách hàng và trả mã 404 nếu hồ sơ không đủ điều kiện.
     private static async Task<IResult> IssueActivationAsync(long customerId, HttpContext context, AccountService accounts, CancellationToken ct)
@@ -88,7 +83,7 @@ internal static class AuthEndpoints
         // Yêu cầu mã kích hoạt từ hồ sơ khách hàng.
         var token = await accounts.IssueActivationAsync(customerId, ct);
         if (token is null)
-            return Results.NotFound();
+            return ApiProblems.NotFound("Không tìm thấy hồ sơ khách hàng đủ điều kiện kích hoạt.");
         // Trả mã kích hoạt với chỉ thị không lưu bộ nhớ đệm.
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(new ActivationResponse(token));
@@ -99,7 +94,7 @@ internal static class AuthEndpoints
         StaffAccountRequest request, ClaimsPrincipal actor, AccountService accounts, CancellationToken ct)
     {
         if (request.StaffId <= 0 || !ValidNewPassword(request.Password))
-            return Results.BadRequest();
+            return InvalidStaffAccount();
         var result = await accounts.CreateStaffAsync(request.StaffId, request.Password!, actor, ct);
         return result.Status == AccountChangeStatus.Success
             ? Results.Created((string?)null, new StaffAccountResponse(request.StaffId))
@@ -112,7 +107,7 @@ internal static class AuthEndpoints
     {
         if (staffId <= 0 || (request.Password is null && !request.IsEnabled.HasValue) ||
             (request.Password is not null && !ValidNewPassword(request.Password)))
-            return Results.BadRequest();
+            return InvalidStaffAccount();
 
         return StaffChangeResult(await accounts.UpdateStaffAsync(staffId, request.Password, request.IsEnabled, actor, ct));
     }
@@ -121,10 +116,10 @@ internal static class AuthEndpoints
     private static IResult StaffChangeResult(AccountChangeStatus status) => status switch
     {
         AccountChangeStatus.Success => Results.NoContent(),
-        AccountChangeStatus.Missing => Results.NotFound(),
-        AccountChangeStatus.Forbidden => Results.Forbid(),
-        AccountChangeStatus.Conflict => Results.Conflict(),
-        _ => Results.BadRequest()
+        AccountChangeStatus.Missing => ApiProblems.NotFound("Không tìm thấy nhân viên hoặc tài khoản."),
+        AccountChangeStatus.Forbidden => ApiProblems.Forbidden("Bạn không có quyền thay đổi tài khoản này."),
+        AccountChangeStatus.Conflict => ApiProblems.Conflict("Tài khoản xung đột với trạng thái hiện tại."),
+        _ => InvalidStaffAccount()
     };
 
     // Kiểm tra độ dài mật khẩu mới.
@@ -132,7 +127,17 @@ internal static class AuthEndpoints
 
     // Trả cùng một lỗi đăng ký cho các trường hợp dữ liệu xác minh không hợp lệ.
     private static IResult InvalidRegistration() =>
-        Results.BadRequest(new { message = "Không thể kích hoạt tài khoản với thông tin đã cung cấp." });
+        ApiProblems.Validation(new Dictionary<string, string[]>
+        {
+            ["registration"] = ["Không thể kích hoạt tài khoản với thông tin đã cung cấp."]
+        });
+
+    // Trả lỗi dữ liệu tài khoản nhân viên, kèm quy tắc độ dài mật khẩu.
+    private static IResult InvalidStaffAccount() =>
+        ApiProblems.Validation(new Dictionary<string, string[]>
+        {
+            ["password"] = ["Cần mã nhân viên hợp lệ và mật khẩu từ 12 đến 128 ký tự."]
+        });
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record RegisterRequest(string? Phone, string? Password, string? ActivationToken);

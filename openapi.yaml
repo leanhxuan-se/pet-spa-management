@@ -1626,84 +1626,85 @@ components:
         type: string
   responses:
     BillingNotFound:
-      description: "Không tìm thấy hóa đơn hoặc lịch hẹn."
+      description: "Không tìm thấy hóa đơn hoặc lịch hẹn. code=ResourceNotFound."
       content:
         application/problem+json:
-          schema: { $ref: "#/components/schemas/BillingProblem" }
+          schema: { $ref: "#/components/schemas/Problem" }
     BillingConflict:
-      description: "Trạng thái không cho phép thao tác hoặc trùng khóa lần thu hay mã giao dịch."
+      description: "Trạng thái không cho phép thao tác hoặc trùng khóa lần thu hay mã giao dịch. code=Conflict hoặc Duplicate."
       content:
         application/problem+json:
-          schema: { $ref: "#/components/schemas/BillingProblem" }
+          schema: { $ref: "#/components/schemas/Problem" }
     BillingValidation:
-      description: "Mức giảm hoặc dữ liệu thanh toán không hợp lệ."
+      description: "Mức giảm hoặc dữ liệu thanh toán vi phạm quy tắc nghiệp vụ. code=Unprocessable."
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/ValidationProblem" }
     BillingUnavailable:
-      description: "Cơ sở dữ liệu gặp lỗi tạm thời. Có thể thử lại cùng khóa lần thu."
+      description: "Cơ sở dữ liệu gặp lỗi tạm thời, thao tác đã hoàn tác. Có thể thử lại cùng khóa lần thu. code=TemporaryFailure."
       content:
         application/problem+json:
-          schema: { $ref: "#/components/schemas/BillingProblem" }
+          schema: { $ref: "#/components/schemas/Problem" }
     BadRequest:
-      description: "Request không hợp lệ. Lỗi binding có thể có body rỗng."
+      description: "Request không hợp lệ. Lỗi theo trường nằm trong errors. code=ValidationFailed, InvalidTimeRange hoặc Inactive."
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/ValidationProblem" }
-        application/json:
-          schema:
-            type: object
-            additionalProperties: true
     Unauthorized:
-      description: "Thiếu token hợp lệ hoặc thông tin đăng nhập không được chấp nhận."
+      description: "Thiếu token hợp lệ hoặc thông tin đăng nhập không được chấp nhận. code=Unauthorized."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     AuthUnavailable:
-      description: "Dịch vụ xác thực tạm thời không truy cập được cơ sở dữ liệu."
+      description: "Dịch vụ xác thực tạm thời không truy cập được cơ sở dữ liệu. code=TemporaryFailure."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     CustomerValidationFailed:
-      description: "Dữ liệu không hợp lệ theo trường."
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/FieldErrors" }
-    CustomerConflict:
-      description: "Trùng số điện thoại hoặc email."
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/FieldErrors" }
-    Forbidden:
-      description: "Token hợp lệ về xác thực nhưng claim tài khoản không đạt yêu cầu hoặc tài khoản thiếu quyền."
-    NotFound:
-      description: "Không tìm thấy đối tượng."
-      content:
-        application/json:
-          schema:
-            type: object
-            additionalProperties: true
-    Conflict:
-      description: "Dữ liệu xung đột hoặc trạng thái hiện tại không cho phép thao tác."
-      content:
-        application/json:
-          schema: { $ref: "#/components/schemas/Message" }
-    OperationBadRequest:
-      description: "Yêu cầu không hợp lệ. Lỗi đọc tham số hoặc JSON có thể trả body rỗng."
+      description: "Dữ liệu không hợp lệ theo trường. code=Unprocessable."
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/ValidationProblem" }
-        application/json:
-          schema: { $ref: "#/components/schemas/FieldErrors" }
+    CustomerConflict:
+      description: "Trùng số điện thoại hoặc email. code=Duplicate."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+    Forbidden:
+      description: "Đã xác thực nhưng tài khoản thiếu quyền hoặc không sở hữu dữ liệu. code=Forbidden."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: "Không tìm thấy đối tượng. code=ResourceNotFound."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: "Dữ liệu xung đột hoặc trạng thái hiện tại không cho phép thao tác. code=Conflict hoặc Duplicate."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    OperationBadRequest:
+      description: "Yêu cầu không hợp lệ. Lỗi theo trường nằm trong errors. code=ValidationFailed, InvalidTimeRange hoặc Inactive."
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
     OperationForbidden:
-      description: "Tài khoản không đủ quyền. Từ chối ở tầng phân quyền có thể trả body rỗng."
+      description: "Tài khoản không đủ quyền. code=Forbidden."
       content:
-        application/json:
-          schema: { $ref: "#/components/schemas/FieldErrors" }
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     OperationNotFound:
-      description: "Không tìm thấy dữ liệu phù hợp."
+      description: "Không tìm thấy dữ liệu phù hợp. code=ResourceNotFound."
       content:
-        application/json:
-          schema: { $ref: "#/components/schemas/FieldErrors" }
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     OperationConflict:
-      description: "Dữ liệu xung đột hoặc trạng thái hiện tại không cho phép thao tác."
+      description: "Dữ liệu xung đột hoặc trạng thái hiện tại không cho phép thao tác. code=Conflict hoặc Duplicate."
       content:
-        application/json:
-          schema: { $ref: "#/components/schemas/FieldErrors" }
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     RoomList:
       description: "Danh sách phòng. Có thể rỗng."
       content:
@@ -1739,13 +1740,20 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/StaffAssignment" }
   schemas:
-    BillingProblem:
+    Problem:
       type: object
+      description: "Phản hồi lỗi chung (RFC 9457) của mọi module."
+      required: [status, code, traceId]
       properties:
         type: { type: string }
         title: { type: string }
-        status: { type: integer }
-        detail: { type: string }
+        status: { type: integer, format: int32 }
+        detail: { type: string, description: "Thông điệp cho người dùng." }
+        code:
+          type: string
+          description: "Mã lỗi ổn định để client xử lý."
+          enum: [ValidationFailed, InvalidTimeRange, Inactive, Unauthorized, Forbidden, ResourceNotFound, Conflict, Duplicate, Unprocessable, RateLimited, TemporaryFailure, InternalError]
+        traceId: { type: string, description: "Mã truy vết để đối chiếu log server." }
     InvoiceStatus: { type: string, enum: [DRAFT, UNPAID, PARTIALLY_PAID, PAID, CANCELLED] }
     InvoiceSummary:
       type: object
@@ -2273,20 +2281,11 @@ components:
       properties:
         unreadCount: { type: integer, format: int32, minimum: 0 }
         items: { type: array, items: { $ref: "#/components/schemas/StaffNotification" } }
-    FieldErrors:
-      type: object
-      additionalProperties:
-        type: array
-        items: { type: string }
-    Message:
-      type: object
-      properties:
-        message: { type: string }
     ValidationProblem:
-      type: object
-      required: [errors]
-      properties:
-        type: { type: string }
-        title: { type: string }
-        status: { type: integer, format: int32 }
-        errors: { type: object, additionalProperties: { type: array, items: { type: string } } }
+      description: "Problem kèm lỗi theo từng trường."
+      allOf:
+        - { $ref: "#/components/schemas/Problem" }
+        - type: object
+          required: [errors]
+          properties:
+            errors: { type: object, additionalProperties: { type: array, items: { type: string } } }

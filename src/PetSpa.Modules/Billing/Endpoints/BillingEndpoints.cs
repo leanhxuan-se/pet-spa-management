@@ -8,6 +8,7 @@ using PetSpa.Modules.Billing.Domain.Enums;
 using PetSpa.Modules.Billing.Endpoints.Requests;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Billing.Endpoints;
 
@@ -57,57 +58,40 @@ internal static class BillingEndpoints
         if (pageSize is < 1 or > 100)
             errors[nameof(pageSize)] = ["Kích thước trang phải từ 1 đến 100."];
         if (errors.Count > 0)
-            return Results.ValidationProblem(errors);
+            return ApiProblems.Validation(errors);
 
         return Results.Ok(await service.ReadPageAsync(
             new(bookingId, parsed, from?.UtcDateTime, to?.UtcDateTime, cursor, pageSize ?? 20), ct));
     }
 
     private static async Task<IResult> GetAsync(long id, BillingService service, CancellationToken ct)
-        => ToHttpResult(await service.GetAsync(id, ct));
+        => (await service.GetAsync(id, ct)).ToHttpResult();
 
     private static async Task<IResult> CreateAsync(CreateInvoiceRequest request, BillingService service, CancellationToken ct)
-        => ToHttpResult(await service.CreateAsync(request.BookingId, ct),
-            invoice => Results.CreatedAtRoute(InvoiceById, new { id = invoice.Id }, invoice));
+        => (await service.CreateAsync(request.BookingId, ct)).ToHttpResult(
+            onCreated: invoice => Results.CreatedAtRoute(InvoiceById, new { id = invoice.Id }, invoice));
 
     private static async Task<IResult> SetDiscountAsync(long id, SetInvoiceDiscountRequest request,
         BillingService service, CancellationToken ct)
-        => ToHttpResult(await service.SetDiscountAsync(id, request.DiscountAmount, ct));
+        => (await service.SetDiscountAsync(id, request.DiscountAmount, ct)).ToHttpResult();
 
     private static async Task<IResult> RecordPaymentAsync(long id, RecordInvoicePaymentRequest request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, BillingService service, CancellationToken ct)
     {
         if (idempotencyKey is not { Length: > 0 and <= 255 } ||
             idempotencyKey.Any(character => character is < '!' or > '~' or ','))
-            return Results.ValidationProblem(new Dictionary<string, string[]>
+            return ApiProblems.Validation(new Dictionary<string, string[]>
             {
                 ["Idempotency-Key"] = ["Cần một khóa hợp lệ từ 1 đến 255 ký tự ASCII hiển thị, không chứa dấu phẩy."]
             });
 
         var reference = request.TransactionReference?.Trim();
-        return ToHttpResult(await service.RecordPaymentAsync(id, idempotencyKey, request.Amount,
-            ParseEnum<PaymentMethod>(request.PaymentMethod), string.IsNullOrEmpty(reference) ? null : reference, ct),
-            receipt => Results.CreatedAtRoute(InvoiceById, new { id }, receipt));
+        var result = await service.RecordPaymentAsync(id, idempotencyKey, request.Amount,
+            ParseEnum<PaymentMethod>(request.PaymentMethod), string.IsNullOrEmpty(reference) ? null : reference, ct);
+        return result.ToHttpResult(onCreated: receipt => Results.CreatedAtRoute(InvoiceById, new { id }, receipt));
     }
 
     private static T? ParseEnum<T>(string? value) where T : struct, Enum
         => Enum.TryParse<T>(value, ignoreCase: true, out var parsed) &&
             string.Equals(Enum.GetName(parsed), value, StringComparison.OrdinalIgnoreCase) ? parsed : null;
-
-    private static IResult ToHttpResult<T>(Result<T> result, Func<T, IResult>? onCreated = null)
-    {
-        return result.Status switch
-        {
-            ResultStatus.Success => Results.Ok(result.Value),
-            ResultStatus.Created => onCreated!(result.Value!),
-            ResultStatus.BadRequest => Results.ValidationProblem(result.Errors!),
-            ResultStatus.ValidationFailed => Results.ValidationProblem(result.Errors!, statusCode: StatusCodes.Status422UnprocessableEntity),
-            ResultStatus.NotFound => Problem(StatusCodes.Status404NotFound),
-            ResultStatus.Conflict => Problem(StatusCodes.Status409Conflict),
-            ResultStatus.ServiceUnavailable => Problem(StatusCodes.Status503ServiceUnavailable),
-            _ => throw new InvalidOperationException("Unsupported billing result.")
-        };
-
-        IResult Problem(int statusCode) => Results.Problem(statusCode: statusCode, detail: result.Errors!["message"][0]);
-    }
 }

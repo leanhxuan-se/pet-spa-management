@@ -57,7 +57,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             var validationResult = validator.Validate(req);
             if (!validationResult.IsValid)
             {
-                return Result<PetResponse>.ValidationFailed(validationResult.ToDictionary());
+                return Result<PetResponse>.Unprocessable(validationResult.ToDictionary());
             }         
             
             // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.

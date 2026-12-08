@@ -37,6 +37,7 @@ internal static class PetSpaApplication
                       .AllowAnyOrigin();
             });
         });
+        builder.Services.AddPetSpaErrorHandling();
         builder.Services.AddPetSpaOpenApi();
         builder.Services.ConfigureHttpJsonOptions(options =>
         {
@@ -44,6 +45,7 @@ internal static class PetSpaApplication
         });
 
         var app = builder.Build();
+        app.UsePetSpaErrorHandling();
         if (app.Environment.IsDevelopment())
         {
             app.MapOpenApi().AllowAnonymous();

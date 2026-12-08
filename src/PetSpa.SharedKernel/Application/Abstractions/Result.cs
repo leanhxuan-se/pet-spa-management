@@ -17,6 +17,7 @@ namespace PetSpa.SharedKernel.Application.Abstractions
         Forbidden,
         Conflict,
         ServiceUnavailable,
+        Unprocessable,
     }
 
     public class Result<T>
@@ -92,6 +93,11 @@ namespace PetSpa.SharedKernel.Application.Abstractions
         public static Result<T> Conflict(string key, string message) =>
             new(new Dictionary<string, string[]> { { key, [message] } }, ResultStatus.Conflict);
 
+        // Tạo kết quả dữ liệu đúng cấu trúc nhưng vi phạm quy tắc nghiệp vụ (HTTP 422).
+        public static Result<T> Unprocessable(IDictionary<string, string[]> errors) =>
+            new(errors, ResultStatus.Unprocessable);
+
+        // Tạo kết quả báo lỗi ghi tạm thời, thao tác đã được hoàn tác.
         public static Result<T> ServiceUnavailable(string message) =>
             new(new Dictionary<string, string[]> { { "message", [message] } }, ResultStatus.ServiceUnavailable);
         

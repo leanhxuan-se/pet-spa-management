@@ -10,6 +10,7 @@ using PetSpa.Modules.Customer.Endpoints.Responses;
 using System.Security.Claims;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Endpoints;
 
@@ -52,7 +53,7 @@ public static class CustomerEndpoints
     {
         var customers = await customerService.GetAsync(ct);
         return customers.Status == ResultStatus.NotFound
-            ? Results.NotFound(new { Message = "Không tìm thấy khách hàng nào" })
+            ? ApiProblems.NotFound("Không tìm thấy khách hàng nào")
             : customers.ToHttpResult();
     }
 
@@ -68,14 +69,14 @@ public static class CustomerEndpoints
         // 1. Kiểm tra quyền truy cập của tài khoản.
         if (currentUser.GetCustomerId() != id &&
             !(await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded)
-            return Results.Forbid();
+            return ApiProblems.Forbidden("Bạn chỉ được xem hồ sơ của chính mình.");
 
         // 2. Lấy thông tin khách hàng.
         var Customer = await customerService.GetByIdAsync(id, ct);
 
         if (Customer.Status == ResultStatus.NotFound)
         {
-            return Results.NotFound(new { Message = $"Không tìm thấy khách hàng với Id {id}" });
+            return ApiProblems.NotFound($"Không tìm thấy khách hàng với Id {id}");
         }
 
         // 3. Trả kết quả xử lý.
@@ -92,11 +93,8 @@ public static class CustomerEndpoints
         var customer = await customerService.CreateAsync(req, ct);
 
         // 2. Trả kết quả xử lý.
-        return customer.ToHttpResult(
-            "GetCustomerById",
-            p => new { id = p?.Id }
-        );
-
+        return customer.ToHttpResult(onSuccess: created =>
+            Results.CreatedAtRoute("GetCustomerById", new { id = created.Id }, created));
     }
 
     // Kiểm tra quyền quản lý hoặc quyền tự sửa trường được phép rồi cập nhật hồ sơ.
@@ -111,15 +109,14 @@ public static class CustomerEndpoints
         // 1. Kiểm tra quyền truy cập của tài khoản.
         var canManage = (await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded;
         if (!canManage && (currentUser.GetCustomerId() != id || req.HasStatus))
-            return Results.Forbid();
+            return ApiProblems.Forbidden("Bạn không có quyền sửa hồ sơ hoặc trạng thái này.");
 
         // 2. Gọi dịch vụ xử lý thông tin khách hàng.
         var customer = await customerService.UpdateAsync(id, req, ct);
 
         // 3. Trả kết quả xử lý.
-        return customer.ToHttpResult(
-            "GetCustomerById",
-            p => new { id = p?.Id }
-        );
+        // Giữ mã 201 hiện có của tuyến cập nhật để không đổi hợp đồng với client.
+        return customer.ToHttpResult(onSuccess: updated =>
+            Results.CreatedAtRoute("GetCustomerById", new { id = updated.Id }, updated));
     }
 }

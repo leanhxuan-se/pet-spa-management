@@ -107,6 +107,31 @@ Chạy từ thư mục gốc bằng PowerShell. Chế độ nhanh chạy Unit Te
 
 Đặt `PETSPA_TEST_CONNECTION` trỏ đến database PostgreSQL thử nghiệm trống rồi chạy `./tests/run-tests.ps1` để chạy đủ tám hạng mục P0. [Hướng dẫn kiểm thử](tests/README.md)
 
+## Định dạng lỗi
+
+Mọi lỗi 4xx và 5xx đều trả `application/problem+json` theo RFC 9457 với cùng một cấu trúc, ở mọi module:
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "detail": "Tên không được để trống.",
+  "code": "ValidationFailed",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "errors": { "fullName": ["Tên không được để trống."] }
+}
+```
+
+- `detail` là thông điệp tiếng Việt để hiển thị cho người dùng.
+- `code` là mã ổn định để client rẽ nhánh xử lý. Các giá trị: `ValidationFailed`, `InvalidTimeRange`, `Inactive`, `Unauthorized`, `Forbidden`, `ResourceNotFound`, `Conflict`, `Duplicate`, `Unprocessable`, `RateLimited`, `TemporaryFailure`, `InternalError`.
+- `errors` chỉ có khi lỗi gắn với trường cụ thể.
+- `traceId` dùng để đối chiếu log server.
+
+Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng trả 503 với `code` là `TemporaryFailure`.
+
+Ở server, service trả `Result<T>` và endpoint gọi `ToHttpResult()` trong `PetSpa.SharedKernel.Http`. Lỗi tự tạo ở endpoint dùng `ApiProblems`. Không trả lỗi bằng `Results.BadRequest(new { message })` hay dictionary thô.
+
 ## Hóa đơn và thanh toán
 
 - Lễ tân hoặc quản lý chốt lịch sang `COMPLETED` rồi gọi `POST /api/invoices` với `bookingId`. Gửi lại yêu cầu trả hóa đơn đang hiệu lực.

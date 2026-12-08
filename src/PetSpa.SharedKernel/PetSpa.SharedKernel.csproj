@@ -12,4 +12,9 @@
     <PackageReference Include="FluentValidation" Version="12.1.1" />
   </ItemGroup>
 
+  <!-- Dùng kiểu HTTP của ASP.NET Core để mọi module trả lỗi cùng một định dạng. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
 </Project>

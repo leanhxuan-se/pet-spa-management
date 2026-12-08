@@ -52,7 +52,7 @@ internal sealed class CustomerService(
         var validator = serviceProvider.GetRequiredService<IValidator<CreateCustomerRequest>>();
         var validation = await validator.ValidateAsync(req, ct);
         if (!validation.IsValid)
-            return Result<CustomerResponse>.ValidationFailed(validation.ToDictionary());
+            return Result<CustomerResponse>.Unprocessable(validation.ToDictionary());
 
         // Chuẩn hóa thông tin liên hệ và tạo hồ sơ trước khi lưu.
         var customer = new CustomerTable
@@ -76,7 +76,7 @@ internal sealed class CustomerService(
         var validator = serviceProvider.GetRequiredService<IValidator<UpdateCustomerRequest>>();
         var validation = await validator.ValidateAsync(req, ct);
         if (!validation.IsValid)
-            return Result<CustomerResponse>.ValidationFailed(validation.ToDictionary());
+            return Result<CustomerResponse>.Unprocessable(validation.ToDictionary());
 
         // Đọc hồ sơ khách hàng cùng danh sách thú cưng.
         var customer = await db.Customers.Include(x => x.Pets).SingleOrDefaultAsync(x => x.Id == id, ct);
