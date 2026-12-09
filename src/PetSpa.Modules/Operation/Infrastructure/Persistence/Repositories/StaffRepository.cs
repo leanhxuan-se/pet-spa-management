@@ -77,7 +77,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             staff.Position = request.Position ?? staff.Position;
             staff.HiredDate = request.HiredDate ?? staff.HiredDate;
             staff.AvatarUrl = request.AvatarUrl ?? staff.AvatarUrl;
-            staff.Note = request.Note ?? staff.Note;
+            staff.Note = request.HasNote ? request.Note : staff.Note;
             UpdateAccess(staff, request.Role ?? staff.Role, request.Status ?? staff.Status);
             // Lưu hồ sơ đã cập nhật và tạo phản hồi.
             await db.SaveChangesAsync(ct);

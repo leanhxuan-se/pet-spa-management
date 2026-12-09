@@ -60,6 +60,9 @@ namespace PetSpa.Modules.Operation.Application.Services
         // Cập nhật dữ liệu được gửi cho nhân viên.
         public Task<Result<StaffResponse>> UpdateStaffAsync(long id, UpdateStaffRequest request, ClaimsPrincipal actor, CancellationToken ct)
         {
+            if (!request.HasChanges)
+                return Task.FromResult(Result<StaffResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa."));
+
             if ((request.Role is StaffRole role && !Enum.IsDefined(role)) ||
                 (request.Status is StaffStatus status && !Enum.IsDefined(status)) ||
                 (request.Phone is not null && !ValidPhone(request.Phone)))

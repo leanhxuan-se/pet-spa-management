@@ -44,6 +44,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (id <= 0)
                 return Result<List<RoomResponse>>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
 
+            if (!request.HasChanges)
+                return Result<List<RoomResponse>>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa.");
+
             if (request.Status is { } status && !Enum.IsDefined(status))
                 return Result<List<RoomResponse>>.BadRequest("status", "Trạng thái phòng không hợp lệ.");
 

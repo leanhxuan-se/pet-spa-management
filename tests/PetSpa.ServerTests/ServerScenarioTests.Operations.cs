@@ -56,6 +56,7 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Get, "/api/staff", OK, admin);
         await ExpectAsync(Get, "/api/staff-shifts", OK, admin);
         Console.WriteLine("PASS API authorization: room writes, admin scope and staff-only routes follow the role matrix.");
+        await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", BadRequest, manager, new { });
         await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms/unavailable", OK, desk), reserveRoomId),
             "Maintenance makes the reserve room unavailable now.");
@@ -77,7 +78,14 @@ public sealed partial class ServerScenarioTests
         Require(ContainsId(await ExpectAsync(Get, "/api/staff", OK, manager), reserveStaffId) &&
             Id(await ExpectAsync(Get, $"/api/staff/{reserveStaffId}", OK, manager)) == reserveStaffId,
             "The manager can list and open the new staff profile.");
-        await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", OK, manager, new { position = "Senior groomer" });
+        await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", BadRequest, manager, new { });
+        await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", OK, manager, new { position = "Senior groomer", note = "Temporary note" });
+        var keptNote = await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", OK, manager, new { position = "Senior groomer" });
+        Require(keptNote.GetProperty("note").GetString() == "Temporary note", "Omitting note keeps the staff note.");
+        var clearedNote = await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", OK, manager, new { note = (string?)null });
+        Require(clearedNote.GetProperty("note").ValueKind == System.Text.Json.JsonValueKind.Null,
+            "Sending note: null clears the staff note.");
+        Console.WriteLine("PASS PATCH rooms/staff: empty body returns 400; staff note is kept when omitted and cleared by null.");
         var shiftRequest = MorningShift;
         var shiftDate = shiftRequest.ShiftDate;
         var shiftSubmissions = await SubmitConcurrentlyAsync("LOCK TABLE operation.staff_shift IN SHARE MODE", [],

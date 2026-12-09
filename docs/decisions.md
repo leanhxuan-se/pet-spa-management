@@ -53,7 +53,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 
 ## D-09. Thay đổi hợp đồng API cho client (giai đoạn 5)
 
-- `PUT /api/customers/{id}` và `PUT /api/pets/{id}` trả 200 thay vì 201. Danh sách khách rỗng trả 200 thay vì 404.
+- `PUT /api/customers/{id}` và `PUT /api/pets/{id}` (nay là `PATCH`, xem D-10) trả 200 thay vì 201. Danh sách khách rỗng trả 200 thay vì 404.
 - Trường JSON đổi tên: `customersId` thành `customerId` (tạo và đọc thú cưng), `avtURL` thành `avatarUrl` (khách hàng). Cột database giữ nguyên.
 - Route mới `/api/rooms` và `PATCH /api/bookings/{id}`. Route cũ `/api/room` và `PATCH /api/booking/{id}` vẫn chạy, đánh dấu deprecated trong OpenAPI và trả header `Deprecation: true` kèm `Link` tới route mới. Gỡ route cũ khi WPF đã chuyển xong.
 - Sáu danh sách ở D-07 đổi từ mảng sang trang.
@@ -61,7 +61,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 
 ## D-10. Chuẩn hóa API cập nhật (PATCH) và route lồng của Resource
 
-- **Quy tắc chung:** mọi thao tác cập nhật dùng `PATCH` và cập nhật một phần: trường có trong body thì sửa, trường không gửi giữ nguyên. Trường văn bản tùy chọn (`description`, `email`, `note`, `specialNote`, cận cân nặng) gửi `null` để xóa. Body rỗng trả 400. ID của tài nguyên đang sửa nằm trên URL; ID khóa ngoại (`categoryId` của dịch vụ, `roomId` của phiên, `staffId` khi phân công) vẫn ở body. Với route lồng, ID cha lấy từ URL nên không gửi trong body (gửi thừa trả 400).
+- **Quy tắc chung:** mọi thao tác cập nhật dùng `PATCH` và cập nhật một phần: trường có trong body thì sửa, trường không gửi giữ nguyên. Chỉ các trường tùy chọn sau nhận `null` để xóa: `description` của danh mục và dịch vụ, `minWeight`/`maxWeight` của tùy chọn dịch vụ, `email` của khách hàng, `note` của nhân viên, `note` của lịch hẹn và `specialNote` của thú cưng; ở các trường khác `null` được coi như không gửi. Body rỗng trả 400. ID của tài nguyên đang sửa nằm trên URL; ID khóa ngoại (`categoryId` của dịch vụ, `roomId` của phiên, `staffId` khi phân công) vẫn ở body. Với route lồng, ID cha lấy từ URL nên không gửi trong body (gửi thừa trả 400).
 - **Gộp theo tài nguyên chính:**
   - `PATCH /api/bookings/{id}` nhận `bookingTime`, `contactName`, `contactPhone`, `note`, `serviceOptionIds`, `status` (`confirmed`, `completed`). Các phần chạy theo thứ tự thông tin → dịch vụ → trạng thái trong một giao dịch; một phần lỗi thì không lưu phần nào. Thay cho `PUT /api/bookings/{id}` và `PUT /api/bookings/{id}/services`.
   - `PATCH /api/staff-shifts/{id}` nhận `shiftDate`, `startTime`, `endTime` (quản lý, admin) hoặc `status` (`WORKING` vào ca, `COMPLETED` kết thúc ca). Thay cho `PUT` và `POST .../start`, `.../finish`.

@@ -974,7 +974,7 @@ paths:
       tags: ["Phòng"]
       summary: "Cập nhật một phần phòng"
       operationId: UpdateRoom
-      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại. Phản hồi trả danh sách phòng sau khi cập nhật. Đổi trạng thái trả 409 nếu phòng còn phiên đang làm hoặc còn lịch sử dụng."
+      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại; body rỗng trả 400. Phản hồi trả danh sách phòng sau khi cập nhật. Đổi trạng thái trả 409 nếu phòng còn phiên đang làm hoặc còn lịch sử dụng."
       requestBody:
         required: true
         content:
@@ -1070,7 +1070,7 @@ paths:
       tags: ["Nhân viên"]
       summary: "Cập nhật một phần hồ sơ nhân viên"
       operationId: UpdateStaff
-      description: "Chỉ gửi trường cần sửa; trường không gửi giữ nguyên. Manager quản lý vai trò STAFF và RECEPTIONIST. Admin quản lý mọi vai trò nhân viên. Thay đổi vai trò hoặc trạng thái phải giữ ít nhất một admin có thể đăng nhập."
+      description: "Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, note null để xóa; body rỗng trả 400. Manager quản lý vai trò STAFF và RECEPTIONIST. Admin quản lý mọi vai trò nhân viên. Thay đổi vai trò hoặc trạng thái phải giữ ít nhất một admin có thể đăng nhập."
       requestBody:
         required: true
         content:
@@ -1219,7 +1219,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Bàn giao lịch và tạo nhóm phiên"
       operationId: CreateServiceSessionGroup
-      description: "Dành cho receptionist và manager. Cần lịch CONFIRMED và bố trí đủ các dòng còn hiệu lực. Gọi lại với cùng lịch và đúng tập dòng đã bàn giao trả nhóm hiện tại. Dùng PUT phiên để thay đổi bố trí."
+      description: "Dành cho receptionist và manager. Cần lịch CONFIRMED và bố trí đủ các dòng còn hiệu lực. Gọi lại với cùng lịch và đúng tập dòng đã bàn giao trả nhóm hiện tại. Dùng PATCH /api/service-sessions/{id} để thay đổi bố trí."
       requestBody:
         required: true
         content:
@@ -2118,7 +2118,7 @@ components:
         role: { type: string, enum: [STAFF, RECEPTIONIST, MANAGER, ADMIN, null], nullable: true }
         hiredDate: { type: string, format: date, nullable: true }
         avatarUrl: { type: string, nullable: true }
-        note: { type: string, nullable: true }
+        note: { type: string, nullable: true, description: "null để xóa ghi chú." }
         status: { type: string, enum: [ACTIVE, INACTIVE, null], nullable: true }
     Staff:
       type: object
