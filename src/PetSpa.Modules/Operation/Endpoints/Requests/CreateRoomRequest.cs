@@ -1,13 +1,8 @@
-﻿// Định nghĩa dữ liệu gửi lên khi tạo phòng dịch vụ.
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using System;
-using System.Collections.Generic;
-using System.Text;
-
+// Định nghĩa dữ liệu gửi lên khi tạo phòng dịch vụ; tầng nghiệp vụ kiểm tra bắt buộc và độ dài.
 namespace PetSpa.Modules.Operation.Endpoints.Requests
 {
     internal record CreateRoomRequest(
-        string RoomName,
-        string RoomType
+        string? RoomName,
+        string? RoomType
         );
 }

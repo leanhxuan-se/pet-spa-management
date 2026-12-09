@@ -1,5 +1,6 @@
-﻿// Triển khai các thao tác truy vấn và ghi dữ liệu phòng dịch vụ qua EF Core.
+// Triển khai các thao tác truy vấn và ghi dữ liệu phòng dịch vụ qua EF Core.
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Domain.Enums;
@@ -12,14 +13,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 {
     internal class RoomRepository(OperationDbContext db) : IRoomRepository
     {
-        // Đọc danh sách phòng dịch vụ.
-        public async Task<List<RoomResponse>> GetAsync(CancellationToken ct)
-        {
-            return await db.Rooms
-                .AsNoTracking()
-                .Select(x => new RoomResponse(x.Id, x.RoomName, x.RoomType))
-                .ToListAsync(ct);
-        }
+        private const string RoomNameIndex = "IX_room_room_name";
 
         // Đọc một trang phòng; đọc thêm một phòng để biết còn trang sau.
         public Task<List<RoomResponse>> GetPageAsync(PageWindow window, CancellationToken ct)
@@ -27,36 +21,45 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .OrderBy(x => x.Id)
                 .Skip(window.Skip).Take(window.Take)
-                .Select(x => new RoomResponse(x.Id, x.RoomName, x.RoomType))
+                .Select(x => new RoomResponse(x.Id, x.RoomName, x.RoomType, x.Status))
                 .ToListAsync(ct);
 
-        // Tạo phòng ở trạng thái khả dụng và trả danh sách phòng sau khi lưu.
-        public async Task<List<RoomResponse>> CreateAsync(CreateRoomRequest request, CancellationToken ct)
+        // Đọc một phòng theo mã.
+        public Task<RoomResponse?> GetByIdAsync(long id, CancellationToken ct)
+            => db.Rooms
+                .AsNoTracking()
+                .Where(x => x.Id == id)
+                .Select(x => new RoomResponse(x.Id, x.RoomName, x.RoomType, x.Status))
+                .FirstOrDefaultAsync(ct);
+
+        // Tạo phòng ở trạng thái khả dụng và trả phòng vừa lưu; tên trùng trả Duplicate.
+        public async Task<Result<RoomResponse>> CreateAsync(string roomName, string roomType, CancellationToken ct)
         {
             // Khởi tạo phòng mới ở trạng thái khả dụng.
             var room = new Room
             {
-                RoomName = request.RoomName,
-                RoomType = request.RoomType,
+                RoomName = roomName,
+                RoomType = roomType,
                 Status = RoomStatus.AVAILABLE,
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
 
-            // Lưu phòng rồi tải lại danh sách.
+            // Lưu phòng rồi trả phòng vừa tạo.
             db.Rooms.Add(room);
-            await db.SaveChangesAsync(ct);
-            return await GetAsync(ct);
+            if (!await TrySaveChangesAsync(ct))
+                return DuplicateName();
+            return Result<RoomResponse>.Created(ToResponse(room));
         }
 
         // Cập nhật phòng dưới khóa ghi lịch và kiểm tra các phiên còn sử dụng phòng.
-        public async Task<Result<List<RoomResponse>>> UpdateAsync(long id, UpdateRoomRequest request, CancellationToken ct)
+        public async Task<Result<RoomResponse>> UpdateAsync(long id, UpdateRoomRequest request, CancellationToken ct)
         {
             // Lấy khóa ghi lịch và đọc phòng cần cập nhật.
             await using var transaction = await db.BeginScheduleWriteAsync(ct);
             var room = await db.Rooms.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (room is null)
-                return Result<List<RoomResponse>>.NotFound("Không tìm thấy phòng.");
+                return Result<RoomResponse>.NotFound("Không tìm thấy phòng.");
 
             var now = DateTime.UtcNow;
             // Chặn đổi trạng thái nếu phòng còn phiên đang chạy hoặc còn được đặt.
@@ -65,18 +68,39 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     && (session.Status == ServiceSessionStatus.IN_PROGRESS
                         || (session.Status == ServiceSessionStatus.WAITING
                             && (session.ExpectedFinishAt == null || session.ExpectedFinishAt > now))), ct))
-                return Result<List<RoomResponse>>.Conflict("Phòng còn phiên đang thực hiện hoặc còn lịch sử dụng.");
+                return Result<RoomResponse>.Conflict("Phòng còn phiên đang thực hiện hoặc còn lịch sử dụng.");
 
             room.RoomName = request.RoomName ?? room.RoomName;
             // Áp dụng dữ liệu được gửi rồi lưu và xác nhận giao dịch.
             room.RoomType = request.RoomType ?? room.RoomType;
             room.Status = request.Status ?? room.Status;
             room.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-            var rooms = await GetAsync(ct);
+            if (!await TrySaveChangesAsync(ct))
+                return DuplicateName();
             await transaction.CommitAsync(ct);
-            return Result<List<RoomResponse>>.Success(rooms);
+            return Result<RoomResponse>.Success(ToResponse(room));
         }
+
+        // Lưu thay đổi; trả false khi tên phòng vi phạm unique index.
+        private async Task<bool> TrySaveChangesAsync(CancellationToken ct)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return true;
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: RoomNameIndex })
+            {
+                return false;
+            }
+        }
+
+        private static Result<RoomResponse> DuplicateName()
+            => Result<RoomResponse>.Duplicate("roomName", "Tên phòng đã tồn tại.");
+
+        // Chuyển thực thể phòng sang dữ liệu trả về.
+        private static RoomResponse ToResponse(Room room) => new(room.Id, room.RoomName, room.RoomType, room.Status);
 
         // Đọc danh sách phòng trống tại thời điểm được chỉ định.
         public Task<List<RoomResponse>> GetAvailableAtAsync(DateTime nowUtc, CancellationToken ct)
@@ -143,7 +167,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 
             return await query
                 .OrderBy(r => r.Id)
-                .Select(r => new RoomResponse(r.Id, r.RoomName, r.RoomType))
+                .Select(r => new RoomResponse(r.Id, r.RoomName, r.RoomType, r.Status))
                 .ToListAsync(ct);
         }
     }

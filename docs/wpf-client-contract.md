@@ -19,7 +19,7 @@ Mọi lỗi 4xx/5xx là `application/problem+json` (xem README, mục "Định d
 - `errors`: gắn thông báo vào từng ô nhập theo tên trường; có thể có tên trường không thuộc hợp đồng (gửi thừa trường bị từ chối 400).
 - `detail`: thông điệp tiếng Việt hiển thị cho người dùng.
 - `traceId`: hiện kèm khi báo lỗi, trùng với header `X-Correlation-ID`. WPF có thể tự gửi `X-Correlation-ID` để nối log client và server.
-- **409**: trạng thái đã đổi → tải lại dữ liệu rồi cho người dùng thử lại. **503**: lỗi ghi tạm thời, thao tác đã hoàn tác → cho thử lại.
+- **409**: trạng thái đã đổi → tải lại dữ liệu rồi cho người dùng thử lại. **503**: lỗi ghi tạm thời, thao tác đã hoàn tác → cho thử lại. Lỗi dữ liệu (trùng, thiếu, quá dài) luôn là 400 hoặc 409, không bao giờ 503, nên không tự thử lại.
 
 ## 3. Hỏi lại định kỳ (BR-OPS-14)
 
@@ -77,5 +77,5 @@ Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GE
 
 ## 8. Thay đổi cần chuyển đổi
 
-- `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ còn chạy với header `Deprecation`), và các danh sách đã chuyển sang dạng trang.
-- `docs/decisions.md` mục D-10: mọi cập nhật chuyển sang `PATCH` một phần (chỉ gửi trường cần sửa); gộp sửa lịch, đổi dịch vụ và chuyển trạng thái booking vào `PATCH /api/bookings/{id}`; vào/kết thúc ca và bắt đầu/hoàn tất phiên chuyển thành `PATCH` với `status`; dịch vụ và tùy chọn dịch vụ dùng route lồng dưới danh mục và dịch vụ.
+- `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ `/api/room` và `PATCH /api/booking/{id}` đã gỡ, trả 404), và các danh sách đã chuyển sang dạng trang.
+- `docs/decisions.md` mục D-10: mọi cập nhật chuyển sang `PATCH` một phần (chỉ gửi trường cần sửa); gộp sửa lịch, đổi dịch vụ và chuyển trạng thái booking vào `PATCH /api/bookings/{id}`; vào/kết thúc ca và bắt đầu/hoàn tất phiên chuyển thành `PATCH` với `status`; dịch vụ và tùy chọn dịch vụ dùng route lồng dưới danh mục và dịch vụ; `POST /api/rooms` trả 201 kèm phòng vừa tạo và `PATCH /api/rooms/{id}` trả phòng sau cập nhật, không còn trả cả danh sách phòng; phòng trả về có thêm `status`, có thêm `GET /api/rooms/{id}` và 201 có header `Location`; tên phòng trùng trả 409 `Duplicate`.

@@ -8,15 +8,14 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
 {
     internal interface IRoomRepository
     {
-        // Đọc danh sách phòng dịch vụ.
-        Task<List<RoomResponse>> GetAsync(CancellationToken ct);
-
         // Đọc một trang phòng theo mã tăng dần.
         Task<List<RoomResponse>> GetPageAsync(PageWindow window, CancellationToken ct);
-        // Tạo và lưu phòng dịch vụ.
-        Task<List<RoomResponse>> CreateAsync(CreateRoomRequest request, CancellationToken ct);
-        // Cập nhật dữ liệu được gửi cho phòng dịch vụ.
-        Task<Result<List<RoomResponse>>> UpdateAsync(long id, UpdateRoomRequest request, CancellationToken ct);
+        // Đọc một phòng theo mã; không có trả null.
+        Task<RoomResponse?> GetByIdAsync(long id, CancellationToken ct);
+        // Tạo, lưu và trả phòng dịch vụ vừa tạo; tên trùng trả Duplicate.
+        Task<Result<RoomResponse>> CreateAsync(string roomName, string roomType, CancellationToken ct);
+        // Cập nhật dữ liệu được gửi cho phòng dịch vụ và trả phòng sau cập nhật.
+        Task<Result<RoomResponse>> UpdateAsync(long id, UpdateRoomRequest request, CancellationToken ct);
         // Đọc danh sách phòng trống tại thời điểm được chỉ định.
         Task<List<RoomResponse>> GetAvailableAtAsync(DateTime nowUtc, CancellationToken ct);
         // Đọc danh sách phòng không khả dụng tại thời điểm được chỉ định.

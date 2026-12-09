@@ -55,7 +55,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 
 - `PUT /api/customers/{id}` và `PUT /api/pets/{id}` (nay là `PATCH`, xem D-10) trả 200 thay vì 201. Danh sách khách rỗng trả 200 thay vì 404.
 - Trường JSON đổi tên: `customersId` thành `customerId` (tạo và đọc thú cưng), `avtURL` thành `avatarUrl` (khách hàng). Cột database giữ nguyên.
-- Route mới `/api/rooms` và `PATCH /api/bookings/{id}`. Route cũ `/api/room` và `PATCH /api/booking/{id}` vẫn chạy, đánh dấu deprecated trong OpenAPI và trả header `Deprecation: true` kèm `Link` tới route mới. Gỡ route cũ khi WPF đã chuyển xong.
+- Route mới `/api/rooms` và `PATCH /api/bookings/{id}`. Route cũ `/api/room` và `PATCH /api/booking/{id}` từng chạy song song với header `Deprecation`; nay đã gỡ, gọi route cũ trả 404.
 - Sáu danh sách ở D-07 đổi từ mảng sang trang.
 - Enum `Species` và `Gender` dùng chung ở SharedKernel. Giá trị JSON không đổi.
 
@@ -72,7 +72,8 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 - **Tài nguyên con:** `PATCH /api/service-sessions/{id}/assignments/{assignmentId}` (thay người), `PATCH /api/me/notifications/{id}` với `{ "isRead": true }` (thay `PUT .../read`, vẫn trả 204).
 - **Resource:** dịch vụ tạo và liệt kê qua `/api/categories/{categoryId}/services`; tìm kiếm và thao tác trực tiếp qua `/api/services`, `/api/services/{serviceId}`. Tùy chọn lồng dưới `/api/services/{serviceId}/options[/{optionId}]`; tùy chọn thuộc dịch vụ khác trả 404. Bỏ `POST /api/services` và toàn bộ `/api/service-options`.
 - **Khách hàng:** `POST /api/customers/{customerId}/pets` không còn nhận `customerId` trong body.
-- **Đánh đổi:** đây là thay đổi phá vỡ hợp đồng với WPF, không giữ route cũ làm alias như D-09 vì ngữ nghĩa PUT (ghi đè) và PATCH (một phần) khác nhau. Hai alias cũ `/api/room` và `PATCH /api/booking/{id}` vẫn chạy và theo cùng hợp đồng PATCH mới.
+- **Phòng:** `POST /api/rooms` trả 201 kèm phòng vừa tạo, `PATCH /api/rooms/{id}` trả 200 kèm phòng sau cập nhật, thay cho việc trả toàn bộ danh sách phòng (OPS-01). Phản hồi 201 có `Location` tới `GET /api/rooms/{id}` (route đọc một phòng mới thêm). Dữ liệu phòng trả về có thêm `status`. `roomName`, `roomType` bắt buộc, bỏ khoảng trắng đầu cuối, không rỗng, tối đa 100 và 50 ký tự; tên trùng trả 409 `Duplicate`.
+- **Đánh đổi:** đây là thay đổi phá vỡ hợp đồng với WPF, không giữ route cũ làm alias như D-09 vì ngữ nghĩa PUT (ghi đè) và PATCH (một phần) khác nhau. Hai alias cũ `/api/room` và `PATCH /api/booking/{id}` đã được gỡ (xem D-09).
 
 ---
 

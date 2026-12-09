@@ -134,7 +134,9 @@ public sealed partial class ServerScenarioTests
         var nextBookingPage = await ExpectAsync(Get, Bookings + "?pageSize=1&cursor=" + bookingCursor, OK, desk);
         Require(Id(bookingPage.GetProperty("items")[0]) != Id(nextBookingPage.GetProperty("items")[0]),
             "The next booking page resumes after the first without duplicating the previous entry.");
-        await ExpectAsync(Patch, $"/api/booking/{editedBooking}", OK, desk, new { status = "confirmed" });
+        // Route số ít cũ đã gỡ.
+        await ExpectAsync(Patch, $"/api/booking/{editedBooking}", NotFound, desk, new { status = "confirmed" });
+        await ExpectAsync(Patch, $"{Bookings}/{editedBooking}", OK, desk, new { status = "confirmed" });
         var cancellationGroup = await ExpectAsync(Post, Sessions, Created, desk, new
         {
             bookingId = editedBooking, items = new[] { new { bookingDetailId = retainedDetail, roomId = S.RoomId,

@@ -45,11 +45,14 @@ internal sealed class ApiClient(HttpClient client)
         return (response.StatusCode, response.Headers.ETag?.ToString(), await response.Content.ReadAsStringAsync(cancellationToken));
     }
 
-    // GET kèm token, trả nguyên phản hồi để kiểm tra header (dùng cho route cũ có header Deprecation).
-    internal async Task<HttpResponseMessage> GetResponseAsync(string path, string token, CancellationToken cancellationToken)
+    // Gửi request kèm token, trả nguyên phản hồi để kiểm tra header (ví dụ Location sau khi tạo).
+    internal async Task<HttpResponseMessage> SendForResponseAsync(HttpMethod method, string path, string token, object? body,
+        CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
         return await client.SendAsync(request, cancellationToken);
     }
 

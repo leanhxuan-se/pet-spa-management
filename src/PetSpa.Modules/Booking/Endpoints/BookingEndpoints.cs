@@ -35,12 +35,6 @@ public static class BookingEndpoints
         frontDesk.MapDelete("/{id:long}", CancelAsync).WithName("CancelBooking")
             .Produces(StatusCodes.Status204NoContent)
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
-        // Route số ít cũ, giữ trong thời gian client chuyển sang PATCH /api/bookings/{id}.
-        app.MapPatch("/api/booking/{id:long}", UpdateAsync).WithName("UpdateBookingLegacy")
-            .WithTags("Bookings").RequireAuthorization(AuthorizationPolicies.FrontDesk)
-            .AsDeprecatedAlias("/api/bookings/{id}")
-            .Produces<BookingDto>().ProducesValidationProblem()
-            .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
         return app;
     }
 

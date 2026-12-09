@@ -140,7 +140,7 @@ Mọi lỗi 4xx và 5xx đều trả `application/problem+json` theo RFC 9457 v�
 - `errors` chỉ có khi lỗi gắn với trường cụ thể.
 - `traceId` dùng để đối chiếu log server.
 
-Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng trả 503 với `code` là `TemporaryFailure`.
+Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng (mất kết nối, timeout, lỗi PostgreSQL loại tạm thời) trả 503 với `code` là `TemporaryFailure`. Lỗi ràng buộc dữ liệu mà module chưa bắt riêng không phải lỗi tạm thời: trùng unique trả 409 `Duplicate`, vi phạm khóa ngoại trả 409 `Conflict`, thiếu giá trị bắt buộc, sai check hoặc quá độ dài trả 400 `ValidationFailed`.
 
 Body có trường ngoài hợp đồng, sai kiểu hoặc sai cú pháp JSON trả 400, và `errors` nêu tên trường bị từ chối.
 

@@ -21,10 +21,14 @@ public sealed partial class ServerScenarioTests
     public Task Operations_rooms_and_role_matrix() => StepAsync(TestContext.Current.CancellationToken, async () =>
     {
         var (manager, desk, admin, staff, customer) = (S.Manager, S.Desk, S.Admin, S.Staff, S.Customer);
-        var rooms = await ExpectAsync(Post, "/api/rooms", OK, manager, new { roomName = "Bath room", roomType = "BATH" });
-        var roomId = S.RoomId = Id(rooms.EnumerateArray().Single());
-        var reserveRooms = await ExpectAsync(Post, "/api/rooms", OK, manager, new { roomName = "Reserve room", roomType = "BATH" });
-        var reserveRoomId = S.ReserveRoomId = Id(reserveRooms.EnumerateArray().Single(room => Id(room) != roomId));
+        // Tạo phòng trả 201 kèm đúng phòng vừa tạo, không trả cả danh sách.
+        var room = await ExpectAsync(Post, "/api/rooms", Created, manager, new { roomName = "Bath room", roomType = "BATH" });
+        Require(room.ValueKind == JsonValueKind.Object && room.GetProperty("roomName").GetString() == "Bath room",
+            "Creating a room returns the created room.");
+        var roomId = S.RoomId = Id(room);
+        var reserveRoomId = S.ReserveRoomId = Id(await ExpectAsync(Post, "/api/rooms", Created, manager,
+            new { roomName = "Reserve room", roomType = "BATH" }));
+        Require(reserveRoomId != roomId, "Each created room has its own id.");
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms", OK, desk), reserveRoomId), "Desk can list rooms.");
         // Phân trang cursor: trang 1 có nextCursor, trang 2 khác trang 1, cursor tự chế bị từ chối.
         var firstRoomPage = await ExpectAsync(Get, "/api/rooms?pageSize=1", OK, desk);
@@ -36,13 +40,36 @@ public sealed partial class ServerScenarioTests
             "The second room page continues after the first.");
         await ExpectAsync(Get, "/api/rooms?cursor=not-a-cursor", BadRequest, desk);
         await ExpectAsync(Get, "/api/rooms?pageSize=101", BadRequest, desk);
-        // Route số ít cũ vẫn chạy trong thời gian chuyển đổi và báo route thay thế qua header.
-        using (var legacyResponse = await server.Api.GetResponseAsync("/api/room", desk, server.Token))
+        // Route số ít cũ đã gỡ.
+        await ExpectAsync(Get, "/api/room", NotFound, desk);
+        // Phòng trả về có trạng thái; đọc được một phòng theo mã và 201 trỏ tới route đó.
+        Require(room.GetProperty("status").GetString() == "AVAILABLE", "A new room is AVAILABLE and the response says so.");
+        var readRoom = await ExpectAsync(Get, $"/api/rooms/{roomId}", OK, desk);
+        Require(Id(readRoom) == roomId && readRoom.GetProperty("roomName").GetString() == "Bath room",
+            "GET /api/rooms/{id} returns the room.");
+        await ExpectAsync(Get, "/api/rooms/999999999", NotFound, desk);
+        using (var created = await server.Api.SendForResponseAsync(Post, "/api/rooms", manager,
+            new { roomName = "  Spare room  ", roomType = "DRY" }, server.Token))
         {
-            Require(legacyResponse.StatusCode == OK && legacyResponse.Headers.TryGetValues("Deprecation", out var deprecation) &&
-                deprecation.Single() == "true" && legacyResponse.Headers.TryGetValues("Link", out var link) &&
-                link.Single().Contains("/api/rooms"), "The legacy /api/room alias still answers and points to /api/rooms.");
+            Require(created.StatusCode == Created && created.Headers.Location is { } location &&
+                location.ToString().EndsWith($"/api/rooms/{Id(JsonSerializer.Deserialize<JsonElement>(
+                    await created.Content.ReadAsStringAsync(server.Token)))}"),
+                "Creating a room returns a Location header pointing at GET /api/rooms/{id}.");
         }
+        Require((await ExpectAsync(Get, "/api/rooms?pageSize=100", OK, desk)).GetProperty("items").EnumerateArray()
+            .Any(item => item.GetProperty("roomName").GetString() == "Spare room"), "Room names are trimmed before saving.");
+        // Dữ liệu phòng không hợp lệ trả 400, tên trùng trả 409; không bao giờ là 503.
+        await ExpectAsync(Post, "/api/rooms", Conflict, manager, new { roomName = "Bath room", roomType = "BATH" });
+        await ExpectAsync(Post, "/api/rooms", Conflict, manager, new { roomName = " Bath room ", roomType = "BATH" });
+        await ExpectAsync(Post, "/api/rooms", BadRequest, manager, new { roomName = "   ", roomType = "BATH" });
+        await ExpectAsync(Post, "/api/rooms", BadRequest, manager, new { roomName = (string?)null, roomType = "BATH" });
+        await ExpectAsync(Post, "/api/rooms", BadRequest, manager, new { roomType = "BATH" });
+        await ExpectAsync(Post, "/api/rooms", BadRequest, manager, new { roomName = new string('x', 101), roomType = "BATH" });
+        await ExpectAsync(Post, "/api/rooms", BadRequest, manager, new { roomName = "Long type room", roomType = new string('x', 51) });
+        await ExpectAsync(Patch, $"/api/rooms/{roomId}", BadRequest, manager, new { roomName = "" });
+        await ExpectAsync(Patch, $"/api/rooms/{roomId}", BadRequest, manager, new { roomName = new string('x', 101) });
+        await ExpectAsync(Patch, $"/api/rooms/{roomId}", Conflict, manager, new { roomName = "Reserve room" });
+        Console.WriteLine("PASS OPS-01 rooms: input is validated (400), duplicate names return 409, GET by id and Location work.");
         // Ma trận quyền: ghi phòng chỉ quản lý (OPS-01); admin quản trị nhân sự nhưng không làm nghiệp vụ quầy (D-06).
         await ExpectAsync(Post, "/api/rooms", Forbidden, desk, new { roomName = "Desk room", roomType = "BATH" });
         await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", Forbidden, desk, new { status = "MAINTENANCE" });
@@ -57,10 +84,13 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Get, "/api/staff-shifts", OK, admin);
         Console.WriteLine("PASS API authorization: room writes, admin scope and staff-only routes follow the role matrix.");
         await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", BadRequest, manager, new { });
-        await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
+        Require((await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" }))
+            .GetProperty("status").GetString() == "MAINTENANCE", "Updating the status returns the new status.");
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms/unavailable", OK, desk), reserveRoomId),
             "Maintenance makes the reserve room unavailable now.");
-        await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { roomName = "Backup room", status = "AVAILABLE" });
+        var renamedRoom = await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { roomName = "Backup room", status = "AVAILABLE" });
+        Require(Id(renamedRoom) == reserveRoomId && renamedRoom.GetProperty("roomName").GetString() == "Backup room" &&
+            renamedRoom.GetProperty("roomType").GetString() == "BATH", "Updating a room returns the updated room and keeps unsent fields.");
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms/available", OK, desk), reserveRoomId),
             "The room is available again after maintenance.");
     });

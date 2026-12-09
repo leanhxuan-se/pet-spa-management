@@ -757,36 +757,6 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-  /api/booking/{id}:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    patch:
-      tags: ["Lịch hẹn"]
-      summary: "Cập nhật lịch hẹn (route cũ)"
-      operationId: UpdateBookingLegacy
-      deprecated: true
-      description: "Route cũ, dùng PATCH /api/bookings/{id}; cùng hợp đồng. Phản hồi có header Deprecation và Link."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/UpdateBookingRequest" }
-            examples:
-              details: { value: { bookingTime: "2026-11-20T03:00:00Z", contactName: "Nguyễn An", contactPhone: "0900000001", note: "Đón tại quầy" } }
-              services: { value: { serviceOptionIds: [100, 200] } }
-              confirm: { value: { status: confirmed } }
-              complete: { value: { status: completed } }
-      responses:
-        "200":
-          description: "Lịch sau khi cập nhật."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Booking" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
   /api/invoices:
     get:
       tags: ["Billing"]
@@ -939,7 +909,7 @@ paths:
       tags: ["Phòng"]
       summary: "Xem danh sách phòng"
       operationId: GetRooms
-      description: "Dành cho receptionist và manager. Phòng theo mã tăng dần. Route cũ /api/room (và /api/room/...) vẫn chạy nhưng đã deprecated: phản hồi có header Deprecation và Link tới /api/rooms."
+      description: "Dành cho receptionist và manager. Phòng theo mã tăng dần."
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -956,32 +926,61 @@ paths:
       tags: ["Phòng"]
       summary: "Tạo phòng"
       operationId: CreateRoom
-      description: "Chỉ dành cho manager (OPS-01). Phòng mới có trạng thái AVAILABLE. Phản hồi trả danh sách phòng sau khi tạo."
+      description: "Chỉ dành cho manager (OPS-01). Phòng mới có trạng thái AVAILABLE. roomName và roomType được bỏ khoảng trắng đầu cuối, không được rỗng. Tên phòng trùng trả 409 code=Duplicate. Phản hồi trả phòng vừa tạo."
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CreateRoomRequest" }
       responses:
-        "200": { $ref: "#/components/responses/RoomList" }
+        "201":
+          description: "Phòng vừa tạo."
+          headers:
+            Location:
+              description: "Đường dẫn GET /api/rooms/{id} của phòng vừa tạo."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
+        "409": { $ref: "#/components/responses/OperationConflict" }
   /api/rooms/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
+    get:
+      tags: ["Phòng"]
+      summary: "Xem một phòng"
+      operationId: GetRoomById
+      description: "Dành cho receptionist và manager."
+      responses:
+        "200":
+          description: "Phòng theo mã."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+        "400": { $ref: "#/components/responses/OperationBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/OperationForbidden" }
+        "404": { $ref: "#/components/responses/OperationNotFound" }
     patch:
       tags: ["Phòng"]
       summary: "Cập nhật một phần phòng"
       operationId: UpdateRoom
-      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại; body rỗng trả 400. Phản hồi trả danh sách phòng sau khi cập nhật. Đổi trạng thái trả 409 nếu phòng còn phiên đang làm hoặc còn lịch sử dụng."
+      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại; body rỗng trả 400. roomName và roomType nếu gửi phải không rỗng sau khi bỏ khoảng trắng. Phản hồi trả phòng sau khi cập nhật. Đổi trạng thái trả 409 code=Conflict nếu phòng còn phiên đang làm hoặc còn lịch sử dụng; đổi sang tên đã có trả 409 code=Duplicate."
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateRoomRequest" }
       responses:
-        "200": { $ref: "#/components/responses/RoomList" }
+        "200":
+          description: "Phòng sau khi cập nhật."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -2068,21 +2067,22 @@ components:
       type: object
       required: [roomName, roomType]
       properties:
-        roomName: { type: string, maxLength: 100 }
-        roomType: { type: string, maxLength: 50 }
+        roomName: { type: string, minLength: 1, maxLength: 100 }
+        roomType: { type: string, minLength: 1, maxLength: 50 }
     UpdateRoomRequest:
       type: object
       properties:
-        roomName: { type: string, maxLength: 100, nullable: true }
-        roomType: { type: string, maxLength: 50, nullable: true }
+        roomName: { type: string, minLength: 1, maxLength: 100, nullable: true }
+        roomType: { type: string, minLength: 1, maxLength: 50, nullable: true }
         status: { type: string, enum: [AVAILABLE, UNAVAILABLE, MAINTENANCE, null], nullable: true }
     Room:
       type: object
-      required: [id, roomName, roomType]
+      required: [id, roomName, roomType, status]
       properties:
         id: { type: integer, format: int64 }
         roomName: { type: string }
         roomType: { type: string }
+        status: { type: string, enum: [AVAILABLE, UNAVAILABLE, MAINTENANCE] }
     StaffRole: { type: string, enum: [STAFF, RECEPTIONIST, MANAGER, ADMIN] }
     StaffStatus: { type: string, enum: [ACTIVE, INACTIVE] }
     CreateStaffRequest:
