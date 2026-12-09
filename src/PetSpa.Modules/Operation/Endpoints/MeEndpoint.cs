@@ -45,11 +45,6 @@ namespace PetSpa.Modules.Operation.Endpoints
             ClaimsPrincipal currentUser,
             CancellationToken ct)
             => (await service.GetMyAssignedSessionsAsync(currentUser, ct)).ToHttpResult();
-        private static async Task<IResult> GetMyStaffShiftsAsync(
-            StaffShiftService service,
-            ClaimsPrincipal currentUser,
-            CancellationToken ct)
-            => (await service.GetMyStaffShiftsAsync(DateOnly.FromDateTime(DateTime.Now), currentUser, ct)).ToHttpResult();
 
         // OPS-07C & OPS-11: Lấy danh sách thông báo và số chưa đọc của nhân viên đăng nhập.
         private static async Task<IResult> GetMyNotificationsAsync(
