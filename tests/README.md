@@ -72,7 +72,23 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 | Concurrency Test | P0 | Hai lần đăng ký cùng tài khoản chỉ tạo một tài khoản. Hai yêu cầu bàn giao được quan sát cùng chờ khóa PostgreSQL và chỉ tạo một nhóm phiên. |
 | End-to-End Test | P0 | Tạo và tiếp nhận lịch, bàn giao phiên, phân công, thực hiện dịch vụ, chốt booking, lập hóa đơn và ghi nhận thu tiền. |
 
-`PetSpa.UnitTests` chia theo module thành các lớp test xUnit (`AuthTests`, `CustomerValidationTests`, `ResourceValidationTests`, `BookingHandoffTests`, `SharedKernelHttpTests`...). `PetSpa.ArchitectureTests` tách mỗi luật thành một test riêng. Hai project này chạy độc lập. `PetSpa.ServerTests` có một test, `ServerScenarioTests`, gọi kịch bản tuần tự trong `ServerScenario.cs` vì các bước dùng dữ liệu do bước trước tạo; nó chạy sáu hạng mục còn lại qua Kestrel, JWT và PostgreSQL thật, với cùng điểm cấu hình API và middleware như ứng dụng. Kho khóa Data Protection dùng bộ nhớ để cô lập lần chạy. Suite tự động áp dụng migration trên database trống.
+`PetSpa.UnitTests` chia theo module thành các lớp test xUnit (`AuthTests`, `CustomerValidationTests`, `ResourceValidationTests`, `BookingHandoffTests`, `SharedKernelHttpTests`...). `PetSpa.ArchitectureTests` tách mỗi luật thành một test riêng. Hai project này chạy độc lập. `PetSpa.ServerTests` chạy sáu hạng mục còn lại qua Kestrel, JWT và PostgreSQL thật, với cùng điểm cấu hình API và middleware như ứng dụng. Kho khóa Data Protection dùng bộ nhớ để cô lập lần chạy.
+
+### Cấu trúc `PetSpa.ServerTests`
+
+| Tệp | Nội dung |
+| --- | --- |
+| `ServerFixture.cs` | Collection fixture `ServerFixture` chạy một lần cho cả lần chạy. Nó áp dụng migration của sáu module, ghi tài khoản nhân viên mẫu (`DatabaseFixture.cs`), khởi động API và giữ dữ liệu dùng chung giữa các bước trong `ScenarioState`. Fixture cũng cung cấp truy vấn SQL và hàm gửi hai request đồng thời trong lúc giữ khóa PostgreSQL. |
+| `ApiClient.cs`, `ApiAssert.cs` | Hàm HTTP dùng chung (`SendAsync`, `ExpectAsync`, `ConditionalGetAsync`, `LoginAsync`) và hàm kiểm tra JSON (`Require`, `RequireProblem`, `Id`, `ContainsId`, `Detail`, `Range`). |
+| `ServerScenarioTests.cs` | Khai báo lớp test, hằng số và hàm chuyển tiếp tới fixture. Mỗi request và câu lệnh SQL nhận `TestContext.Current.CancellationToken` của bước đang chạy. |
+| `ServerScenarioTests.Auth.cs` | Phân quyền tuyến, health, đăng nhập, sự cố PostgreSQL, bảo vệ quản trị viên cuối cùng, đăng xuất và khóa tạm. |
+| `ServerScenarioTests.Customers.cs` | Lỗi ProblemDetails, kích hoạt tài khoản khách, hồ sơ, thú cưng, quyền sở hữu và ngừng hoạt động khách. |
+| `ServerScenarioTests.Catalog.cs` | Danh mục, dịch vụ, tùy chọn, tìm kiếm và ngừng kinh doanh. |
+| `ServerScenarioTests.Bookings.cs` | Kiểm tra request, tạo lịch, giữ giá, chuyển trạng thái, ràng buộc PostgreSQL, bàn giao trong transaction của bên gọi, sửa, tìm, phân trang và hủy lịch. |
+| `ServerScenarioTests.Operations.cs` | Phòng, nhân viên, ca làm, bàn giao phiên, phân công, thông báo, polling bằng ETag, lịch trống và hoàn tất phiên. |
+| `ServerScenarioTests.Billing.cs` | BILL-01 đến BILL-04 và E2E-01. |
+
+Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các bước theo số thứ tự vì bước sau dùng dữ liệu bước trước tạo, như mã khách, booking, phiên và hóa đơn. Hầu hết use case chạy liền nhau. Ba bước chạy sau phần Billing như kịch bản gốc. Bước sửa và hủy lịch cần phòng do Operation tạo. Bước ngừng hoạt động khách cần booking mẫu. Bước đăng xuất thu hồi token khách mà các bước trước dùng. Nếu một bước thất bại, các bước sau báo lỗi ngay và ghi tên bước đó thay vì chạy trên dữ liệu thiếu. Collection tắt chạy song song để kiểm tra đồng thời đếm đúng số request đang chờ khóa PostgreSQL. Mỗi bước vẫn in các dòng `PASS ...` như trước, và `[assembly: CaptureConsole]` đưa chúng vào kết quả test.
 
 ### Bao phủ P0 theo module
 
