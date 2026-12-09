@@ -1,4 +1,4 @@
-﻿// Cài đặt truy xuất dữ liệu EF Core cho phân công nhân viên trên phiên dịch vụ.
+﻿// Triển khai các thao tác truy vấn và ghi dữ liệu phân công nhân viên qua EF Core.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -84,8 +84,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
         // Mở database transaction bảo đảm ghi phân công và thông báo nội bộ thành công/rollback nguyên tử.
         public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct)
         {
+            // Mở giao dịch có khóa ghi chung cho lịch vận hành.
             await using var transaction = await db.BeginScheduleWriteAsync(ct);
             var result = await action(ct);
+            // Xác nhận giao dịch sau khi thao tác phân công hoàn tất.
             await transaction.CommitAsync(ct);
             return result;
         }

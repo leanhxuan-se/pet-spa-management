@@ -1,4 +1,4 @@
-// Định nghĩa thực thể StaffNotification lưu thông báo nội bộ trong Operation.
+// Định nghĩa thông báo nội bộ của nhân viên.
 using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Domain.Entities

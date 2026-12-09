@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho ServiceSession.
+﻿// Ánh xạ phiên dịch vụ sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 {
     internal class ServiceSessionConfiguration: IEntityTypeConfiguration<ServiceSession>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho phiên dịch vụ.
         public void Configure(EntityTypeBuilder<ServiceSession> Builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -43,6 +43,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
             Builder.HasIndex(x => x.RoomId);
             Builder.HasIndex(x => x.Status);
 
+            // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
             Builder.HasOne(x => x.Room)
                 .WithMany(y => y.ServiceSessions)
                 .HasForeignKey(z => z.RoomId)

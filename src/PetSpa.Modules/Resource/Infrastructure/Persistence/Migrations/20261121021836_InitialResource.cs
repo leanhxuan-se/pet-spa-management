@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Tạo hoặc hoàn tác schema danh mục, dịch vụ và tùy chọn.
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -9,12 +10,14 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class InitialResource : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để tạo schema danh mục, dịch vụ và tùy chọn.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Tạo schema của module nếu cần.
             migrationBuilder.EnsureSchema(
                 name: "resource");
 
+            // Tạo các bảng, khóa chính và quan hệ theo thứ tự phụ thuộc.
             migrationBuilder.CreateTable(
                 name: "category",
                 schema: "resource",
@@ -96,6 +99,7 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            // Tạo các chỉ mục để tra cứu và áp dụng ràng buộc duy nhất.
             migrationBuilder.CreateIndex(
                 name: "IX_category_name",
                 schema: "resource",
@@ -123,9 +127,10 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Migrations
                 column: "service_id");
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho schema danh mục, dịch vụ và tùy chọn.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ các bảng phụ thuộc trước các bảng được tham chiếu.
             migrationBuilder.DropTable(
                 name: "service_options",
                 schema: "resource");

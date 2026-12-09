@@ -1,4 +1,4 @@
-// Quản lý truy cập cơ sở dữ liệu qua ResourceDbContext.
+// Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module danh mục dịch vụ.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
@@ -21,13 +21,13 @@ public class ResourceDbContext: DbContext
         option.Service.Status == ResourceStatus.ACTIVE &&
         option.Service.Category.Status == ResourceStatus.ACTIVE);
 
-    // Cấu hình mô hình dữ liệu của DbContext.
+    // Chọn schema resource và nạp cấu hình ánh xạ các bảng danh mục.
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        //Add all table to resource schema to prevent table name conflicts with other modules
+        // Dùng schema resource cho các bảng danh mục dịch vụ.
         modelBuilder.HasDefaultSchema("resource");
-        // Apply configurations owned by this module.
+        // Áp dụng cấu hình ánh xạ của các thực thể thuộc module.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ResourceDbContext).Assembly);
     }
 }

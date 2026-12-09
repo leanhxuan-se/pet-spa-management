@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể Room và dữ liệu liên quan.
+﻿// Định nghĩa phòng dịch vụ.
 
 using PetSpa.Modules.Operation.Domain.Enums;
 

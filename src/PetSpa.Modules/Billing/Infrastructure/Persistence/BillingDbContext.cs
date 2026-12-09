@@ -1,4 +1,4 @@
-// Quản lý truy cập cơ sở dữ liệu qua BillingDbContext.
+// Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module thanh toán.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Billing.Domain.Entities;
 
@@ -18,9 +18,9 @@ public class BillingDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-        //Add all table to billing schema to prevent table name conflicts with other modules
+        // Dùng schema billing cho các bảng của module để tách tên với các module khác.
         modelBuilder.HasDefaultSchema("billing");
-        // Apply all Billing entity configurations.
+        // Áp dụng cấu hình ánh xạ của các thực thể thanh toán.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BillingDbContext).Assembly);
     }
 }

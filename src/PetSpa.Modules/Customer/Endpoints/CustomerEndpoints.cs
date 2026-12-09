@@ -1,3 +1,4 @@
+// Đăng ký các tuyến HTTP và chính sách truy cập cho khách hàng.
 // Định nghĩa hoặc hỗ trợ các endpoint CustomerEndpoints.
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -9,12 +10,13 @@ using PetSpa.Modules.Customer.Endpoints.Responses;
 using System.Security.Claims;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Endpoints;
 
 public static class CustomerEndpoints
 {
-    // Đăng ký endpoint khách hàng.
+    // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho khách hàng.
     public static IEndpointRouteBuilder MapCustomerEndpoint(this IEndpointRouteBuilder app)
     {
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
@@ -22,19 +24,20 @@ public static class CustomerEndpoints
 
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
         group.MapGet("", GetCustomersAsync).WithName("GetCustomers")
-            .Produces<List<CustomerResponse>>()
-            .Produces(StatusCodes.Status404NotFound)
+            .Produces<CursorPage<CustomerResponse>>().ProducesValidationProblem()
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
         group.MapGet("/{id:long}", GetCustomerByIdAsync).WithName("GetCustomerById")
             .Produces<CustomerResponse>()
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);
         group.MapPost("/", CreateCustomerAsync).WithName("CreateCustomer")
+            .WithValidation<CreateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
             .Produces<CustomerResponse>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
         group.MapPut("/{id:long}", UpdateCustomerAsync).WithName("UpdateCustomer")
-            .Produces<CustomerResponse>(StatusCodes.Status201Created)
+            .WithValidation<UpdateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
+            .Produces<CustomerResponse>()
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity)
@@ -43,17 +46,21 @@ public static class CustomerEndpoints
         return app;
     }
 
+    // Đọc danh sách hồ sơ khách hàng và chuyển kết quả sang phản hồi HTTP.
     public static async Task<IResult> GetCustomersAsync(
+        string? cursor,
+        int? pageSize,
         ICustomerService customerService,
         CancellationToken ct
     )
     {
-        var customers = await customerService.GetAsync(ct);
-        return customers.Status == ResultStatus.NotFound
-            ? Results.NotFound(new { Message = "Không tìm thấy khách hàng nào" })
-            : customers.ToHttpResult();
+        if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+            return ApiProblems.Validation(errors);
+
+        return (await customerService.GetAsync(window, ct)).ToHttpResult();
     }
 
+    // Kiểm tra quyền quản lý hoặc quyền xem hồ sơ của chính mình trước khi đọc khách hàng.
     public static async Task<IResult> GetCustomerByIdAsync(
         long id,
         ClaimsPrincipal currentUser,
@@ -65,14 +72,14 @@ public static class CustomerEndpoints
         // 1. Kiểm tra quyền truy cập của tài khoản.
         if (currentUser.GetCustomerId() != id &&
             !(await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded)
-            return Results.Forbid();
+            return ApiProblems.Forbidden("Bạn chỉ được xem hồ sơ của chính mình.");
 
         // 2. Lấy thông tin khách hàng.
         var Customer = await customerService.GetByIdAsync(id, ct);
 
         if (Customer.Status == ResultStatus.NotFound)
         {
-            return Results.NotFound(new { Message = $"Không tìm thấy khách hàng với Id {id}" });
+            return ApiProblems.NotFound($"Không tìm thấy khách hàng với Id {id}");
         }
 
         // 3. Trả kết quả xử lý.
@@ -89,14 +96,11 @@ public static class CustomerEndpoints
         var customer = await customerService.CreateAsync(req, ct);
 
         // 2. Trả kết quả xử lý.
-        return customer.ToHttpResult(
-            "GetCustomerById",
-            p => new { id = p?.Id }
-        );
-
+        return customer.ToHttpResult(onSuccess: created =>
+            Results.CreatedAtRoute("GetCustomerById", new { id = created.Id }, created));
     }
 
-    // Cập nhật thông tin khách hàng.
+    // Kiểm tra quyền quản lý hoặc quyền tự sửa trường được phép rồi cập nhật hồ sơ.
     public static async Task<IResult> UpdateCustomerAsync(
         long id,
         UpdateCustomerRequest req,
@@ -108,15 +112,12 @@ public static class CustomerEndpoints
         // 1. Kiểm tra quyền truy cập của tài khoản.
         var canManage = (await authorization.AuthorizeAsync(currentUser, AuthorizationPolicies.CustomerManagement)).Succeeded;
         if (!canManage && (currentUser.GetCustomerId() != id || req.HasStatus))
-            return Results.Forbid();
+            return ApiProblems.Forbidden("Bạn không có quyền sửa hồ sơ hoặc trạng thái này.");
 
         // 2. Gọi dịch vụ xử lý thông tin khách hàng.
         var customer = await customerService.UpdateAsync(id, req, ct);
 
         // 3. Trả kết quả xử lý.
-        return customer.ToHttpResult(
-            "GetCustomerById",
-            p => new { id = p?.Id }
-        );
+        return customer.ToHttpResult();
     }
 }

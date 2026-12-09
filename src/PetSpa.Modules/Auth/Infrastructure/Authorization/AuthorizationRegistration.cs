@@ -1,5 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
-// Đăng ký và cấu hình thành phần AuthorizationRegistration.
+// Đăng ký các chính sách xác thực và phân quyền dùng chung cho các tuyến API.
 using Microsoft.AspNetCore.Authorization;
 using PetSpa.SharedKernel.Application.Authentication;
 
@@ -12,6 +12,7 @@ public static class AuthorizationRegistration
     {
         return services.AddAuthorization(options =>
         {
+            // Tạo chính sách yêu cầu tài khoản hợp lệ và dùng mặc định cho API.
             var authenticatedAccount = new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .RequireAssertion(context => context.User.HasValidAccount())
@@ -21,26 +22,17 @@ public static class AuthorizationRegistration
             options.FallbackPolicy = authenticatedAccount;
             options.AddPolicy(AuthorizationPolicies.AuthenticatedAccount, authenticatedAccount);
 
-            options.AddPolicy(AuthorizationPolicies.StaffOnly, policy =>
-                policy.RequireAuthenticatedUser()
-                    .RequireAssertion(context => context.User.HasStaffRole()));
-
-            var frontDesk = new AuthorizationPolicyBuilder()
-                .RequireAuthenticatedUser()
-                .RequireAssertion(context => context.User.HasFrontDeskRole())
-                .Build();
-            options.AddPolicy(AuthorizationPolicies.CustomerManagement, frontDesk);
-            options.AddPolicy(AuthorizationPolicies.FrontDesk, frontDesk);
-
-            options.AddPolicy(AuthorizationPolicies.ResourceManager, policy =>
-                policy.RequireAuthenticatedUser()
-                    .RequireAssertion(context => context.User.HasStaffRole())
-                    .RequireRole(AccountRoles.Manager));
-
-            options.AddPolicy(AuthorizationPolicies.ManagerOrAdmin, policy =>
-                policy.RequireAuthenticatedUser()
-                    .RequireAssertion(context => context.User.HasStaffRole())
-                    .RequireRole(AccountRoles.Manager, AccountRoles.Admin));
+            // Mỗi chính sách dùng đúng helper mà service dùng, để tầng route và tầng nghiệp vụ không lệch nhau.
+            AddClaimsPolicy(options, AuthorizationPolicies.StaffOnly, user => user.HasStaffRole());
+            AddClaimsPolicy(options, AuthorizationPolicies.FrontDesk, user => user.HasFrontDeskRole());
+            AddClaimsPolicy(options, AuthorizationPolicies.CustomerManagement, user => user.HasFrontDeskRole());
+            AddClaimsPolicy(options, AuthorizationPolicies.Receptionist, user => user.IsReceptionist());
+            AddClaimsPolicy(options, AuthorizationPolicies.Manager, user => user.IsManager());
+            AddClaimsPolicy(options, AuthorizationPolicies.ManagerOrAdmin, user => user.CanManageStaff());
         });
     }
+
+    // Tạo chính sách yêu cầu tài khoản đã xác thực và thỏa điều kiện đọc từ claim.
+    private static void AddClaimsPolicy(AuthorizationOptions options, string name, Func<System.Security.Claims.ClaimsPrincipal, bool> allowed)
+        => options.AddPolicy(name, policy => policy.RequireAuthenticatedUser().RequireAssertion(context => allowed(context.User)));
 }

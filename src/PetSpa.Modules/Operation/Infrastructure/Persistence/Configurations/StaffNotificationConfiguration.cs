@@ -1,4 +1,4 @@
-// Cấu hình ánh xạ cơ sở dữ liệu cho StaffNotification.
+// Ánh xạ thông báo nội bộ của nhân viên sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -75,6 +75,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .HasConstraintName("fk_staff_notification_staff_assignment")
                 .OnDelete(DeleteBehavior.Restrict);
 
+            // Đăng ký chỉ mục phục vụ tra cứu hoặc áp dụng tính duy nhất.
             Builder.HasIndex(x => new { x.StaffAssignmentId, x.IsRead, x.CreatedAt });
             Builder.HasIndex(x => x.IdempotencyKey)
                 .IsUnique()

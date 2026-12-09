@@ -11,7 +11,7 @@ Backend quản lý spa thú cưng, xây dựng bằng ASP.NET Core Minimal APIs,
 | Resource | Danh mục, dịch vụ và tùy chọn dịch vụ | `resource` |
 | Booking | Tạo, tra cứu, cập nhật và theo dõi trạng thái lịch hẹn | `booking` |
 | Operation | Phòng, nhân viên, ca làm, phiên dịch vụ, phân công và thông báo | `operation` |
-| Billing | Mô hình hóa đơn, thanh toán và tra cứu hóa đơn nội bộ. API hóa đơn, thanh toán đang ở giai đoạn thiết kế | `billing` |
+| Billing | Lập và tra cứu hóa đơn, áp dụng giảm giá, ghi nhận thanh toán tiền mặt hoặc chuyển khoản | `billing` |
 
 ## Kiến trúc
 
@@ -31,13 +31,13 @@ src/
 │   └── Resource/
 └── PetSpa.SharedKernel/
 tests/
-├── PetSpa.AuthenticationSmokeTests/
-├── PetSpa.BookingProviderTests/
-└── PetSpa.OperationSmokeTests/
+├── PetSpa.ArchitectureTests/
+├── PetSpa.ServerTests/
+├── PetSpa.UnitTests/
+└── run-tests.ps1
 docs/
-├── api/
-├── architecture/
-├── guides/
+├── decisions.md
+├── wpf-client-contract.md
 └── plans/
 ```
 
@@ -55,7 +55,14 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    }
    ```
 
-2. Điền `ConnectionStrings:DefaultConnection` và `Jwt:SigningKey` (tối thiểu 32 byte) trong `src/PetSpa.Api/appsettings.json`. Biến môi trường của tiến trình có thể ghi đè giá trị trong tệp, ví dụ `Jwt__SigningKey`.
+2. Điền `ConnectionStrings:DefaultConnection` và `Jwt:SigningKey` (tối thiểu 32 byte). Nên để hai giá trị bí mật này trong user-secrets thay vì `appsettings.json`:
+
+   ```powershell
+   dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=...;Password=..." --project src/PetSpa.Api
+   dotnet user-secrets set "Jwt:SigningKey" "<chuỗi ngẫu nhiên ít nhất 32 byte>" --project src/PetSpa.Api
+   ```
+
+   Trên server, dùng biến môi trường (`ConnectionStrings__DefaultConnection`, `Jwt__SigningKey`) hoặc App Settings của Azure. `appsettings.json` đã bị Git bỏ qua, nhưng không nên giữ secret thật trong đó lâu dài.
 3. [Áp dụng migration](#khởi-tạo-cơ-sở-dữ-liệu) nếu cần sử dụng các API truy cập dữ liệu. `GET /health` có thể chạy trước bước này, miễn là ứng dụng đã có cấu hình kết nối và JWT hợp lệ.
 4. Khởi động ứng dụng.
 
@@ -63,17 +70,22 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    dotnet run --project src/PetSpa.Api/PetSpa.Api.csproj --launch-profile http
    ```
 
-5. Từ một cửa sổ PowerShell khác, kiểm tra API trả về `200 OK` và `{"status":"ok"}`.
+5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` chạy một truy vấn PostgreSQL với thời hạn 5 giây và trả `503` nếu kết nối hoặc truy vấn thất bại.
 
    ```powershell
    curl.exe -i http://localhost:5052/health
+   curl.exe -i http://localhost:5052/health/ready
    ```
+
+CORS chỉ cần cho client chạy trong trình duyệt; WPF không bị CORS chặn. Ở Development mọi nguồn đều được phép. Ở môi trường khác chỉ các nguồn trong `Cors:AllowedOrigins`.
+
+Mỗi phản hồi có header `X-Correlation-ID`, trùng với `traceId` trong ProblemDetails. Client có thể gửi header này để nối log WPF với log server. Ngoài Development, log ghi dạng JSON và mỗi dòng có `CorrelationId`. Log request chỉ gồm phương thức, đường dẫn, mã trạng thái và thời gian; không ghi body, query string, số điện thoại hay mật khẩu.
 
 Ở môi trường Development, mở Swagger UI tại `http://localhost:5052/swagger` hoặc lấy JSON OpenAPI tại `http://localhost:5052/openapi/v1.json`. WPF dùng `http://localhost:5052` làm URL gốc khi chạy cùng máy theo profile HTTP. Có thể thử các request bằng [PetSpa.Api.http](src/PetSpa.Api/PetSpa.Api.http).
 
 ## Khởi tạo cơ sở dữ liệu
 
-Bộ migration tạo sáu schema trong database mới và quản lý lịch sử riêng cho từng module. Database đã dùng bộ migration hiện hành có thể áp dụng tiếp các migration đang chờ. Với database dùng lịch sử từ trước khi gộp migration, xem [hướng dẫn Auth](docs/guides/auth.md#khởi-tạo-cơ-sở-dữ-liệu) để lên phương án chuyển dữ liệu.
+Bộ migration tạo sáu schema trong database mới và quản lý lịch sử riêng cho từng module. Database đã dùng bộ migration hiện hành có thể áp dụng tiếp các migration đang chờ. Nếu database dùng lịch sử từ trước khi gộp migration, sao lưu và kiểm tra phương án chuyển dữ liệu trên bản phục hồi trước khi chạy trên database đích.
 
 Nếu chưa có EF CLI, cài bằng `dotnet tool install --global dotnet-ef --version 10.0.13`. Chạy các lệnh sau với tài khoản PostgreSQL có quyền tạo schema và bảng. Booking chạy trước Operation vì migration Operation sử dụng bảng của Booking.
 
@@ -88,30 +100,68 @@ foreach ($module in 'Auth', 'Billing', 'Booking', 'Customer', 'Operation', 'Reso
 }
 ```
 
-Sau khi tạo schema, thiết lập tài khoản quản trị đầu tiên theo [hướng dẫn Auth](docs/guides/auth.md#khởi-tạo-cơ-sở-dữ-liệu). Các tài khoản còn lại dùng luồng cấp tài khoản nhân viên hoặc mã kích hoạt cho khách.
+### Tài khoản quản trị ban đầu
+
+- Nếu database đã có admin, thử `POST /api/auth/login` bằng tài khoản đó và xác nhận phản hồi `200` có `role: "admin"`.
+- Với database demo trống đã áp dụng migration, dùng [hướng dẫn nạp dữ liệu mẫu](tests/README.md#dữ-liệu-mẫu-để-thử-api-thủ-công) để tạo các tài khoản thử nghiệm. Với database dùng thật, người vận hành tạo hồ sơ `ADMIN` với trạng thái `ACTIVE` trong `operation.staff` và tài khoản tương ứng trong `petspa_auth.accounts` trong một giao dịch. Dùng truy vấn tham số hóa để lưu `staff_id`, `login_phone` đã chuẩn hóa và `password_hash` do `PasswordHasher<T>` của ASP.NET Core tạo từ mật khẩu riêng.
+
+## Cấu hình trên Azure App Service
+
+`dotnet publish` loại các tệp `appsettings*.json` khỏi gói API. Trong **App settings** của Web App, đặt `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Issuer`, `Jwt__Audience` và `Jwt__SigningKey`. Tạo khóa JWT ngẫu nhiên riêng có ít nhất 32 byte. Dùng `/health/ready` làm đường dẫn **Health check** của Azure.
 
 ## Kiểm thử
 
-Các bộ kiểm thử chạy bằng `dotnet run` với môi trường mặc định `Production`. Operation dùng kho dữ liệu mô phỏng. Hai bộ còn lại cần database PostgreSQL thử nghiệm trống, riêng cho mỗi lần chạy.
+Chạy từ thư mục gốc bằng PowerShell. Chế độ nhanh chạy Unit Test và Architecture Test, gồm ranh giới module và layer.
 
 ```powershell
-dotnet build PetSpa.slnx
-dotnet run --project tests/PetSpa.OperationSmokeTests
-
-$env:PETSPA_AUTH_TEST_CONNECTION = '<chuỗi kết nối DB thử Auth>'
-dotnet run --project tests/PetSpa.AuthenticationSmokeTests
-
-$env:PETSPA_BOOKING_TEST_CONNECTION = '<chuỗi kết nối DB thử Booking>'
-dotnet run --project tests/PetSpa.BookingProviderTests
+./tests/run-tests.ps1 -Quick
 ```
 
-Xem phạm vi của từng bộ trong [hướng dẫn kiểm thử](tests/README.md).
+Đặt `PETSPA_TEST_CONNECTION` trỏ đến database PostgreSQL thử nghiệm trống rồi chạy `./tests/run-tests.ps1` để chạy đủ tám hạng mục P0. Thêm `-Coverage` để ghi báo cáo độ bao phủ. Bộ test dùng xUnit v3 và chạy được bằng `dotnet test`. [Hướng dẫn kiểm thử](tests/README.md)
+
+## Định dạng lỗi
+
+Mọi lỗi 4xx và 5xx đều trả `application/problem+json` theo RFC 9457 với cùng một cấu trúc, ở mọi module:
+
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "detail": "Tên không được để trống.",
+  "code": "ValidationFailed",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "errors": { "fullName": ["Tên không được để trống."] }
+}
+```
+
+- `detail` là thông điệp tiếng Việt để hiển thị cho người dùng.
+- `code` là mã ổn định để client rẽ nhánh xử lý. Các giá trị: `ValidationFailed`, `InvalidTimeRange`, `Inactive`, `Unauthorized`, `Forbidden`, `ResourceNotFound`, `Conflict`, `Duplicate`, `Unprocessable`, `RateLimited`, `TemporaryFailure`, `InternalError`.
+- `errors` chỉ có khi lỗi gắn với trường cụ thể.
+- `traceId` dùng để đối chiếu log server.
+
+Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng trả 503 với `code` là `TemporaryFailure`.
+
+Body có trường ngoài hợp đồng, sai kiểu hoặc sai cú pháp JSON trả 400, và `errors` nêu tên trường bị từ chối.
+
+Về validation ở server:
+- Kiểm tra hình dạng dữ liệu (bắt buộc, độ dài, khoảng giá trị) viết bằng FluentValidation và gắn vào tuyến bằng `.WithValidation<TRequest>()`. Validator được đăng ký bằng `AddValidatorsFromAssemblyContaining`.
+- Kiểm tra cần dữ liệu trong database (trùng tên, trạng thái, khả dụng, chủ sở hữu) nằm trong service.
+
+Ở server, service trả `Result<T>` và endpoint gọi `ToHttpResult()` trong `PetSpa.SharedKernel.Http`. Lỗi tự tạo ở endpoint dùng `ApiProblems`. Không trả lỗi bằng `Results.BadRequest(new { message })` hay dictionary thô.
+
+## Hóa đơn và thanh toán
+
+- Lễ tân hoặc quản lý chốt lịch sang `COMPLETED` rồi gọi `POST /api/invoices` với `bookingId`. Gửi lại yêu cầu trả hóa đơn đang hiệu lực.
+- Quản lý đặt số tiền giảm qua `PUT /api/invoices/{id}/discount` khi hóa đơn còn `UNPAID`.
+- Lễ tân hoặc quản lý ghi nhận số tiền đã nhận qua `POST /api/invoices/{id}/payments`. Gửi cùng `Idempotency-Key` và nội dung khi cần thử lại. Giao dịch ghi thanh toán đồng thời chuyển hóa đơn và lịch sang `PAID`.
+- Tra cứu theo lịch, trạng thái và thời gian qua `GET /api/invoices`. Chi tiết dòng dịch vụ và khoản thu có tại `GET /api/invoices/{id}`.
 
 ## Tài liệu
 
-- [Hợp đồng OpenAPI](openapi.yaml) và [đối chiếu giữa API và sơ đồ](docs/api/api-alignment.md)
-- [Xác thực, phân quyền và tích hợp WPF](docs/guides/auth.md)
-- [Bàn giao Customer, Resource và Booking](docs/api/customer-resource-booking.md)
-- [Hướng dẫn chuyển đổi đường dẫn API cho client](docs/api/api-transition.md)
-- [Sơ đồ trình tự nghiệp vụ](docs/architecture/sequence-diagrams.md)
+- [Hợp đồng OpenAPI](openapi.yaml)
+- [Hợp đồng API cho client WPF](docs/wpf-client-contract.md): đăng nhập, lỗi, hỏi lại định kỳ với ETag, chống ghi trùng, phân trang và luồng quầy
+- [Tài khoản quản trị ban đầu](#tài-khoản-quản-trị-ban-đầu)
+- [Các quyết định lệch so với thiết kế gốc](docs/decisions.md)
 - [Các thay đổi API dự kiến](docs/plans/api-changes.md)
+- Thiết kế gốc (ERD, Quy tắc nghiệp vụ, Use Case, sơ đồ trình tự) nằm trong `docs/Base/`. Thư mục này chỉ lưu cục bộ, không đưa lên Git.

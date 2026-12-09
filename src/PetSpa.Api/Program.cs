@@ -1,4 +1,5 @@
-// Khởi tạo ứng dụng, dịch vụ và các endpoint API.
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PetSpa.Api.Composition;
 using PetSpa.Modules.Auth;
 using PetSpa.Modules.Billing;
@@ -6,75 +7,61 @@ using PetSpa.Modules.Booking;
 using PetSpa.Modules.Customer;
 using PetSpa.Modules.Operation;
 using PetSpa.Modules.Resource;
-using System.Text.Json.Serialization;
 
-var builder = WebApplication.CreateBuilder(args);
+PetSpaApplication.Build(WebApplication.CreateBuilder(args)).Run();
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
-    throw new InvalidOperationException("Set ConnectionStrings:DefaultConnection in appsettings.json or in the process environment.");
-
-// Register Modules DbContexts
-builder.Services.AddBillingModule(connectionString);
-builder.Services.AddBookingModule(connectionString);
-builder.Services.AddCustomerModule(connectionString);
-builder.Services.AddOperationModule(connectionString);
-builder.Services.AddResourceModule(connectionString);
-
-// Register Authentication Service 
-builder.Services.AddAuthModule(builder.Configuration, connectionString);
-
-//Register CORS (cross-origin system) to allow fetching api
-builder.Services.AddCors(options =>
+internal static class PetSpaApplication
 {
-    options.AddPolicy("AllowAll", policy =>
+    internal static WebApplication Build(WebApplicationBuilder builder)
     {
-        policy.AllowAnyHeader()
-              .AllowAnyMethod()
-              .AllowAnyOrigin();
-    });
-});
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("Set ConnectionStrings:DefaultConnection in appsettings.json or in the process environment.");
 
-builder.Services.AddPetSpaOpenApi();
+        builder.Services.AddBillingModule(connectionString);
+        builder.Services.AddBookingModule(connectionString);
+        builder.Services.AddCustomerModule(connectionString);
+        builder.Services.AddOperationModule(connectionString);
+        builder.Services.AddResourceModule(connectionString);
+        builder.Services.AddAuthModule(builder.Configuration, connectionString);
+        builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
+            "postgres", new PostgreSqlReadinessCheck(connectionString),
+            failureStatus: HealthStatus.Unhealthy, tags: null, timeout: TimeSpan.FromSeconds(5)));
 
+        builder.AddPetSpaObservability();
+        builder.Services.AddPetSpaCors(builder.Configuration, builder.Environment);
+        builder.Services.AddPetSpaErrorHandling();
+        builder.Services.AddPetSpaOpenApi();
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            // Từ chối trường ngoài hợp đồng thay vì bỏ qua im lặng (BR-GEN-06, BOOK-03).
+            options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+        });
 
-//serializer chuyển enum sang string để trả về cho FE, tránh trả về số
-builder.Services.ConfigureHttpJsonOptions(options =>
-{
-    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
-});
+        var app = builder.Build();
+        app.UsePetSpaObservability();
+        app.UsePetSpaErrorHandling();
+        if (app.Environment.IsDevelopment())
+        {
+            app.MapOpenApi().AllowAnonymous();
+            app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
+            app.UseSwaggerUI();
+        }
 
-var app = builder.Build();
+        app.UseHttpsRedirection();
+        app.UseCors(CorsRegistration.PolicyName);
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    // Adding Swagger and OpenAPI endpoints for testing API
-    app.MapOpenApi().AllowAnonymous();
-    app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
-    app.UseSwaggerUI();
+        app.MapHealthEndpoint();
+        app.MapAuthModuleEndpoint();
+        app.MapCustomerModuleEndpoint();
+        app.MapOperationModuleEndpoint();
+        app.MapResourceModuleEndpoint();
+        app.MapBookingModuleEndpoint();
+        app.MapBillingModuleEndpoint();
+        return app;
+    }
 }
-
-// Activate HTTPS
-app.UseHttpsRedirection();
-
-// Activate CORS
-app.UseCors("AllowAll");
-
-
-
-app.UseAuthentication();
-app.UseAuthorization();
-app.UseRateLimiter();
-
-app.MapHealthEndpoint();
-app.MapAuthModuleEndpoint();
-
-//Register EndpointMap
-app.MapCustomerModuleEndpoint();
-app.MapOperationModuleEndpoint();
-app.MapResourceModuleEndpoint();
-app.MapBookingModuleEndpoint();
-
-
-app.Run();

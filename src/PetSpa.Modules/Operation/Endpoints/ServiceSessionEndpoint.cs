@@ -1,4 +1,5 @@
-﻿// Định nghĩa các Minimal API endpoint cho phiên dịch vụ, phân công nhân viên và nhắc việc nội bộ.
+﻿// Đăng ký các tuyến HTTP và chính sách truy cập cho phiên dịch vụ.
+// Định nghĩa các Minimal API endpoint cho phiên dịch vụ, phân công nhân viên và nhắc việc nội bộ.
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -7,6 +8,8 @@ using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
+using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
 {
@@ -16,35 +19,42 @@ namespace PetSpa.Modules.Operation.Endpoints
         // Đăng ký các route phiên dịch vụ, phân công (OPS-07 -> OPS-07C) và bắt đầu thực hiện phiên (OPS-08).
         public static IEndpointRouteBuilder MapServiceSessionEndpoint(this IEndpointRouteBuilder app)
         {
-            var group = app.MapGroup("/api/service-sessions").WithTags("ServiceSession").RequireAuthorization();
+            var group = app.MapGroup("/api/service-sessions").WithTags("ServiceSession");
 
-            group.MapPost("", CreateGroupAsync).WithName("CreateServiceSessionGroup")
+            // Đăng ký tuyến bàn giao lịch hẹn và đọc nhóm phiên.
+            group.MapPost("", CreateGroupAsync).WithName("CreateServiceSessionGroup").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces<ServiceSessionGroupResponse>(StatusCodes.Status201Created).Produces<ServiceSessionGroupResponse>();
-            group.MapGet("/current", GetCurrentAsync).WithName("GetCurrentServiceSessionGroups")
-                .Produces<CurrentServiceSessionPage>();
-            group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization();
-            group.MapPut("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization();
-            group.MapPost("/{id:long}/start", StartServiceSessionAsync).WithName("StartServiceSession")
+            // OPS-22: quầy hỏi lại mỗi 15 giây; ETag giúp trả 304 khi nhóm phiên không đổi.
+            group.MapGet("/current", GetCurrentAsync).WithName("GetCurrentServiceSessionGroups").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<CurrentServiceSessionPage>().WithETag();
+            // Đăng ký các thao tác trong vòng đời một phiên.
+            group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapPut("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPost("/{id:long}/start", StartServiceSessionAsync).WithName("StartServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<ServiceSessionResponse>();
-            group.MapPost("/{id:long}/complete", CompleteServiceSessionAsync).WithName("CompleteServiceSession")
+            group.MapPost("/{id:long}/complete", CompleteServiceSessionAsync).WithName("CompleteServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<ServiceSessionResponse>();
-            group.MapDelete("/{id:long}", CancelServiceSessionAsync).WithName("CancelServiceSession")
+            group.MapDelete("/{id:long}", CancelServiceSessionAsync).WithName("CancelServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces(StatusCodes.Status204NoContent);
 
-            group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization();
-            group.MapPut("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization();
-            group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization();
+            // Đăng ký phân công, thay người và thu hồi phân công.
+            group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPut("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization(AuthorizationPolicies.FrontDesk);
 
-            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization();
+            // Đăng ký tuyến gửi nhắc việc cho nhân viên.
+            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization(AuthorizationPolicies.StaffOnly);
 
             return app;
         }
 
+        // Gửi kế hoạch phòng và khung giờ từng chi tiết để tạo nhóm phiên.
         private static async Task<IResult> CreateGroupAsync(
             [FromBody] CreateServiceSessionGroupRequest request, ServiceSessionGroupService service,
             ClaimsPrincipal currentUser, CancellationToken ct)
             => (await service.CreateAsync(request, currentUser, ct)).ToHttpResult();
 
+        // Đọc nhóm phiên dịch vụ đang được theo dõi theo trang.
         private static async Task<IResult> GetCurrentAsync(
             [FromQuery] long? afterBookingId, [FromQuery] int? pageSize, ServiceSessionGroupService service,
             ClaimsPrincipal currentUser, CancellationToken ct)
@@ -75,10 +85,12 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
             => (await service.StartAsync(id, currentUser, ct)).ToHttpResult();
 
+        // Yêu cầu ghi nhận hoàn tất phiên dịch vụ.
         private static async Task<IResult> CompleteServiceSessionAsync(
             [FromRoute] long id, ServiceSessionService service, ClaimsPrincipal currentUser, CancellationToken ct)
             => (await service.CompleteAsync(id, currentUser, ct)).ToHttpResult();
 
+        // Yêu cầu hủy phiên dịch vụ theo mã được gửi.
         private static async Task<IResult> CancelServiceSessionAsync(
             [FromRoute] long id, ServiceSessionService service, ClaimsPrincipal currentUser, CancellationToken ct)
             => (await service.CancelAsync(id, currentUser, ct)).ToHttpResult();

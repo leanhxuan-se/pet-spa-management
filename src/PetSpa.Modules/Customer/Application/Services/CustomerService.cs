@@ -1,7 +1,6 @@
-using FluentValidation;
+// Xử lý tra cứu và cập nhật hồ sơ khách hàng.
 using Mapster;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using PetSpa.Modules.Customer.Application.Abstractions;
 using PetSpa.Modules.Customer.Domain.Enums;
@@ -11,25 +10,29 @@ using PetSpa.Modules.Customer.Infrastructure.Persistence;
 using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
 using PetSpa.SharedKernel.Application.Abstractions;
 using CustomerTable = PetSpa.Modules.Customer.Domain.Entities.Customer;
+using PetSpa.SharedKernel.Domain;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Application.Services;
 
 internal sealed class CustomerService(
-    CustomerDbContext db,
-    IServiceProvider serviceProvider) : ICustomerService
+    CustomerDbContext db) : ICustomerService
 {
-    public async Task<Result<List<CustomerResponse>>> GetAsync(CancellationToken ct)
+    // Đọc danh sách hồ sơ khách hàng và chuyển sang dữ liệu phản hồi.
+    public async Task<Result<CursorPage<CustomerResponse>>> GetAsync(PageWindow window, CancellationToken ct)
     {
         var customers = await db.Customers.AsNoTracking()
             .Where(x => x.Status == CustomerStatus.ACTIVE)
+            .OrderBy(x => x.Id)
+            .Skip(window.Skip).Take(window.Take)
             .ProjectToType<CustomerResponse>()
             .ToListAsync(ct);
 
-        return customers.Count == 0
-            ? Result<List<CustomerResponse>>.NotFound("Customers not found")
-            : Result<List<CustomerResponse>>.Success(customers);
+        // Trang rỗng vẫn là kết quả hợp lệ (200 với items rỗng).
+        return Result<CursorPage<CustomerResponse>>.Success(CursorPaging.ToPage(customers, window));
     }
 
+    // Đọc khách hàng theo mã và trả kết quả tìm thấy.
     public async Task<Result<CustomerResponse>> GetByIdAsync(long id, CancellationToken ct)
     {
         var customer = await db.Customers.AsNoTracking()
@@ -42,13 +45,10 @@ internal sealed class CustomerService(
             : Result<CustomerResponse>.Success(customer);
     }
 
+    // Kiểm tra dữ liệu và lưu hồ sơ khách hàng mới.
     public async Task<Result<CustomerResponse>> CreateAsync(CreateCustomerRequest req, CancellationToken ct)
     {
-        var validator = serviceProvider.GetRequiredService<IValidator<CreateCustomerRequest>>();
-        var validation = await validator.ValidateAsync(req, ct);
-        if (!validation.IsValid)
-            return Result<CustomerResponse>.ValidationFailed(validation.ToDictionary());
-
+        // Chuẩn hóa thông tin liên hệ và tạo hồ sơ trước khi lưu.
         var customer = new CustomerTable
         {
             FullName = req.FullName.Trim(),
@@ -63,17 +63,15 @@ internal sealed class CustomerService(
         return await SaveAsync(customer, ct);
     }
 
+    // Cập nhật các trường được gửi và làm mới dấu quyền nếu trạng thái đổi.
     public async Task<Result<CustomerResponse>> UpdateAsync(long id, UpdateCustomerRequest req, CancellationToken ct)
     {
-        var validator = serviceProvider.GetRequiredService<IValidator<UpdateCustomerRequest>>();
-        var validation = await validator.ValidateAsync(req, ct);
-        if (!validation.IsValid)
-            return Result<CustomerResponse>.ValidationFailed(validation.ToDictionary());
-
+        // Đọc hồ sơ khách hàng cùng danh sách thú cưng.
         var customer = await db.Customers.Include(x => x.Pets).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (customer is null)
             return Result<CustomerResponse>.NotFound("Customer not found");
 
+        // Áp dụng các trường được gửi và đổi dấu quyền khi trạng thái thay đổi.
         customer.Gender = req.Gender ?? customer.Gender;
         customer.DateOfBirth = req.DateOfBirth ?? customer.DateOfBirth;
         if (req.Status is { } status && status != customer.Status)
@@ -83,16 +81,18 @@ internal sealed class CustomerService(
         }
         customer.FullName = req.FullName?.Trim() ?? customer.FullName;
         customer.Phone = req.Phone is null ? customer.Phone : CustomerContact.NormalizePhone(req.Phone);
-        customer.AvtURL = req.AvtURL?.Trim() ?? customer.AvtURL;
+        customer.AvatarUrl = req.AvatarUrl?.Trim() ?? customer.AvatarUrl;
         if (!string.IsNullOrWhiteSpace(req.Note))
             customer.Note = req.Note;
         if (req.HasEmail)
             customer.Email = CustomerContact.NormalizeEmail(req.Email);
+        // Ghi thời điểm sửa rồi lưu hồ sơ.
         customer.UpdatedAt = DateTime.UtcNow;
 
         return await SaveAsync(customer, ct);
     }
 
+    // Lưu hồ sơ, ánh xạ phản hồi và xử lý lỗi trùng thông tin liên hệ.
     private async Task<Result<CustomerResponse>> SaveAsync(CustomerTable customer, CancellationToken ct)
     {
         try

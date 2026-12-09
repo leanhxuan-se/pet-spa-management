@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu đầu vào CreateCategoryRequest.
+// Định nghĩa dữ liệu gửi lên khi tạo danh mục dịch vụ.
 using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Endpoints.Requests;

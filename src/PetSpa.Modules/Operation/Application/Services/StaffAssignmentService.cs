@@ -1,4 +1,4 @@
-// Dịch vụ nghiệp vụ phân công nhân viên (OPS-07, OPS-07A, OPS-07B).
+// Xử lý phân công, đổi và thu hồi người phụ trách phiên dịch vụ.
 using System.Security.Claims;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -214,12 +214,13 @@ namespace PetSpa.Modules.Operation.Application.Services
             }, ct);
         }
 
-        // Kiểm tra tổng hợp điều kiện nhận việc của nhân viên theo thời gian dự kiến của phiên.
+        // Kiểm tra nhân viên đang hoạt động, có ca bao phủ và không trùng phân công.
         private async Task<(Staff? Staff, Result<StaffAssignmentResponse>? Error)> ValidateStaffEligibilityAsync(
             ServiceSession session,
             long staffId,
             CancellationToken ct)
         {
+            // Kiểm tra phiên có đủ hai mốc giờ và khung giờ hợp lệ.
             if (!session.ExpectedStartAt.HasValue || !session.ExpectedFinishAt.HasValue)
             {
                 return (null, Result<StaffAssignmentResponse>.Conflict(
@@ -234,6 +235,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     "Khung giờ dự kiến của phiên dịch vụ không hợp lệ."));
             }
 
+            // Xác minh nhân viên tồn tại và còn hoạt động.
             var staff = await assignmentRepository.GetStaffByIdAsync(staffId, ct);
             if (staff is null)
             {
@@ -247,6 +249,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     $"Nhân viên '{staff.FullName}' hiện không ở trạng thái hoạt động ({staff.Status})."));
             }
 
+            // Yêu cầu khung giờ nằm trong cùng một ngày UTC.
             var startDate = DateOnly.FromDateTime(startUtc);
             var endDate = DateOnly.FromDateTime(endUtc);
             if (startDate != endDate)
@@ -255,6 +258,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     "Khung giờ phiên vượt qua ranh giới ngày nên không có ca làm việc bao phủ trọn phiên."));
             }
 
+            // Kiểm tra ca làm bao phủ trọn khung giờ của phiên.
             var hasShift = await assignmentRepository.HasCoveringShiftAsync(
                 staff.Id,
                 startDate,
@@ -267,6 +271,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     $"Nhân viên '{staff.FullName}' không có ca làm (SCHEDULED/WORKING) bao phủ trọn khoảng thời gian của phiên."));
             }
 
+            // Kiểm tra nhân viên không có phân công còn hiệu lực bị trùng giờ.
             var hasOverlap = await assignmentRepository.HasOverlappingActiveAssignmentAsync(
                 staff.Id,
                 startUtc,
@@ -282,6 +287,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return (staff, null);
         }
 
+        // Ánh xạ phân công, người phụ trách và dữ liệu phiên sang phản hồi.
         private static StaffAssignmentResponse ToResponse(
             StaffAssignment assignment,
             string staffName,
@@ -297,6 +303,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 assignment.ReplacedByAssignmentId,
                 notificationId);
 
+        // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
         private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
         {
             DateTimeKind.Utc => value,

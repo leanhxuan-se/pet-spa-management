@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Tạo hoặc hoàn tác schema vận hành với phòng, nhân viên, ca, phiên, phân công và thông báo.
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -9,12 +10,14 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class InitialOperation : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để tạo schema vận hành với phòng, nhân viên, ca, phiên, phân công và thông báo.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Tạo schema của module nếu cần.
             migrationBuilder.EnsureSchema(
                 name: "operation");
 
+            // Tạo các bảng, khóa chính và quan hệ theo thứ tự phụ thuộc.
             migrationBuilder.CreateTable(
                 name: "room",
                 schema: "operation",
@@ -208,6 +211,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            // Tạo các chỉ mục để tra cứu và áp dụng ràng buộc duy nhất.
             migrationBuilder.CreateIndex(
                 name: "IX_room_room_name",
                 schema: "operation",
@@ -325,9 +329,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                 columns: new[] { "staff_id", "shift_date" });
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho schema vận hành với phòng, nhân viên, ca, phiên, phân công và thông báo.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ các bảng phụ thuộc trước các bảng được tham chiếu.
             migrationBuilder.DropTable(
                 name: "staff_notification",
                 schema: "operation");

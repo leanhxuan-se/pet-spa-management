@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kiểm tra ranh giới module, layer và khai báo quyền của tuyến. Cấu hình chung ở tests/Directory.Build.props. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.13" />
+    <!-- Chỉ để build API và chép assembly các module vào thư mục test; mã test không dùng kiểu nào của API. -->
+    <ProjectReference Include="../../src/PetSpa.Api/PetSpa.Api.csproj" />
+  </ItemGroup>
+</Project>

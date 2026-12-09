@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể StaffAssignment và dữ liệu liên quan.
+﻿// Định nghĩa phân công nhân viên.
 
 
 namespace PetSpa.Modules.Operation.Domain.Entities

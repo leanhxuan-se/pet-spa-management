@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Tạo hoặc hoàn tác schema xác thực và bảng tài khoản đăng nhập.
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -9,12 +10,14 @@ namespace PetSpa.Modules.Auth.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class InitialAuth : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để tạo schema xác thực và bảng tài khoản đăng nhập.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Tạo schema của module nếu cần.
             migrationBuilder.EnsureSchema(
                 name: "petspa_auth");
 
+            // Tạo các bảng, khóa chính và quan hệ theo thứ tự phụ thuộc.
             migrationBuilder.CreateTable(
                 name: "accounts",
                 schema: "petspa_auth",
@@ -36,6 +39,7 @@ namespace PetSpa.Modules.Auth.Infrastructure.Persistence.Migrations
                     table.CheckConstraint("ck_accounts_profile", "(customer_id IS NOT NULL AND customer_id > 0 AND staff_id IS NULL) OR (staff_id IS NOT NULL AND staff_id > 0 AND customer_id IS NULL)");
                 });
 
+            // Tạo các chỉ mục để tra cứu và áp dụng ràng buộc duy nhất.
             migrationBuilder.CreateIndex(
                 name: "IX_accounts_customer_id",
                 schema: "petspa_auth",
@@ -58,9 +62,10 @@ namespace PetSpa.Modules.Auth.Infrastructure.Persistence.Migrations
                 unique: true);
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho schema xác thực và bảng tài khoản đăng nhập.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ bảng tài khoản đã được tạo.
             migrationBuilder.DropTable(
                 name: "accounts",
                 schema: "petspa_auth");

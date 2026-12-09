@@ -1,4 +1,4 @@
-﻿// Định nghĩa thực thể StaffShift và dữ liệu liên quan.
+﻿// Định nghĩa ca làm của nhân viên.
 using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Domain.Entities

@@ -1,3 +1,4 @@
+// Triển khai các thao tác truy vấn và ghi dữ liệu nhân viên qua EF Core.
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.Modules.Operation.Domain.Enums;
@@ -7,6 +8,8 @@ using Mapster;
 
 using Microsoft.EntityFrameworkCore;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
+using PetSpa.SharedKernel.Http;
 
 
 
@@ -16,13 +19,15 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     internal class StaffRepository(OperationDbContext db): IStaffRepository
     {
         
-        public async Task<List<StaffResponse>> GetAsync(CancellationToken ct)
-        {
-            var staffList = await db.Staffs
+        // Đọc một trang nhân viên theo mã tăng dần; đọc thêm một người để biết còn trang sau.
+        public Task<List<StaffResponse>> GetPageAsync(PageWindow window, CancellationToken ct)
+            => db.Staffs
+                .AsNoTracking()
+                .OrderBy(st => st.Id)
+                .Skip(window.Skip).Take(window.Take)
                 .ProjectToType<StaffResponse>()
                 .ToListAsync(ct);
-            return staffList;
-        }
+        // Đọc nhân viên theo mã và trả kết quả tìm thấy.
         public async Task<StaffResponse?> GetByIdAsync(long id, CancellationToken ct)
         {
             var staff = await db.Staffs
@@ -32,8 +37,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(ct);
             return staff;
         }
+        // Tạo và lưu nhân viên.
         public async Task<StaffResponse> CreateAsync(CreateStaffRequest request, CancellationToken ct)
         {
+            // Chuẩn hóa dữ liệu yêu cầu và khởi tạo hồ sơ nhân viên.
             var staff = new Staff
             {
                 FullName = request.FullName,
@@ -49,15 +56,19 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 Status = request.Status
             };
                 
+            // Lưu hồ sơ và chuyển sang dữ liệu phản hồi.
             db.Staffs.Add(staff);
             await db.SaveChangesAsync(ct);
             return staff.Adapt<StaffResponse>();
         }
+        // Cập nhật dữ liệu được gửi cho nhân viên.
         public async Task<StaffResponse?> UpdateAsync(long id, UpdateStaffRequest request, CancellationToken ct)
         {
+            // Tìm hồ sơ nhân viên cần sửa.
             var staff = await db.Staffs.Where(x => x.Id == id).FirstOrDefaultAsync(ct);
             if (staff is null)
                 return null;
+            // Áp dụng các trường được gửi và cập nhật dấu quyền khi cần.
             staff.FullName = request.FullName ?? staff.FullName;
             staff.Gender = request.Gender ?? staff.Gender;
             staff.DateOfBirth = request.DateOfBirth ?? staff.DateOfBirth;
@@ -68,32 +79,41 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             staff.AvatarUrl = request.AvatarUrl ?? staff.AvatarUrl;
             staff.Note = request.Note ?? staff.Note;
             UpdateAccess(staff, request.Role ?? staff.Role, request.Status ?? staff.Status);
+            // Lưu hồ sơ đã cập nhật và tạo phản hồi.
             await db.SaveChangesAsync(ct);
             return staff.Adapt<StaffResponse>();
         }
+        // Chuyển nhân viên sang không hoạt động và cập nhật dấu quyền.
         public async Task<StaffResponse?> DeleteAsync(long id, CancellationToken ct)
         {
+            // Tìm hồ sơ nhân viên cần vô hiệu hóa.
             var staff = await db.Staffs.Where(x => x.Id == id).FirstOrDefaultAsync(ct);
             if (staff is null)
                 return null;
+            // Chuyển hồ sơ sang không hoạt động và cập nhật dấu quyền.
             UpdateAccess(staff, staff.Role, StaffStatus.INACTIVE);
             await db.SaveChangesAsync(ct);
             return staff.Adapt<StaffResponse>();
         }
         
+        // Đổi vai trò hoặc trạng thái và làm mới dấu quyền để vô hiệu hóa quyền cũ.
         private static void UpdateAccess(Staff staff, StaffRole role, StaffStatus status)
         {
+            // Giữ dấu quyền hiện tại nếu vai trò và trạng thái không đổi.
             if (staff.Role == role && staff.Status == status)
                 return;
 
+            // Cập nhật thông tin quyền và tạo dấu mới.
             staff.Role = role;
             staff.Status = status;
             staff.AccessStamp = Guid.NewGuid();
         }
 
+        // Tìm nhân viên bận theo phân công hoặc rảnh theo ca làm và phân công.
         public Task<List<StaffResponse>> GetAvailabilityAsync(
             DateTime startUtc, DateTime? endUtc, bool available, CancellationToken ct)
         {
+            // Xác định nhân viên bận từ các phân công còn hiệu lực.
             var assignments = db.StaffAssignments.Where(assignment => assignment.IsActive
                 && (assignment.ServiceSession.Status == ServiceSessionStatus.WAITING
                     || assignment.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS));
@@ -104,11 +124,13 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     || (assignment.ServiceSession.ExpectedStartAt <= startUtc
                         && assignment.ServiceSession.ExpectedFinishAt > startUtc)).Select(assignment => assignment.StaffId);
 
+            // Trả danh sách bận hoặc tiếp tục kiểm tra ca làm cho danh sách rảnh.
             var staff = db.Staffs.AsNoTracking().Where(person => person.Status == StaffStatus.ACTIVE);
             if (!available)
                 return staff.Where(person => busyIds.Contains(person.Id)).OrderBy(person => person.Id)
                     .ProjectToType<StaffResponse>().ToListAsync(ct);
 
+            // Lọc nhân viên có ca bao phủ thời điểm hoặc khoảng giờ và không bận.
             var shifts = db.StaffShifts.Where(shift => shift.Status == StaffShiftStatus.WORKING);
             if (endUtc is { } endOfRange)
             {

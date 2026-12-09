@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho StaffAssignment.
+﻿// Ánh xạ phân công nhân viên sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -7,7 +7,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 {
     internal class StaffAssignmentConfiguration : IEntityTypeConfiguration<StaffAssignment>
     {
-        // Cấu hình ánh xạ thực thể phân công nhân viên vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho phân công nhân viên.
         public void Configure(EntityTypeBuilder<StaffAssignment> Builder)
         {
             // 1. Cấu hình tên bảng và ràng buộc nhất quán trạng thái hiệu lực.
@@ -41,6 +41,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
             Builder.Property(x => x.ServiceSessionId)
                 .HasColumnName("service_session_id");
 
+            // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
             Builder.HasOne(x => x.ServiceSession)
                 .WithMany(y => y.StaffAssignments)
                 .HasForeignKey(z => z.ServiceSessionId)

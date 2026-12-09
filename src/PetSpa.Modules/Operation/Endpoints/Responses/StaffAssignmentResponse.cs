@@ -1,4 +1,4 @@
-// Dữ liệu phản hồi thông tin phân công nhân viên trên phiên dịch vụ.
+// Định nghĩa dữ liệu phân công nhân viên trả về cho bên gọi.
 namespace PetSpa.Modules.Operation.Endpoints.Responses
 {
     internal record StaffAssignmentResponse(

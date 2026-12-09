@@ -1,9 +1,11 @@
-// Đăng ký và kết nối các thành phần của ResourceModule.
+// Đăng ký cơ sở dữ liệu và các thành phần của module danh mục dịch vụ.
+using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Services;
+using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Endpoints;
 using PetSpa.Modules.Resource.Infrastructure.Persistence;
 using PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
@@ -34,12 +36,14 @@ public static class ResourceModule
         services.AddScoped<ServiceCatalogService>();
         services.AddScoped<ServiceOptionService>();
         services.AddScoped<IResourceModule, ResourceModuleContract>();
+        services.AddValidatorsFromAssemblyContaining<SaveServiceOptionRequestValidator>();
         return services;
     }
 
     // Đăng ký các endpoint của module danh mục dịch vụ.
     public static IEndpointRouteBuilder MapResourceModuleEndpoint(this IEndpointRouteBuilder app)
     {
+        // Gắn riêng các nhóm tuyến danh mục, dịch vụ và tùy chọn.
         app.MapCategoryEndpoints();
         app.MapServiceEndpoints();
         app.MapServiceOptionEndpoints();

@@ -1,4 +1,4 @@
-﻿// Định nghĩa hợp đồng hoặc kết quả dùng chung: IPetServices.
+﻿// Khai báo các thao tác đọc và xử lý hồ sơ thú cưng cho tầng gọi.
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.Modules.Customer.Endpoints.Requests;
@@ -7,7 +7,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
 {
     public interface IPetServices
     {
-        // Tìm đối tượng theo mã.
+        // Đọc thú cưng theo mã và trả kết quả tìm thấy.
         Task<Result<PetResponse>> GetByIdAsync(
             long id, 
             CancellationToken ct);
@@ -17,12 +17,12 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             long id, 
             CancellationToken ct);
 
-        // Tạo đối tượng mới.
+        // Tạo và lưu thú cưng.
         Task<Result<PetResponse>> CreateAsync(
             CreatePetRequest req, 
             CancellationToken ct);
 
-        // Cập nhật đối tượng.
+        // Cập nhật dữ liệu được gửi cho thú cưng.
         Task<Result<PetResponse>> UpdateAsync(
             long id, 
             UpdatePetRequest req, 

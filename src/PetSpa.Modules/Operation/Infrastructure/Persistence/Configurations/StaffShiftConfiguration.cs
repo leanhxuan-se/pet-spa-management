@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho StaffShift.
+﻿// Ánh xạ ca làm của nhân viên sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 {
     internal class StaffShiftConfiguration : IEntityTypeConfiguration<StaffShift>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho ca làm của nhân viên.
         public void Configure(EntityTypeBuilder<StaffShift> Builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -38,6 +38,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
             Builder.Property(x => x.StaffId)
                 .HasColumnName("staff_id");
 
+            // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
             Builder.HasOne(x => x.Staff)
                 .WithMany(y => y.StaffShifts)
                 .HasForeignKey(z => z.StaffId)

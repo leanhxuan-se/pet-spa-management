@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Staff.
+﻿// Ánh xạ nhân viên sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 {
     internal class StaffConfiguration : IEntityTypeConfiguration<Staff>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho nhân viên.
         public void Configure(EntityTypeBuilder<Staff> Builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.

@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho Pet.
+﻿// Ánh xạ thú cưng sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Customer.Domain.Entities;
@@ -10,7 +10,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
     {
         public const int NameMaxLength = 100;
 
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho thú cưng.
         public void Configure(EntityTypeBuilder<Pet> builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -24,14 +24,14 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
             builder.HasKey(x => x.Id);
 
             // 3. Cấu hình các cột và kiểu dữ liệu.
-            builder.Property(x => x.CustomersId)
+            builder.Property(x => x.CustomerId)
                 .HasColumnName("customer_id");
 
 
-            // Create 1 : N relationship Customer : Pet
+            // Khai báo quan hệ một khách hàng có nhiều thú cưng.
             builder.HasOne(x => x.Customer)
                 .WithMany(y => y.Pets)
-                .HasForeignKey(z => z.CustomersId)
+                .HasForeignKey(z => z.CustomerId)
                 .HasConstraintName("fk_pet_customer")
                 .OnDelete(DeleteBehavior.Restrict);
 

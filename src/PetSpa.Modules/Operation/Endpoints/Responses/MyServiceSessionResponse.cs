@@ -1,4 +1,4 @@
-// Dữ liệu phản hồi một phiên dịch vụ đang được giao cho nhân viên đăng nhập (OPS-11).
+// Định nghĩa dữ liệu trả về cho phiên dịch vụ có phân công còn hiệu lực của nhân viên.
 using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses

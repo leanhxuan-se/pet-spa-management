@@ -1,4 +1,4 @@
-// Khai báo hợp đồng truy xuất dữ liệu thông báo nội bộ cho nhân viên.
+// Khai báo các thao tác truy vấn và ghi dữ liệu thông báo nội bộ của nhân viên mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 

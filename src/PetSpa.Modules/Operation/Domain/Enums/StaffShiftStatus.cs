@@ -1,4 +1,4 @@
-﻿// Định nghĩa các giá trị StaffShiftStatus.
+﻿// Khai báo các trạng thái được lưu cho ca làm của nhân viên.
 namespace PetSpa.Modules.Operation.Domain.Enums;
 
 public enum StaffShiftStatus

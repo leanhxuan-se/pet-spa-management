@@ -1,4 +1,4 @@
-// Đăng ký và kết nối các thành phần của OperationModule.
+// Đăng ký cơ sở dữ liệu và các thành phần của module vận hành.
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Operation.Infrastructure.Persistence;
@@ -30,6 +30,7 @@ public static class OperationModule
             });
         });
 
+        // Đăng ký repository, dịch vụ hoặc hợp đồng nghiệp vụ vào bộ chứa phụ thuộc.
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IStaffShiftRepository, StaffShiftRepository>();
         services.AddScoped<IRoomRepository, RoomRepository>();
@@ -47,9 +48,8 @@ public static class OperationModule
         return services;
     }
      // Đăng ký các endpoint của module vận hành.
-     public static IEndpointRouteBuilder MapOperationModuleEndpoint(this IEndpointRouteBuilder app) // Register Operation's Endpoints
+     public static IEndpointRouteBuilder MapOperationModuleEndpoint(this IEndpointRouteBuilder app) // Gắn nhóm tuyến phòng, nhân viên, ca làm, phiên và thông báo.
     {
-        //...
 
         app.MapRoomEndpoint();
         app.MapStaffEndpoint();

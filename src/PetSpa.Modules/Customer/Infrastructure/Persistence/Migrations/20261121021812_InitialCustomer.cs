@@ -1,4 +1,5 @@
-﻿using System;
+﻿// Tạo hoặc hoàn tác schema khách hàng với hồ sơ khách và thú cưng.
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
@@ -9,12 +10,14 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
     /// <inheritdoc />
     public partial class InitialCustomer : Migration
     {
-        /// <inheritdoc />
+        /// <summary>Áp dụng migration để tạo schema khách hàng với hồ sơ khách và thú cưng.</summary>
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Tạo schema của module nếu cần.
             migrationBuilder.EnsureSchema(
                 name: "customer");
 
+            // Tạo các bảng, khóa chính và quan hệ theo thứ tự phụ thuộc.
             migrationBuilder.CreateTable(
                 name: "customer",
                 schema: "customer",
@@ -72,6 +75,7 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
+            // Tạo các chỉ mục để tra cứu và áp dụng ràng buộc duy nhất.
             migrationBuilder.CreateIndex(
                 name: "IX_customer_email",
                 schema: "customer",
@@ -93,9 +97,10 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Migrations
                 column: "customer_id");
         }
 
-        /// <inheritdoc />
+        /// <summary>Hoàn tác migration cho schema khách hàng với hồ sơ khách và thú cưng.</summary>
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Gỡ các bảng phụ thuộc trước các bảng được tham chiếu.
             migrationBuilder.DropTable(
                 name: "pet",
                 schema: "customer");

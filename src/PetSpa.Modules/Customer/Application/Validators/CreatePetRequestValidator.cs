@@ -1,3 +1,4 @@
+// Khai báo quy tắc kiểm tra dữ liệu khi tạo hồ sơ thú cưng.
 using FluentValidation;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
@@ -6,9 +7,11 @@ namespace PetSpa.Modules.Customer.Application.Validators;
 
 public sealed class CreatePetRequestValidator : AbstractValidator<CreatePetRequest>
 {
+    // Đăng ký các quy tắc kiểm tra từng trường của yêu cầu.
     public CreatePetRequestValidator()
     {
-        RuleFor(x => x.CustomersId).GreaterThan(0).WithMessage("ID khách hàng phải là số dương.");
+        // Khai báo quy tắc riêng cho từng trường dữ liệu.
+        RuleFor(x => x.CustomerId).GreaterThan(0).WithMessage("ID khách hàng phải là số dương.");
         RuleFor(x => x.Name == null ? null : x.Name.Trim())
             .NotEmpty().WithMessage("Tên pet không được để trống.")
             .MaximumLength(PetConfiguration.NameMaxLength).WithMessage("Tên pet tối đa 100 ký tự.")

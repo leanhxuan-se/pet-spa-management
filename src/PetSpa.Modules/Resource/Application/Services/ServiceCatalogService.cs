@@ -1,32 +1,32 @@
-// Xử lý nghiệp vụ và cung cấp dịch vụ ServiceCatalogService.
+// Xử lý quản lý các dịch vụ trong từng danh mục.
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
-using PetSpa.Modules.Resource.Application.Validators;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
 public class ServiceCatalogService(IServiceRepository repository, ICategoryRepository categories)
 {
-    // Chuyển đối tượng sang DTO.
+    // Chuyển dữ liệu dịch vụ trong danh mục sang DTO cho tầng gọi.
     private static ServiceDto ToDto(Service service)
         => new(service.Id, service.CategoryId, service.ServiceName, service.Description, service.Status);
 
-    // Lấy danh sách đối tượng.
+    // Đọc danh sách dịch vụ trong danh mục.
     public async Task<ResourceResult<IReadOnlyList<ServiceDto>>> ListAsync(
-        long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false)
+        long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false, PageWindow? window = null)
     {
         if (categoryId.HasValue && await categories.GetByIdAsync(categoryId.Value, ct) is null)
             return ResourceResult<IReadOnlyList<ServiceDto>>.NotFound("Không tìm thấy danh mục.");
 
         // 1. Lấy thông tin dịch vụ.
-        var services = await repository.ListAsync(categoryId, keyword, ct, activeOnly);
+        var services = await repository.ListAsync(categoryId, keyword, ct, activeOnly, window);
         // 2. Trả kết quả xử lý.
         return ResourceResult<IReadOnlyList<ServiceDto>>.Success(services.Select(ToDto).ToList());
     }
 
-    // Tìm đối tượng theo mã.
+    // Đọc dịch vụ trong danh mục theo mã và trả kết quả tìm thấy.
     public async Task<ResourceResult<ServiceDto>> GetByIdAsync(long id, CancellationToken ct)
     {
         var service = await repository.GetByIdAsync(id, ct);
@@ -35,15 +35,12 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
             : ResourceResult<ServiceDto>.Success(ToDto(service));
     }
 
-    // Tạo đối tượng mới.
+    // Tạo và lưu dịch vụ trong danh mục.
     public async Task<ResourceResult<ServiceDto>> CreateAsync(
         long categoryId, string serviceName, string? description, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = ResourceValidation.NameAndStatus(serviceName, "ServiceName", 150, status);
-        ResourceValidation.ParentId(categoryId, "CategoryId", errors);
-        if (errors.Count > 0)
-            return ResourceResult<ServiceDto>.Invalid(errors);
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
+        // Xác minh danh mục cha và tên dịch vụ trong danh mục.
         if (await categories.GetByIdAsync(categoryId, ct) is null)
             return ResourceResult<ServiceDto>.NotFound("Không tìm thấy danh mục.");
         // 2. Kiểm tra tên đã tồn tại.
@@ -64,16 +61,11 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
         return ResourceResult<ServiceDto>.Success(ToDto(service));
     }
 
-    // Cập nhật đối tượng.
+    // Cập nhật dữ liệu được gửi cho dịch vụ trong danh mục.
     public async Task<ResourceResult<ServiceDto>> UpdateAsync(
         long id, long categoryId, string serviceName, string? description, ResourceStatus status, CancellationToken ct)
     {
-        // 1. Kiểm tra dữ liệu đầu vào.
-        var errors = ResourceValidation.NameAndStatus(serviceName, "ServiceName", 150, status);
-        ResourceValidation.ParentId(categoryId, "CategoryId", errors);
-        if (errors.Count > 0)
-            return ResourceResult<ServiceDto>.Invalid(errors);
-
+        // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         // 2. Lấy thông tin dịch vụ.
         var service = await repository.GetByIdAsync(id, ct);
         if (service is null)
@@ -97,7 +89,7 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
         return ResourceResult<ServiceDto>.Success(ToDto(service));
     }
 
-    // Xóa đối tượng.
+    // Yêu cầu chuyển sang không hoạt động cho dịch vụ trong danh mục.
     public async Task<ResourceResult<bool>> DeleteAsync(long id, CancellationToken ct)
     {
         // 1. Lấy thông tin dịch vụ.

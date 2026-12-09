@@ -1,34 +1,56 @@
-﻿using System.Security.Claims;
+﻿// Đăng ký các tuyến HTTP và chính sách truy cập cho phòng dịch vụ.
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
 using PetSpa.Modules.Operation.Endpoints.Requests;
+using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
+using PetSpa.Modules.Operation.Endpoints.Responses;
 
 namespace PetSpa.Modules.Operation.Endpoints
 {
     internal static class RoomEndpoint
     {
+        // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho phòng dịch vụ.
         public static IEndpointRouteBuilder MapRoomEndpoint(this IEndpointRouteBuilder app)
         {
-            var group = app.MapGroup("/api/room").WithTags("Room");
-
-            group.MapGet("", GetRoomsAsync).WithName("GetRooms").RequireAuthorization();
-            group.MapPost("", CreateRoomAsync).WithName("CreateRoom").RequireAuthorization();
-            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom").RequireAuthorization();
-            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization();
-            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization();
-
+            MapRoomRoutes(app.MapGroup("/api/rooms").WithTags("Room"), nameSuffix: string.Empty);
+            // Route số ít cũ, giữ trong thời gian client chuyển sang /api/rooms.
+            MapRoomRoutes(app.MapGroup("/api/room").WithTags("Room").AsDeprecatedAlias("/api/rooms"), nameSuffix: "Legacy");
             return app;
         }
 
+        // Đăng ký các tuyến phòng trên một nhóm; tên route có hậu tố để alias không trùng tên với route chính.
+        private static void MapRoomRoutes(RouteGroupBuilder group, string nameSuffix)
+        {
+            // Đăng ký các tuyến xem, tạo và cập nhật phòng.
+            group.MapGet("", GetRoomsAsync).WithName("GetRooms" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<CursorPage<RoomResponse>>().ProducesValidationProblem();
+            group.MapPost("", CreateRoomAsync).WithName("CreateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
+            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
+            // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
+            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
+        }
+
+        // Đọc danh sách phòng dịch vụ.
         public async static Task<IResult> GetRoomsAsync(
+            string? cursor,
+            int? pageSize,
             RoomService service,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
-        => (await service.GetAllRoom(currentUser, ct)).ToHttpResult();
+        {
+            if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+                return ApiProblems.Validation(errors);
 
+            return (await service.GetAllRoom(window, currentUser, ct)).ToHttpResult();
+        }
+
+        // Chuyển yêu cầu HTTP đến nghiệp vụ tạo phòng dịch vụ.
         public async static Task<IResult> CreateRoomAsync(
             CreateRoomRequest req,
             RoomService service,
@@ -36,6 +58,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.CreateRoom(req, currentUser, ct)).ToHttpResult();
 
+        // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật phòng dịch vụ.
         public async static Task<IResult> UpdateRoomAsync(
             long id,
             UpdateRoomRequest req,
@@ -46,6 +69,7 @@ namespace PetSpa.Modules.Operation.Endpoints
 
        
 
+        // Tra phòng trống tại thời điểm hiện tại hoặc trong khoảng giờ yêu cầu.
         private static async Task<IResult> GetAvailableRoomsAsync(
             [FromQuery] DateTime? startTime,
             [FromQuery] DateTime? endTime,
@@ -54,6 +78,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.GetAvailableRoomsAsync(startTime, endTime, currentUser, ct)).ToHttpResult();
 
+        // Tra phòng không khả dụng tại thời điểm hiện tại hoặc trong khoảng giờ yêu cầu.
         private static async Task<IResult> GetUnavailableRoomsAsync(
             [FromQuery] DateTime? startTime,
             [FromQuery] DateTime? endTime,

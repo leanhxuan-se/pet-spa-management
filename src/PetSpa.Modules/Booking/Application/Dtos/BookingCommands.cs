@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu trao đổi BookingCommands.
+// Định nghĩa dữ liệu yêu cầu tạo, sửa và chuyển trạng thái lịch hẹn.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Booking.Domain.Enums;
 

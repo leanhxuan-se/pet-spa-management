@@ -1,3 +1,4 @@
+// Đăng ký các tuyến để nhân viên xem ca làm, phiên được giao và thông báo của mình.
 // Định nghĩa các Minimal API endpoint cá nhân (/api/me) cho nhân viên đang đăng nhập.
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
@@ -5,24 +6,36 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
+using PetSpa.Modules.Operation.Endpoints.Responses;
+using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Endpoints
 {
     // Gom nhóm các endpoint /api/me dùng chung cho OPS-07C và OPS-11.
     internal static class MeEndpoint
     {
-        // Đăng ký các route tải phiên được giao, tải thông báo và đánh dấu đã đọc của nhân viên.
+        // Đăng ký các route đọc dữ liệu cá nhân và đánh dấu thông báo đã đọc.
         public static IEndpointRouteBuilder MapMeEndpoint(this IEndpointRouteBuilder app)
         {
             var group = app.MapGroup("/api/me").WithTags("Me");
 
-            group.MapGet("/service-sessions", GetMyServiceSessionsAsync).WithName("GetMyServiceSessions").RequireAuthorization();
-            group.MapGet("/staff-Shifts", GetMyStaffShiftsAsync).WithName("GetMyStaffShifts").RequireAuthorization();
-            group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization();
-            group.MapPut("/notifications/{id:long}/read", MarkNotificationAsReadAsync).WithName("MarkMyNotificationAsRead").RequireAuthorization();
+            group.MapGet("/staff-shifts", GetMyStaffShiftsAsync).WithName("GetMyStaffShifts").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .Produces<IReadOnlyList<StaffShiftResponse>>();
+            group.MapGet("/service-sessions", GetMyServiceSessionsAsync).WithName("GetMyServiceSessions").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            // OPS-17/21: nhân viên hỏi lại mỗi 30 giây; ETag giúp trả 304 khi không có thông báo mới.
+            group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .WithETag();
+            group.MapPut("/notifications/{id:long}/read", MarkNotificationAsReadAsync).WithName("MarkMyNotificationAsRead").RequireAuthorization(AuthorizationPolicies.StaffOnly);
 
             return app;
         }
+
+        private static async Task<IResult> GetMyStaffShiftsAsync(
+            StaffShiftService service,
+            ClaimsPrincipal currentUser,
+            CancellationToken ct)
+            => (await service.GetMyStaffShiftsAsync(currentUser, ct)).ToHttpResult();
 
         // OPS-11: Lấy danh sách phiên dịch vụ có phân công còn hiệu lực của nhân viên đăng nhập.
         private static async Task<IResult> GetMyServiceSessionsAsync(

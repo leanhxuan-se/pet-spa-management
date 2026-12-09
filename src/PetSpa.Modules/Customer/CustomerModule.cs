@@ -1,4 +1,4 @@
-// Đăng ký và kết nối các thành phần của CustomerModule.
+// Đăng ký cơ sở dữ liệu và các thành phần của module khách hàng và thú cưng.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Modules.Customer.Infrastructure.Persistence;
@@ -28,16 +28,15 @@ public static class CustomerModule
 
                 npgsql.MigrationsAssembly("PetSpa.Modules.Customer");
 
-                // Seperate migrations history
+                // Ghi lịch sử migration riêng trong schema của module.
                 npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "customer");
             });
         });
-        // Find UpdateCustomerRequestValidator and regis all the class that inherit AbstractValidator<T>
+        // Tự động đăng ký các bộ kiểm tra dữ liệu trong module khách hàng.
         services.AddValidatorsFromAssemblyContaining<UpdateCustomerRequestValidator>(includeInternalTypes: true);
         // 2. Đăng ký các dịch vụ cần sử dụng.
 
         // Đăng ký các interface và dịch vụ liên quan đến CustomerModule
-        services.AddScoped<ICustomerContract, CustomerContract>();
         services.AddScoped<IPetServices, PetServices>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ICustomerAuthProfiles, CustomerAuthProfiles>();
@@ -46,9 +45,8 @@ public static class CustomerModule
     }
 
     // Đăng ký các endpoint của module khách hàng.
-    public static IEndpointRouteBuilder MapCustomerModuleEndpoint(this IEndpointRouteBuilder app) // Register Module's Endpoints
+    public static IEndpointRouteBuilder MapCustomerModuleEndpoint(this IEndpointRouteBuilder app) // Gắn các tuyến khách hàng và thú cưng.
     {
-        //....
         app.MapCustomerEndpoint();
         app.MapPetEndpoint();
 

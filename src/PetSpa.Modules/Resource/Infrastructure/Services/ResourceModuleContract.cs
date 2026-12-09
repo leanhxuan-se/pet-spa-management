@@ -1,7 +1,8 @@
-// Xử lý nghiệp vụ và cung cấp dịch vụ ResourceModuleContract.
+// Xử lý tra tùy chọn có thể đặt và mô tả dịch vụ cho các module khác.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Resource.Contracts;
 using PetSpa.Modules.Resource.Infrastructure.Persistence;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Services;
 
@@ -21,6 +22,7 @@ public sealed class ResourceModuleContract(ResourceDbContext db) : IResourceModu
             })
             .ToListAsync(ct);
 
+    // Đọc mô tả tùy chọn đã được tham chiếu, kể cả tùy chọn ngừng hoạt động.
     public async Task<IReadOnlyList<ServiceOptionDescription>> GetServiceOptionDescriptionsAsync(
         IReadOnlyCollection<long> ids, CancellationToken ct)
         => await db.ServiceOptions.AsNoTracking()

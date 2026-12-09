@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit test không cần database: validator, ánh xạ lỗi, quy tắc miền. Cấu hình chung ở tests/Directory.Build.props. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.13" />
+    <ProjectReference Include="../../src/PetSpa.Modules/Auth/PetSpa.Modules.Auth.csproj" />
+    <ProjectReference Include="../../src/PetSpa.Modules/Billing/PetSpa.Modules.Billing.csproj" />
+    <ProjectReference Include="../../src/PetSpa.Modules/Booking/PetSpa.Modules.Booking.csproj" />
+    <ProjectReference Include="../../src/PetSpa.Modules/Customer/PetSpa.Modules.Customer.csproj" />
+    <ProjectReference Include="../../src/PetSpa.Modules/Operation/PetSpa.Modules.Operation.csproj" />
+    <ProjectReference Include="../../src/PetSpa.Modules/Resource/PetSpa.Modules.Resource.csproj" />
+    <ProjectReference Include="../../src/PetSpa.SharedKernel/PetSpa.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

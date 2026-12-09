@@ -1,4 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cung cấp các kiểu kết quả và hợp đồng xác thực dùng chung. -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -6,8 +7,19 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- Khai báo các gói NuGet cần dùng. -->
   <ItemGroup>
-    <PackageReference Include="FluentValidation" Version="12.1.1" />
+    <PackageReference Include="FluentValidation" Version="12.2.0" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
+  </ItemGroup>
+
+  <!-- Dùng kiểu HTTP của ASP.NET Core để mọi module trả lỗi cùng một định dạng. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PetSpa.UnitTests" />
   </ItemGroup>
 
 </Project>

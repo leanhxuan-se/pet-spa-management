@@ -1,3 +1,4 @@
+// Đăng ký cơ sở dữ liệu và các thành phần của module xác thực.
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -23,9 +24,11 @@ namespace PetSpa.Modules.Auth;
 
 public static class AuthModule
 {
+    // Đăng ký DbContext và các dịch vụ cần dùng cho module xác thực.
     public static IServiceCollection AddAuthModule(
         this IServiceCollection services, IConfiguration configuration, string connectionString)
     {
+        // Đăng ký DbContext, dịch vụ đăng nhập, bộ băm mật khẩu và bảo vệ mã kích hoạt.
         services.AddDbContext<AuthDbContext>(options => options.UseNpgsql(connectionString, postgres =>
             postgres.MigrationsHistoryTable("__EFMigrationsHistory", AuthDbContext.Schema)));
         services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
@@ -36,14 +39,18 @@ public static class AuthModule
         services.AddSingleton<ActivationTokens>();
         services.AddDataProtection().SetApplicationName("PetSpa");
 
+        // Đọc và kiểm tra cấu hình JWT ngay khi ứng dụng khởi động.
         services.AddOptions<JwtOptions>().Bind(configuration.GetSection("Jwt"))
             .Validate(o => !string.IsNullOrWhiteSpace(o.Issuer) && !string.IsNullOrWhiteSpace(o.Audience),
                 "Jwt:Issuer and Jwt:Audience are required.")
             .Validate(o => o.AccessTokenMinutes > 0, "Jwt:AccessTokenMinutes must be positive.")
             .Validate(o => !string.IsNullOrWhiteSpace(o.SigningKey) && Encoding.UTF8.GetByteCount(o.SigningKey) >= 32,
                 "Jwt:SigningKey must contain at least 32 bytes.")
+            .Validate(o => o.SigningKey != "<replace-with-a-secret-of-at-least-32-bytes>",
+                "Jwt:SigningKey must use a generated secret.")
             .ValidateOnStart();
 
+        // Cấu hình xác thực JWT và kiểm tra lại phiên với dữ liệu tài khoản.
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<IOptions<JwtOptions>>((bearer, configured) =>
@@ -76,7 +83,7 @@ public static class AuthModule
                                 !await login.ValidateAsync(context.Principal, context.HttpContext.RequestAborted))
                                 context.Fail("Account or session is invalid.");
                         }
-                        catch (NpgsqlException)
+                        catch (Exception exception) when (IsDatabaseUnavailable(exception))
                         {
                             context.HttpContext.Items[typeof(NpgsqlException)] = true;
                             context.Fail("Account validation is temporarily unavailable.");
@@ -94,6 +101,7 @@ public static class AuthModule
                 };
             });
 
+        // Giới hạn tần suất đăng nhập và đăng ký theo địa chỉ IP.
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -104,9 +112,15 @@ public static class AuthModule
         return services.AddAuthPolicies();
     }
 
+    internal static bool IsDatabaseUnavailable(Exception exception) =>
+        exception is NpgsqlException ||
+        (exception is DbUpdateException or InvalidOperationException && exception.InnerException is NpgsqlException);
+
+    // Áp dụng giới hạn theo địa chỉ IP kết nối và số yêu cầu trong mỗi cửa sổ.
     private static RateLimitPartition<string> LimitByIp(HttpContext context, int limit) =>
         RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) });
 
+    // Gắn các nhóm tuyến API của module xác thực.
     public static IEndpointRouteBuilder MapAuthModuleEndpoint(this IEndpointRouteBuilder app) => app.MapAuthEndpoints();
 }

@@ -1,4 +1,4 @@
-// Cài đặt truy xuất dữ liệu EF Core cho thông báo nội bộ nhân viên.
+// Triển khai các thao tác truy vấn và ghi dữ liệu thông báo nội bộ của nhân viên qua EF Core.
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;

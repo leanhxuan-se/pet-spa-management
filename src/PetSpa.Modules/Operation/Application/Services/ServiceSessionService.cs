@@ -1,4 +1,4 @@
-﻿// Dịch vụ nghiệp vụ xử lý phiên dịch vụ (OPS-06A, OPS-07C chi tiết phiên, OPS-08, OPS-11).
+﻿// Xử lý tra cứu, lên lịch và đồng bộ trạng thái phiên dịch vụ.
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.Modules.Booking.Contracts;
@@ -172,18 +172,23 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<ServiceSessionResponse>.Success(ToResponse(session, room.RoomName, assignedStaffIds));
         }
 
+        // Yêu cầu chuyển phiên được phân công sang đang thực hiện.
         public Task<Result<ServiceSessionResponse>> StartAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)
             => ChangeStatusAsync(id, currentUser, ServiceSessionStatus.IN_PROGRESS, ct);
 
+        // Yêu cầu hoàn tất phiên dịch vụ đang thực hiện.
         public Task<Result<ServiceSessionResponse>> CompleteAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)
             => ChangeStatusAsync(id, currentUser, ServiceSessionStatus.COMPLETED, ct);
 
+        // Yêu cầu hủy phiên dịch vụ đang chờ thực hiện.
         public Task<Result<ServiceSessionResponse>> CancelAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)
             => ChangeStatusAsync(id, currentUser, ServiceSessionStatus.CANCELLED, ct);
 
+        // Đổi trạng thái phiên và đồng bộ chi tiết lịch hẹn trong cùng giao dịch.
         private async Task<Result<ServiceSessionResponse>> ChangeStatusAsync(long id, ClaimsPrincipal currentUser,
             ServiceSessionStatus target, CancellationToken ct)
         {
+            // Xác định quyền theo loại thao tác đổi trạng thái.
             var isCancellation = target == ServiceSessionStatus.CANCELLED;
             var staffId = currentUser.GetStaffId();
             if (isCancellation ? !currentUser.CanManageOperations() : !currentUser.HasStaffRole() || staffId is null)
@@ -192,6 +197,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (id <= 0)
                 return Result<ServiceSessionResponse>.BadRequest("id", "Mã phiên dịch vụ phải lớn hơn 0.");
 
+            // Đọc phiên trong giao dịch rồi kiểm tra phân công và trạng thái hiện tại.
             await using var transaction = await serviceSessionRepository.BeginWriteAsync(ct);
             var session = await serviceSessionRepository.GetByIdWithDetailsAsync(id, ct);
             if (session is null)
@@ -208,6 +214,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (session.BookingId is not { } bookingId)
                 return Result<ServiceSessionResponse>.Conflict("Phiên dịch vụ chưa liên kết được với lịch đặt.");
 
+            // Cập nhật trạng thái và các mốc thời gian thực tế khi cần.
             if (session.Status != target)
             {
                 if (target == ServiceSessionStatus.IN_PROGRESS &&
@@ -235,6 +242,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 await serviceSessionRepository.SaveChangesAsync(ct);
             }
 
+            // Đồng bộ trạng thái cho chi tiết lịch hẹn rồi xác nhận giao dịch.
             var detailStatus = target switch
             {
                 ServiceSessionStatus.IN_PROGRESS => BookingDetailStatus.WORKING,
@@ -264,6 +272,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<IReadOnlyList<MyServiceSessionResponse>>.Success(sessions);
         }
 
+        // Lấy và sắp xếp mã nhân viên của các phân công còn hiệu lực.
         private static long[] GetActiveStaffIds(ServiceSession session) =>
             session.StaffAssignments
                 .Where(sa => sa.IsActive)
@@ -272,9 +281,11 @@ namespace PetSpa.Modules.Operation.Application.Services
                 .OrderBy(id => id)
                 .ToArray();
 
+        // Chuyển dữ liệu phiên dịch vụ sang cấu trúc phản hồi HTTP.
         internal static ServiceSessionResponse ToResponse(ServiceSession session)
             => ToResponse(session, session.Room?.RoomName ?? string.Empty, GetActiveStaffIds(session));
 
+        // Chuyển dữ liệu phiên dịch vụ sang cấu trúc phản hồi HTTP.
         internal static ServiceSessionResponse ToResponse(
             ServiceSession session,
             string roomName,
@@ -293,6 +304,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 session.UpdatedAt,
                 assignedStaffIds);
 
+        // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
         private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
         {
             DateTimeKind.Utc => value,

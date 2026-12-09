@@ -1,3 +1,4 @@
+// Định nghĩa dữ liệu ca làm của nhân viên trả về cho bên gọi.
 using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses

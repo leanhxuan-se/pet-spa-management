@@ -1,4 +1,4 @@
-// Định nghĩa hoặc xử lý thông tin xác thực AccountTypes.
+// Định nghĩa các loại tài khoản khách hàng và nhân viên.
 namespace PetSpa.SharedKernel.Application.Authentication;
 
 public static class AccountTypes

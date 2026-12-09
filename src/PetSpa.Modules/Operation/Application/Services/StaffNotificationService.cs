@@ -1,4 +1,4 @@
-// Dịch vụ nghiệp vụ quản lý thông báo nội bộ cho nhân viên (dùng chung OPS-07, OPS-07A, OPS-07C, OPS-11).
+// Xử lý gửi nhắc việc, quản lý thông báo phân công và trạng thái đã đọc.
 using System.Globalization;
 using System.Security.Claims;
 using PetSpa.Modules.Operation.Application.Abstractions;
@@ -26,6 +26,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             string? idempotencyKey,
             CancellationToken ct)
         {
+            // Tạo tiêu đề và nội dung nhắc tới phiên và phòng.
             var (title, message) = BuildNotificationContent(serviceSessionId, roomName, expectedStartAt, type);
 
             var notification = new StaffNotification
@@ -40,6 +41,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 CreatedAt = DateTime.UtcNow
             };
 
+            // Lưu bản ghi chưa đọc gắn với phân công.
             await notificationRepository.AddAsync(notification, ct);
             await notificationRepository.SaveChangesAsync(ct);
 
@@ -164,6 +166,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<bool>.NoContent();
         }
 
+        // Tạo tiêu đề và nội dung theo loại thông báo, mã phiên và tên phòng.
         private static (string Title, string Message) BuildNotificationContent(
             long serviceSessionId,
             string roomName,
@@ -189,6 +192,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             };
         }
 
+        // Ánh xạ thông báo và thông tin phân công liên quan sang phản hồi.
         private static StaffNotificationResponse ToResponse(StaffNotification notification, long staffId, long serviceSessionId) =>
             new(
                 notification.Id,

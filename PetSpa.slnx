@@ -1,4 +1,6 @@
 <Solution>
+  <!-- Tập hợp các dự án backend và các chương trình kiểm thử PetSpa. -->
+  <!-- Các dự án host, module nghiệp vụ và thành phần dùng chung. -->
   <Folder Name="/src/">
     <Project Path="src/PetSpa.Api/PetSpa.Api.csproj" />
     <Project Path="src/PetSpa.Modules/Auth/PetSpa.Modules.Auth.csproj" />
@@ -9,9 +11,10 @@
     <Project Path="src/PetSpa.Modules/Resource/PetSpa.Modules.Resource.csproj" />
     <Project Path="src/PetSpa.SharedKernel/PetSpa.SharedKernel.csproj" />
   </Folder>
+  <!-- Các chương trình kiểm thử nghiệp vụ, kiến trúc và server. -->
   <Folder Name="/tests/">
-    <Project Path="tests/PetSpa.BookingProviderTests/PetSpa.BookingProviderTests.csproj" />
-    <Project Path="tests/PetSpa.AuthenticationSmokeTests/PetSpa.AuthenticationSmokeTests.csproj" />
-    <Project Path="tests/PetSpa.OperationSmokeTests/PetSpa.OperationSmokeTests.csproj" />
+    <Project Path="tests/PetSpa.ArchitectureTests/PetSpa.ArchitectureTests.csproj" />
+    <Project Path="tests/PetSpa.ServerTests/PetSpa.ServerTests.csproj" />
+    <Project Path="tests/PetSpa.UnitTests/PetSpa.UnitTests.csproj" />
   </Folder>
 </Solution>

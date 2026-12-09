@@ -1,4 +1,4 @@
-﻿// Khai báo hợp đồng truy xuất và cập nhật dữ liệu phiên dịch vụ trong Operation.
+﻿// Khai báo các thao tác truy vấn và ghi dữ liệu phiên dịch vụ mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -8,10 +8,15 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
     // Giao diện làm việc với bảng operation.service_session và các ràng buộc liên quan.
     internal interface IServiceSessionRepository
     {
+        // Bắt đầu giao dịch cho thao tác thay đổi phiên dịch vụ.
         Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct);
+        // Đọc các phiên thuộc danh sách mã lịch hẹn.
         Task<List<ServiceSession>> GetByBookingIdsAsync(long[] bookingIds, CancellationToken ct);
+        // Kiểm tra có phiên nào đã được tạo cho các chi tiết lịch hẹn được chỉ định.
         Task<bool> HasSessionsForDetailsAsync(long[] bookingDetailIds, CancellationToken ct);
+        // Kiểm tra phòng đang có phiên thực hiện, có thể loại trừ một phiên.
         Task<bool> HasRunningRoomSessionAsync(long roomId, CancellationToken ct);
+        // Đưa nhóm phiên dịch vụ mới vào danh sách chờ lưu.
         void AddRange(IReadOnlyCollection<ServiceSession> sessions);
 
         // Lấy phiên dịch vụ theo Id kèm phòng và danh sách phân công (có tracking để cập nhật).

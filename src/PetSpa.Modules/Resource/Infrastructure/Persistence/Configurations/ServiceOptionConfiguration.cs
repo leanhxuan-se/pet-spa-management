@@ -1,4 +1,4 @@
-﻿// Cấu hình ánh xạ cơ sở dữ liệu cho ServiceOption.
+﻿// Ánh xạ tùy chọn dịch vụ sang bảng PostgreSQL và khai báo các ràng buộc dữ liệu.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Resource.Domain.Entities;
@@ -8,7 +8,7 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations
 {
     public class ServiceOptionConfiguration : IEntityTypeConfiguration<ServiceOption>
     {
-        // Cấu hình ánh xạ thực thể vào cơ sở dữ liệu.
+        // Cấu hình bảng, cột và các ràng buộc cho tùy chọn dịch vụ.
         public void Configure(EntityTypeBuilder<ServiceOption> builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
@@ -85,6 +85,7 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations
                 .HasDefaultValueSql("NOW()")
                 .IsRequired();
 
+            // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
             builder.HasOne(x => x.Service)
                 .WithMany(y => y.ServiceOptions)
                 .HasForeignKey(x => x.ServiceId)

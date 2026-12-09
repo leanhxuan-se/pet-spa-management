@@ -1,22 +1,20 @@
-﻿// Xử lý nghiệp vụ và cung cấp dịch vụ PetService.
-using FluentValidation;
+﻿// Xử lý tra cứu và cập nhật hồ sơ thú cưng.
 using Mapster;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Modules.Customer.Domain.Entities;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.Modules.Customer.Infrastructure.Persistence;
 using PetSpa.SharedKernel.Application.Abstractions;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Abstractions
 {
     internal class PetServices(
-        CustomerDbContext db,
-        IServiceProvider serviceProvider): IPetServices
+        CustomerDbContext db): IPetServices
     {
-        // Tìm đối tượng theo mã.
+        // Đọc hồ sơ thú cưng theo mã và trả phản hồi tương ứng.
         public async Task<Result<PetResponse>> GetByIdAsync(long petId, CancellationToken ct)
         {
             // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
@@ -32,7 +30,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 3. Trả kết quả xử lý.
             return Result<PetResponse>.Success(petResponse);
         }
-        // Lấy danh sách theo mã liên quan.
+        // Đọc danh sách thú cưng theo mã khách hàng và phân biệt hồ sơ khách hàng không tồn tại.
         public async Task<Result<List<PetResponse>>> GetAllByIdAsync(long id, CancellationToken ct)
         {
             // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
@@ -49,38 +47,31 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 3. Trả kết quả xử lý.
             return Result<List<PetResponse>>.Success(petResponse);
         }
-        // Tạo đối tượng mới.
+        // Tạo hồ sơ thú cưng dưới khóa của hồ sơ chủ nuôi đang hoạt động.
         public async Task<Result<PetResponse>> CreateAsync(CreatePetRequest req, CancellationToken ct)
         {
-            // 1. Kiểm tra dữ liệu đầu vào.
-            var validator = serviceProvider.GetRequiredService<IValidator<CreatePetRequest>>();
-            var validationResult = validator.Validate(req);
-            if (!validationResult.IsValid)
-            {
-                return Result<PetResponse>.ValidationFailed(validationResult.ToDictionary());
-            }         
-            
+            // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng CreatePetRequestValidator.
             // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var customer = await db.Customers.FromSql(
-                    $"""SELECT * FROM customer.customer WHERE "Id" = {req.CustomersId} FOR SHARE""")
+                    $"""SELECT * FROM customer.customer WHERE "Id" = {req.CustomerId} FOR SHARE""")
                 .AsNoTracking()
                 .SingleOrDefaultAsync(ct);
 
             if(customer is null)
             {
-                return Result<PetResponse>.NotFound($"Customer with id {req.CustomersId} not found");
+                return Result<PetResponse>.NotFound($"Customer with id {req.CustomerId} not found");
             }
 
             if (customer.Status != CustomerStatus.ACTIVE)
             {
-                return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {req.CustomersId} is inactive");
+                return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {req.CustomerId} is inactive");
             }
 
             // 3. Tạo thông tin thú cưng mới.
             var pet = new Pet
             {
-                CustomersId = req.CustomersId,
+                CustomerId = req.CustomerId,
                 Name = req.Name.Trim(),
                 Species = req.Species!.Value,
                 Gender = req.Gender,
@@ -103,17 +94,10 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             return Result<PetResponse>.Success(petResponse);
         }
 
-        // Cập nhật đối tượng.
+        // Khóa hồ sơ thú cưng rồi cập nhật các trường được gửi.
         public async Task<Result<PetResponse>> UpdateAsync(long petId, UpdatePetRequest req, CancellationToken ct)
         {
-            // 1. Kiểm tra dữ liệu đầu vào.
-            var validator = serviceProvider.GetRequiredService<IValidator<UpdatePetRequest>>();
-            var validationResult = validator.Validate(req);
-            if (!validationResult.IsValid)
-            {
-                return Result<PetResponse>.ValidationFailed(validationResult.ToDictionary());
-            }
-
+            // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng UpdatePetRequestValidator.
             // 2. Lấy thông tin thú cưng từ cơ sở dữ liệu.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var pet = await db.Pets.FromSql(

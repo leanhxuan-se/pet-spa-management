@@ -1,6 +1,7 @@
-﻿// Định nghĩa dữ liệu đầu vào UpdatePetRequest.
+﻿// Định nghĩa dữ liệu gửi lên khi cập nhật thú cưng.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Customer.Domain.Enums;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests
 {
@@ -21,7 +22,9 @@ namespace PetSpa.Modules.Customer.Endpoints.Requests
 
         public string? SpecialNote
         {
+            // Đọc ghi chú đặc biệt được gửi trong yêu cầu.
             get => specialNote;
+            // Ghi nhận trường có mặt để phân biệt yêu cầu xóa ghi chú với giữ giá trị cũ.
             init
             {
                 specialNote = value;

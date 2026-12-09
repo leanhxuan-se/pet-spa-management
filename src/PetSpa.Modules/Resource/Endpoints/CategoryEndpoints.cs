@@ -1,3 +1,4 @@
+// Đăng ký các tuyến HTTP và chính sách truy cập cho danh mục dịch vụ.
 // Định nghĩa hoặc hỗ trợ các endpoint CategoryEndpoints.
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -6,55 +7,63 @@ using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Application.Services;
 using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.Modules.Resource.Endpoints.Responses;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
 public static class CategoryEndpoints
 {
-    // Đăng ký endpoint danh mục.
+    // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho danh mục dịch vụ.
     public static IEndpointRouteBuilder MapCategoryEndpoints(this IEndpointRouteBuilder app)
     {
         // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
         var group = app.MapGroup("/api/categories").WithTags("Categories");
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
-        group.MapGet("/", ListAsync).WithName("GetCategories").Produces<IReadOnlyList<CategoryResponse>>().AllowAnonymous();
+        group.MapGet("/", ListAsync).WithName("GetCategories").Produces<CursorPage<CategoryResponse>>()
+            .ProducesValidationProblem().AllowAnonymous();
         group.MapGet("/{id:long}", GetByIdAsync).WithName("GetCategoryById").Produces<CategoryResponse>().AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateCategory")
-            .Produces<CategoryResponse>(StatusCodes.Status201Created).ProducesValidationProblem()
+            .Produces<CategoryResponse>(StatusCodes.Status201Created).WithValidation<CreateCategoryRequest>()
             .Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapPut("/{id:long}", UpdateAsync).WithName("UpdateCategory")
-            .Produces<CategoryResponse>().ProducesValidationProblem()
+            .Produces<CategoryResponse>().WithValidation<UpdateCategoryRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapDelete("/{id:long}", DeleteAsync).WithName("DeleteCategory")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).RequireResourceManager();
         return app;
     }
 
-    // Lấy danh sách đối tượng.
-    public static async Task<IResult> ListAsync(CategoryService service, CancellationToken ct)
-        => Results.Ok((await service.ListAsync(ct)).Select(ToResponse).ToList());
+    // Đọc danh sách danh mục dịch vụ.
+    public static async Task<IResult> ListAsync(string? cursor, int? pageSize, CategoryService service, CancellationToken ct)
+    {
+        if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
+            return ApiProblems.Validation(errors);
 
-    // Tìm đối tượng theo mã.
+        var categories = (await service.ListAsync(ct, window)).Select(ToResponse).ToList();
+        return Results.Ok(CursorPaging.ToPage(categories, window));
+    }
+
+    // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     public static async Task<IResult> GetByIdAsync(long id, CategoryService service, CancellationToken ct)
         => (await service.GetByIdAsync(id, ct)).ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Tạo đối tượng mới.
+    // Chuyển yêu cầu HTTP đến nghiệp vụ tạo danh mục dịch vụ.
     public static async Task<IResult> CreateAsync(
         CreateCategoryRequest request, CategoryService service, CancellationToken ct)
         => (await service.CreateAsync(request.Name, request.Description, request.Status, ct))
             .ToHttpResult(dto => Results.CreatedAtRoute("GetCategoryById", new { id = dto.Id }, ToResponse(dto)));
 
-    // Cập nhật đối tượng.
+    // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật danh mục dịch vụ.
     public static async Task<IResult> UpdateAsync(
         long id, UpdateCategoryRequest request, CategoryService service, CancellationToken ct)
         => (await service.UpdateAsync(id, request.Name, request.Description, request.Status, ct))
             .ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Xóa đối tượng.
+    // Yêu cầu chuyển sang không hoạt động cho danh mục dịch vụ.
     public static async Task<IResult> DeleteAsync(long id, CategoryService service, CancellationToken ct)
         => (await service.DeleteAsync(id, ct)).ToHttpResult(_ => Results.NoContent());
 
-    // Chuyển đối tượng thành dữ liệu phản hồi.
+    // Chuyển dữ liệu danh mục dịch vụ sang cấu trúc phản hồi HTTP.
     private static CategoryResponse ToResponse(CategoryDto dto)
         => new(dto.Id, dto.Name, dto.Description, dto.Status);
 }

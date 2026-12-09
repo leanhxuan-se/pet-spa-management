@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu trao đổi ServiceDto.
+// Định nghĩa dữ liệu dịch vụ trả về cho bên gọi.
 using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Application.Dtos;
