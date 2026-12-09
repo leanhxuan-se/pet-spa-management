@@ -37,6 +37,7 @@ tests/
 └── run-tests.ps1
 docs/
 ├── decisions.md
+├── wpf-client-contract.md
 └── plans/
 ```
 
@@ -159,6 +160,7 @@ Về validation ở server:
 ## Tài liệu
 
 - [Hợp đồng OpenAPI](openapi.yaml)
+- [Hợp đồng API cho client WPF](docs/wpf-client-contract.md): đăng nhập, lỗi, hỏi lại định kỳ với ETag, chống ghi trùng, phân trang và luồng quầy
 - [Tài khoản quản trị ban đầu](#tài-khoản-quản-trị-ban-đầu)
 - [Các quyết định lệch so với thiết kế gốc](docs/decisions.md)
 - [Các thay đổi API dự kiến](docs/plans/api-changes.md)

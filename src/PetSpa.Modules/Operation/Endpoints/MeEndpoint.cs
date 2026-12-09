@@ -23,7 +23,9 @@ namespace PetSpa.Modules.Operation.Endpoints
             group.MapGet("/staff-shifts", GetMyStaffShiftsAsync).WithName("GetMyStaffShifts").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<IReadOnlyList<StaffShiftResponse>>();
             group.MapGet("/service-sessions", GetMyServiceSessionsAsync).WithName("GetMyServiceSessions").RequireAuthorization(AuthorizationPolicies.StaffOnly);
-            group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            // OPS-17/21: nhân viên hỏi lại mỗi 30 giây; ETag giúp trả 304 khi không có thông báo mới.
+            group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .WithETag();
             group.MapPut("/notifications/{id:long}/read", MarkNotificationAsReadAsync).WithName("MarkMyNotificationAsRead").RequireAuthorization(AuthorizationPolicies.StaffOnly);
 
             return app;

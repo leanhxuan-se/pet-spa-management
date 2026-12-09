@@ -444,11 +444,20 @@ internal static class ServerScenario
             item.GetProperty("type").GetString() == "ASSIGNED" && item.GetProperty("staffAssignmentId").GetInt64() == assignmentId) &&
             ContainsId(notifications.GetProperty("items"), Id(reminder)), "The assigned staff sees the assignment and reminder.");
         await ExpectAsync(Get, firstSession, OK, staff);
+        // Polling có điều kiện: cùng ETag thì 304 không body; thông báo đổi thì 200 với ETag mới.
+        var (firstPoll, pollTag, _) = await ConditionalGetAsync("/api/me/notifications", staff, null);
+        var (unchangedPoll, _, unchangedBody) = await ConditionalGetAsync("/api/me/notifications", staff, pollTag);
+        Require(firstPoll == OK && pollTag is not null && unchangedPoll == NotModified && unchangedBody.Length == 0,
+            $"Unchanged notifications should return 304 for the same ETag, got {firstPoll}/{unchangedPoll}.");
         await ExpectAsync(Put, $"/api/me/notifications/{Id(reminder)}/read", Forbidden, desk);
         await ExpectAsync(Put, $"/api/me/notifications/{Id(reminder)}/read", NoContent, staff);
         Require((await ExpectAsync(Get, "/api/me/notifications", OK, staff)).GetProperty("items")
             .EnumerateArray().Single(item => Id(item) == Id(reminder)).GetProperty("isRead").GetBoolean(),
             "The intended recipient can mark the reminder as read.");
+        var (changedPoll, changedTag, _) = await ConditionalGetAsync("/api/me/notifications", staff, pollTag);
+        Require(changedPoll == OK && changedTag is not null && changedTag != pollTag,
+            "Marking a notification as read changes the ETag so the next poll returns the new list.");
+        Console.WriteLine("PASS API polling: ETag returns 304 while notifications are unchanged.");
         var firstRange = Range(start, start.AddHours(1));
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms/unavailable" + firstRange, OK, manager), roomId) &&
             ContainsId(await ExpectAsync(Get, "/api/staff/unavailable" + firstRange, OK, manager), staffId) &&
@@ -874,6 +883,17 @@ internal static class ServerScenario
             return (int)expected is >= 200 and < 300 && result.Text.Length != 0
                 ? JsonSerializer.Deserialize<JsonElement>(result.Text)
                 : default;
+        }
+
+        // GET kèm If-None-Match, trả mã trạng thái, ETag và body.
+        async Task<(HttpStatusCode Status, string? ETag, string Text)> ConditionalGetAsync(string path, string token, string? etag)
+        {
+            using var request = new HttpRequestMessage(Get, path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (etag is not null)
+                request.Headers.TryAddWithoutValidation("If-None-Match", etag);
+            using var response = await client.SendAsync(request);
+            return (response.StatusCode, response.Headers.ETag?.ToString(), await response.Content.ReadAsStringAsync());
         }
 
         async Task<(HttpStatusCode Status, string Text)> SendAsync(HttpMethod method, string path, string? token = null,

@@ -1,0 +1,80 @@
+# Hợp đồng API cho client WPF
+
+Tài liệu tóm tắt cách WPF gọi PetSpa API. Chi tiết từng route nằm trong `openapi.yaml`; các quyết định khác thiết kế gốc nằm trong `docs/decisions.md`.
+
+## 1. Đăng nhập và phiên
+
+- `POST /api/auth/login` với `{ phone, password }` trả `accessToken`, `tokenType` (`Bearer`), `expiresAtUtc`, `role` và `user` (`id`, `fullName`, `phone`). Token mặc định có hạn 15 phút và không có refresh token.
+- Mở màn hình theo `role`: `customer` → hồ sơ khách; `receptionist`, `manager` → quầy; `staff` → danh sách việc; `admin` → quản trị nhân viên, ca và tài khoản (admin không dùng nghiệp vụ quầy, xem D-06).
+- Gửi `Authorization: Bearer <token>` cho mọi request.
+- **401**: token hết hạn, bị thu hồi hoặc tài khoản bị tắt → quay về màn hình đăng nhập. Đăng nhập sai 5 lần liên tiếp bị chặn 15 phút nhưng vẫn trả 401 như sai mật khẩu; hãy hiển thị một thông báo chung.
+- **403**: thiếu quyền → hiển thị "không đủ quyền", giữ nguyên màn hình.
+- Đăng xuất: `POST /api/auth/logout`, rồi xóa token phía client.
+
+## 2. Lỗi
+
+Mọi lỗi 4xx/5xx là `application/problem+json` (xem README, mục "Định dạng lỗi"). WPF chỉ cần một parser:
+
+- `code`: rẽ nhánh xử lý (`ValidationFailed`, `Unprocessable`, `Forbidden`, `ResourceNotFound`, `Conflict`, `Duplicate`, `TemporaryFailure`...).
+- `errors`: gắn thông báo vào từng ô nhập theo tên trường; có thể có tên trường không thuộc hợp đồng (gửi thừa trường bị từ chối 400).
+- `detail`: thông điệp tiếng Việt hiển thị cho người dùng.
+- `traceId`: hiện kèm khi báo lỗi, trùng với header `X-Correlation-ID`. WPF có thể tự gửi `X-Correlation-ID` để nối log client và server.
+- **409**: trạng thái đã đổi → tải lại dữ liệu rồi cho người dùng thử lại. **503**: lỗi ghi tạm thời, thao tác đã hoàn tác → cho thử lại.
+
+## 3. Hỏi lại định kỳ (BR-OPS-14)
+
+| Màn hình | Route | Chu kỳ mặc định |
+| --- | --- | --- |
+| Quầy theo dõi nhóm phiên (OPS-22) | `GET /api/service-sessions/current` | 15 giây |
+| Nhân viên đọc thông báo (OPS-17/21) | `GET /api/me/notifications` | 30 giây |
+
+- Chu kỳ là cấu hình phía client. Tạm dừng khi rời màn hình hoặc đăng xuất; bỏ nhịp nếu request trước chưa xong.
+- Hai route này trả header `ETag`. Lưu ETag và gửi lại trong `If-None-Match`: nếu dữ liệu không đổi, server trả **304** không có body và WPF giữ nguyên màn hình.
+- Báo "nhóm sẵn sàng" một lần cho mỗi `bookingId`, không báo lại ở mỗi nhịp.
+
+## 4. Chống ghi trùng khi thử lại
+
+Thu tiền (`POST /api/invoices/{id}/payments`) và nhắc việc (`POST /api/service-sessions/{id}/notifications`) nhận header `Idempotency-Key`:
+
+- Sinh một GUID mới cho mỗi lần người dùng bấm nút.
+- Khi timeout, mất mạng hoặc nhận 503, gửi lại **đúng khóa và đúng nội dung**: server trả biên nhận hoặc thông báo đã ghi.
+- Cùng khóa nhưng khác nội dung trả 409.
+
+## 5. Phân trang
+
+| Danh sách | Dạng phản hồi | Tham số trang sau |
+| --- | --- | --- |
+| customers, staff, rooms, categories, services, service-options | `{ items, nextCursor }` | `cursor`, `pageSize` (1–100) |
+| bookings, staff-shifts | `{ items, nextCursor }` | `cursor`, `pageSize` |
+| invoices | `{ items, nextCursor }` (số) | `cursor`, `pageSize` |
+| service-sessions/current | `{ items, nextAfterBookingId }` | `afterBookingId`, `pageSize` |
+
+Cursor là chuỗi mờ: chỉ gửi lại giá trị server đã trả, không tự tạo. `nextCursor` null nghĩa là hết dữ liệu. Đổi bộ lọc thì bắt đầu lại từ trang đầu.
+
+## 6. Luồng quầy E2E-01
+
+| Bước | Thao tác | Route | Điều kiện bật nút |
+| --- | --- | --- | --- |
+| 1 | Tạo lịch | `POST /api/bookings` | Khách và thú cưng ACTIVE; tùy chọn đúng loài/cân nặng; giờ hẹn không ở quá khứ |
+| 2 | Tiếp nhận khách | `PATCH /api/bookings/{id}` `{ status: "confirmed" }` | Lịch PENDING |
+| 3 | Tra phòng, nhân viên | `GET /api/rooms/available`, `GET /api/staff/available` | — |
+| 4 | Bàn giao nhóm phiên | `POST /api/service-sessions` | Lịch CONFIRMED, chưa bàn giao |
+| 5 | Phân công | `POST /api/service-sessions/{id}/assignments` | Phiên WAITING |
+| 6 | Nhân viên bắt đầu/hoàn tất | `POST /api/service-sessions/{id}/start`, `/complete` | Nhân viên có phân công còn hiệu lực |
+| 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` |
+| 8 | Hủy lịch cả nhóm hủy | `DELETE /api/bookings/{id}` | Nhóm có `canCancelBooking = true` |
+| 9 | Lập hóa đơn | `POST /api/invoices` | Nhóm có `canCreateInvoice = true`; lỗi thì chỉ thử lại bước này |
+| 10 | Giảm giá (manager) | `PUT /api/invoices/{id}/discount` | Hóa đơn UNPAID |
+| 11 | Thu tiền | `POST /api/invoices/{id}/payments` + `Idempotency-Key` | Hóa đơn UNPAID |
+
+Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
+
+## 7. Quyền theo vai trò trên giao diện
+
+- Chỉ receptionist thấy ô ghi chú đặc biệt (`specialNote`) và tuyến `PUT /api/pets/{id}/special-note`. Manager sửa thú cưng nhưng không gửi trường này.
+- Chỉ manager thấy thao tác thêm/sửa phòng, ghi danh mục dịch vụ và giảm giá.
+- Ẩn nút chỉ hỗ trợ trải nghiệm; server luôn tự kiểm tra quyền.
+
+## 8. Thay đổi cần chuyển đổi
+
+Xem `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, 200 cho các tuyến `PUT`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ còn chạy với header `Deprecation`), và các danh sách đã chuyển sang dạng trang.

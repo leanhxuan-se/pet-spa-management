@@ -1342,16 +1342,21 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Theo dõi các nhóm phiên theo lịch"
       operationId: GetCurrentServiceSessionGroups
-      description: "Dành cho receptionist và manager. Tải mọi phiên của các lịch đã bàn giao đang CONFIRMED hoặc COMPLETED chưa có hóa đơn hiệu lực. Gửi nextAfterBookingId vào afterBookingId để đọc trang tiếp theo."
+      description: "Dành cho receptionist và manager. Tải mọi phiên của các lịch đã bàn giao đang CONFIRMED hoặc COMPLETED chưa có hóa đơn hiệu lực. Gửi nextAfterBookingId vào afterBookingId để đọc trang tiếp theo. Quầy hỏi lại mỗi 15 giây (OPS-22): gửi ETag của lần trước trong If-None-Match để nhận 304 khi trang không đổi."
       parameters:
         - { name: afterBookingId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
           description: "Trang nhóm phiên tính theo bookingId tăng dần."
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Cache-Control: { $ref: "#/components/headers/PrivateNoCache" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CurrentServiceSessionPage" }
+        "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -1558,13 +1563,19 @@ paths:
       tags: ["Thông báo"]
       summary: "Xem thông báo của tôi"
       operationId: GetMyNotifications
-      description: "Lấy thông báo và số chưa đọc theo staff_id của tài khoản đang đăng nhập."
+      description: "Lấy thông báo và số chưa đọc theo staff_id của tài khoản đang đăng nhập. Nhân viên hỏi lại mỗi 30 giây (OPS-17/21): gửi ETag của lần trước trong If-None-Match để nhận 304 khi không có thay đổi, kể cả trạng thái đã đọc."
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
           description: "Thông báo của tài khoản đang đăng nhập."
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+            Cache-Control: { $ref: "#/components/headers/PrivateNoCache" }
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MyNotificationList" }
+        "304": { $ref: "#/components/responses/NotModified" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
   /api/me/notifications/{id}/read:
@@ -1585,7 +1596,20 @@ paths:
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  headers:
+    ETag:
+      description: "ETag yếu (W/\"...\") tính từ nội dung JSON của phản hồi. Client lưu nguyên chuỗi và gửi lại trong If-None-Match."
+      schema: { type: string, example: "W/\"3f2a9c0b1d4e5f60718293a4b5c6d7e8\"" }
+    PrivateNoCache:
+      description: "Dữ liệu riêng theo tài khoản: chỉ client được cache và phải hỏi lại server mỗi lần dùng. Phản hồi có thêm Vary: Authorization."
+      schema: { type: string, enum: ["private, no-cache"] }
   parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: "ETag của phản hồi 200 gần nhất. So khớp yếu theo RFC 9110; \"*\" khớp mọi giá trị."
+      schema: { type: string }
     Cursor:
       name: cursor
       in: query
@@ -1671,6 +1695,10 @@ components:
       schema:
         type: string
   responses:
+    NotModified:
+      description: "Dữ liệu không đổi so với ETag trong If-None-Match. Không có body; client giữ dữ liệu đã có."
+      headers:
+        ETag: { $ref: "#/components/headers/ETag" }
     BillingNotFound:
       description: "Không tìm thấy hóa đơn hoặc lịch hẹn. code=ResourceNotFound."
       content:

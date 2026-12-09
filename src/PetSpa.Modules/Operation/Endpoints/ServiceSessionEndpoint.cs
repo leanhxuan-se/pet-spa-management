@@ -24,8 +24,9 @@ namespace PetSpa.Modules.Operation.Endpoints
             // Đăng ký tuyến bàn giao lịch hẹn và đọc nhóm phiên.
             group.MapPost("", CreateGroupAsync).WithName("CreateServiceSessionGroup").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces<ServiceSessionGroupResponse>(StatusCodes.Status201Created).Produces<ServiceSessionGroupResponse>();
+            // OPS-22: quầy hỏi lại mỗi 15 giây; ETag giúp trả 304 khi nhóm phiên không đổi.
             group.MapGet("/current", GetCurrentAsync).WithName("GetCurrentServiceSessionGroups").RequireAuthorization(AuthorizationPolicies.FrontDesk)
-                .Produces<CurrentServiceSessionPage>();
+                .Produces<CurrentServiceSessionPage>().WithETag();
             // Đăng ký các thao tác trong vòng đời một phiên.
             group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization(AuthorizationPolicies.StaffOnly);
             group.MapPut("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
