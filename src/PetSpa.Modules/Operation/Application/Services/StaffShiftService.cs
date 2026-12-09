@@ -480,5 +480,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 shift.Status,
                 shift.CreatedAt,
                 shift.UpdatedAt);
+        
     }
 }
