@@ -29,17 +29,16 @@ namespace PetSpa.Modules.Operation.Endpoints
                 .Produces<CurrentServiceSessionPage>().WithETag();
             // Đăng ký các thao tác trong vòng đời một phiên.
             group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization(AuthorizationPolicies.StaffOnly);
-            group.MapPut("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapPost("/{id:long}/start", StartServiceSessionAsync).WithName("StartServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
-                .Produces<ServiceSessionResponse>();
-            group.MapPost("/{id:long}/complete", CompleteServiceSessionAsync).WithName("CompleteServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+            // PATCH gộp điều phối phòng/giờ (lễ tân, quản lý) và bắt đầu/hoàn tất (nhân viên được phân công);
+            // route mở cho mọi tài khoản nhân sự, service kiểm tra quyền theo từng nhóm trường.
+            group.MapPatch("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<ServiceSessionResponse>();
             group.MapDelete("/{id:long}", CancelServiceSessionAsync).WithName("CancelServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces(StatusCodes.Status204NoContent);
 
             // Đăng ký phân công, thay người và thu hồi phân công.
             group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapPut("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPatch("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
             group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization(AuthorizationPolicies.FrontDesk);
 
             // Đăng ký tuyến gửi nhắc việc cho nhân viên.
@@ -68,27 +67,14 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
             => (await service.GetByIdAsync(id, currentUser, ct)).ToHttpResult();
 
-        // OPS-06A: Điều chỉnh phòng và khung giờ dự kiến cho phiên WAITING.
+        // Cập nhật một phần phiên: phòng/giờ dự kiến (OPS-06A) hoặc trạng thái (OPS-08).
         private static async Task<IResult> UpdateServiceSessionAsync(
             [FromRoute] long id,
             [FromBody] UpdateServiceSessionRequest req,
             ServiceSessionService service,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
-            => (await service.UpdateAsync(id, req, currentUser, ct)).ToHttpResult();
-
-        // OPS-08: Nhân viên được phân công bắt đầu thực hiện phiên dịch vụ.
-        private static async Task<IResult> StartServiceSessionAsync(
-            [FromRoute] long id,
-            ServiceSessionService service,
-            ClaimsPrincipal currentUser,
-            CancellationToken ct)
-            => (await service.StartAsync(id, currentUser, ct)).ToHttpResult();
-
-        // Yêu cầu ghi nhận hoàn tất phiên dịch vụ.
-        private static async Task<IResult> CompleteServiceSessionAsync(
-            [FromRoute] long id, ServiceSessionService service, ClaimsPrincipal currentUser, CancellationToken ct)
-            => (await service.CompleteAsync(id, currentUser, ct)).ToHttpResult();
+            => (await service.PatchAsync(id, req, currentUser, ct)).ToHttpResult();
 
         // Yêu cầu hủy phiên dịch vụ theo mã được gửi.
         private static async Task<IResult> CancelServiceSessionAsync(

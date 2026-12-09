@@ -3,6 +3,7 @@ using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
@@ -47,29 +48,31 @@ public class CategoryService(ICategoryRepository repository)
         return ResourceResult<CategoryDto>.Success(ToDto(category));
     }
 
-    // Cập nhật dữ liệu được gửi cho danh mục dịch vụ.
+    // Cập nhật các trường được gửi cho danh mục dịch vụ; trường không gửi giữ nguyên giá trị.
     public async Task<ResourceResult<CategoryDto>> UpdateAsync(
-        long id, string name, string? description, ResourceStatus status, CancellationToken ct)
+        long id, UpdateCategoryRequest request, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
-        // 2. Lấy thông tin danh mục.
         var category = await repository.GetByIdAsync(id, ct);
         if (category is null)
             return ResourceResult<CategoryDto>.NotFound("Không tìm thấy danh mục.");
-        // 3. Kiểm tra tên đã tồn tại.
-        if (await repository.NameExistsAsync(name.Trim(), id, ct))
+
+        // Chỉ kiểm tra trùng tên khi tên thay đổi.
+        var name = request.Name?.Trim();
+        if (name is not null && await repository.NameExistsAsync(name, id, ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
 
-        // 4. Cập nhật thông tin danh mục.
-        category.Name = name.Trim();
-        category.Description = description;
-        category.Status = status;
+        // Áp dụng các trường được gửi.
+        if (name is not null)
+            category.Name = name;
+        if (request.HasDescription)
+            category.Description = request.Description;
+        if (request.Status is { } status)
+            category.Status = status;
         category.UpdatedAt = DateTime.UtcNow;
-        // 5. Lưu thay đổi và xử lý trường hợp không thể lưu.
         if (!await repository.TrySaveChangesAsync(ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
 
-        // 6. Trả kết quả xử lý.
         return ResourceResult<CategoryDto>.Success(ToDto(category));
     }
 

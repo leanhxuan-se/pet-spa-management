@@ -24,11 +24,15 @@ public sealed class CustomerValidationTests
     }
 
     [Fact]
-    public void Special_note_route_limits_note_length()
+    public void Pet_patch_accepts_clearing_the_special_note_and_limits_its_length()
     {
-        var validator = new UpdatePetSpecialNoteRequestValidator();
+        var validator = new UpdatePetRequestValidator();
 
-        Assert.True(validator.Validate(new UpdatePetSpecialNoteRequest(null)).IsValid);
-        Assert.False(validator.Validate(new UpdatePetSpecialNoteRequest(new string('x', 1025))).IsValid);
+        Assert.True(validator.Validate(new UpdatePetRequest { SpecialNote = null }).IsValid);
+        Assert.False(validator.Validate(new UpdatePetRequest { SpecialNote = new string('x', 1025) }).IsValid);
     }
+
+    [Fact]
+    public void Pet_patch_requires_at_least_one_field()
+        => Assert.False(new UpdatePetRequestValidator().Validate(new UpdatePetRequest()).IsValid);
 }

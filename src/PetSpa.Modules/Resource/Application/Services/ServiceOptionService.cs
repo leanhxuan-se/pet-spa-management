@@ -3,13 +3,15 @@ using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Application.Dtos;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
+using PetSpa.Modules.Resource.Endpoints.Requests;
 using PetSpa.SharedKernel.Domain;
-using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
 public class ServiceOptionService(IServiceOptionRepository repository, IServiceRepository services)
 {
+    private const string OptionNotFound = "Không tìm thấy tùy chọn dịch vụ.";
+
     // Chuyển dữ liệu tùy chọn dịch vụ sang DTO cho tầng gọi.
     private static ServiceOptionDto ToDto(ServiceOption option)
         => new(option.Id, option.ServiceId, option.Species, option.MinWeight, option.MaxWeight,
@@ -17,8 +19,7 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
 
     // Đọc danh sách tùy chọn dịch vụ.
     public async Task<ResourceResult<IReadOnlyList<ServiceOptionDto>>> ListAsync(
-        long? serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null,
-        PageWindow? window = null)
+        long serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null)
     {
         // Kiểm tra loài và cân nặng dùng để lọc.
         var errors = new Dictionary<string, string[]>();
@@ -29,90 +30,83 @@ public class ServiceOptionService(IServiceOptionRepository repository, IServiceR
         if (errors.Count > 0)
             return ResourceResult<IReadOnlyList<ServiceOptionDto>>.Invalid(errors);
 
-        // Kiểm tra dịch vụ cha nếu danh sách được lọc theo dịch vụ.
-        if (serviceId.HasValue && await services.GetByIdAsync(serviceId.Value, ct) is null)
+        // Kiểm tra dịch vụ cha ở đường dẫn.
+        if (await services.GetByIdAsync(serviceId, ct) is null)
             return ResourceResult<IReadOnlyList<ServiceOptionDto>>.NotFound("Không tìm thấy dịch vụ.");
 
         // 1. Lấy thông tin tùy chọn dịch vụ.
-        var options = await repository.ListAsync(serviceId, ct, activeOnly, species, weight, window);
+        var options = await repository.ListAsync(serviceId, ct, activeOnly, species, weight);
         // 2. Trả kết quả xử lý.
         return ResourceResult<IReadOnlyList<ServiceOptionDto>>.Success(options.Select(ToDto).ToList());
     }
 
-    // Đọc tùy chọn dịch vụ theo mã và trả kết quả tìm thấy.
-    public async Task<ResourceResult<ServiceOptionDto>> GetByIdAsync(long id, CancellationToken ct)
-    {
-        var option = await repository.GetByIdAsync(id, ct);
-        return option is null
-            ? ResourceResult<ServiceOptionDto>.NotFound("Không tìm thấy tùy chọn dịch vụ.")
-            : ResourceResult<ServiceOptionDto>.Success(ToDto(option));
-    }
+    // Đọc tùy chọn thuộc dịch vụ ở đường dẫn.
+    public async Task<ResourceResult<ServiceOptionDto>> GetByIdAsync(long serviceId, long id, CancellationToken ct)
+        => await FindAsync(serviceId, id, ct) is { } option
+            ? ResourceResult<ServiceOptionDto>.Success(ToDto(option))
+            : ResourceResult<ServiceOptionDto>.NotFound(OptionNotFound);
 
-    // Tạo và lưu tùy chọn dịch vụ.
+    // Tạo và lưu tùy chọn cho dịch vụ ở đường dẫn.
     public async Task<ResourceResult<ServiceOptionDto>> CreateAsync(
-        long serviceId, Species species, decimal? minWeight, decimal? maxWeight,
-        int durationMinutes, decimal unitPrice, ResourceStatus status, CancellationToken ct)
+        long serviceId, CreateServiceOptionRequest request, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
         if (await services.GetByIdAsync(serviceId, ct) is null)
             return ResourceResult<ServiceOptionDto>.NotFound("Không tìm thấy dịch vụ.");
 
-        // 2. Tạo thông tin tùy chọn dịch vụ mới.
         var option = new ServiceOption
         {
-            ServiceId = serviceId, Species = species, MinWeight = minWeight, MaxWeight = maxWeight,
-            DurationMinutes = durationMinutes, UnitPrice = unitPrice, Status = status
+            ServiceId = serviceId, Species = request.Species, MinWeight = request.MinWeight, MaxWeight = request.MaxWeight,
+            DurationMinutes = request.DurationMinutes, UnitPrice = request.UnitPrice, Status = request.Status
         };
-        // 3. Thêm dữ liệu mới để lưu.
         repository.Add(option);
-        // 4. Lưu các thay đổi.
         await repository.SaveChangesAsync(ct);
-        // 5. Trả kết quả xử lý.
         return ResourceResult<ServiceOptionDto>.Success(ToDto(option));
     }
 
-    // Cập nhật dữ liệu được gửi cho tùy chọn dịch vụ.
+    // Cập nhật các trường được gửi cho tùy chọn; trường không gửi giữ nguyên giá trị.
     public async Task<ResourceResult<ServiceOptionDto>> UpdateAsync(
-        long id, long serviceId, Species species, decimal? minWeight, decimal? maxWeight,
-        int durationMinutes, decimal unitPrice, ResourceStatus status, CancellationToken ct)
+        long serviceId, long id, UpdateServiceOptionRequest request, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
-        // 2. Lấy thông tin tùy chọn dịch vụ.
-        var option = await repository.GetByIdAsync(id, ct);
+        var option = await FindAsync(serviceId, id, ct);
         if (option is null)
-            return ResourceResult<ServiceOptionDto>.NotFound("Không tìm thấy tùy chọn dịch vụ.");
-        if (await services.GetByIdAsync(serviceId, ct) is null)
-            return ResourceResult<ServiceOptionDto>.NotFound("Không tìm thấy dịch vụ.");
+            return ResourceResult<ServiceOptionDto>.NotFound(OptionNotFound);
 
-        // 3. Cập nhật thông tin tùy chọn dịch vụ.
-        option.ServiceId = serviceId;
-        option.Species = species;
+        // Kiểm tra khoảng cân nặng sau khi ghép với giá trị đang lưu.
+        var minWeight = request.HasMinWeight ? request.MinWeight : option.MinWeight;
+        var maxWeight = request.HasMaxWeight ? request.MaxWeight : option.MaxWeight;
+        if (minWeight is not null && maxWeight is not null && maxWeight < minWeight)
+            return ResourceResult<ServiceOptionDto>.Invalid(new Dictionary<string, string[]>
+            {
+                ["MaxWeight"] = ["Cân nặng tối đa phải lớn hơn hoặc bằng cân nặng tối thiểu."]
+            });
+
+        option.Species = request.Species ?? option.Species;
         option.MinWeight = minWeight;
         option.MaxWeight = maxWeight;
-        option.DurationMinutes = durationMinutes;
-        option.UnitPrice = unitPrice;
-        option.Status = status;
+        option.DurationMinutes = request.DurationMinutes ?? option.DurationMinutes;
+        option.UnitPrice = request.UnitPrice ?? option.UnitPrice;
+        option.Status = request.Status ?? option.Status;
         option.UpdatedAt = DateTime.UtcNow;
-        // 4. Lưu các thay đổi.
         await repository.SaveChangesAsync(ct);
-        // 5. Trả kết quả xử lý.
         return ResourceResult<ServiceOptionDto>.Success(ToDto(option));
     }
 
-    // Yêu cầu chuyển sang không hoạt động cho tùy chọn dịch vụ.
-    public async Task<ResourceResult<bool>> DeleteAsync(long id, CancellationToken ct)
+    // Chuyển tùy chọn thuộc dịch vụ ở đường dẫn sang không hoạt động.
+    public async Task<ResourceResult<bool>> DeleteAsync(long serviceId, long id, CancellationToken ct)
     {
-        // 1. Lấy thông tin tùy chọn dịch vụ.
-        var option = await repository.GetByIdAsync(id, ct);
+        var option = await FindAsync(serviceId, id, ct);
         if (option is null)
-            return ResourceResult<bool>.NotFound("Không tìm thấy tùy chọn dịch vụ.");
+            return ResourceResult<bool>.NotFound(OptionNotFound);
 
-        // 2. Chuyển tùy chọn dịch vụ sang trạng thái ngừng hoạt động.
         option.Status = ResourceStatus.INACTIVE;
         option.UpdatedAt = DateTime.UtcNow;
-        // 3. Lưu các thay đổi.
         await repository.SaveChangesAsync(ct);
-        // 4. Trả kết quả xử lý.
         return ResourceResult<bool>.Success(true);
     }
+
+    // Tùy chọn của dịch vụ khác được coi như không tồn tại dưới đường dẫn này.
+    private async Task<ServiceOption?> FindAsync(long serviceId, long id, CancellationToken ct)
+        => await repository.GetByIdAsync(id, ct) is { } option && option.ServiceId == serviceId ? option : null;
 }

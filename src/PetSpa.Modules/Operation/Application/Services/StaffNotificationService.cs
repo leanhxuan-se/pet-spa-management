@@ -134,9 +134,10 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<MyNotificationListResponse>.Success(new MyNotificationListResponse(unreadCount, items));
         }
 
-        // OPS-07C: Đánh dấu thông báo đã đọc cho nhân viên sở hữu thông báo.
-        public async Task<Result<bool>> MarkAsReadAsync(
+        // OPS-07C: PATCH thông báo của nhân viên sở hữu; hiện chỉ hỗ trợ isRead = true (đánh dấu đã đọc).
+        public async Task<Result<bool>> UpdateAsync(
             long notificationId,
+            UpdateNotificationRequest? request,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
@@ -146,6 +147,9 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             if (notificationId <= 0)
                 return Result<bool>.BadRequest("id", "Mã thông báo phải lớn hơn 0.");
+
+            if (request?.IsRead is not true)
+                return Result<bool>.BadRequest("isRead", "Chỉ hỗ trợ đánh dấu đã đọc: gửi isRead = true.");
 
             // 2. Tìm thông báo và xác minh quyền sở hữu của người nhận.
             var notification = await notificationRepository.GetByIdAsync(notificationId, ct);

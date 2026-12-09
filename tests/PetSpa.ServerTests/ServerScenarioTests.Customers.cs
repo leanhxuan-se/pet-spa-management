@@ -30,7 +30,7 @@ public sealed partial class ServerScenarioTests
         var customerId = S.CustomerId = Id(await ExpectAsync(Post, Customers, Created, desk, new { fullName = "Pet owner", phone = CustomerPhone }));
         var otherId = S.OtherId = Id(await ExpectAsync(Post, Customers, Created, desk, new { fullName = "Other owner", phone = "0900000012" }));
         var petId = S.PetId = Id(await ExpectAsync(Post, $"{Customers}/{customerId}/pets", Created, desk,
-            new { customerId = customerId, name = "Pixel", species = "DOG", weight = 4, height = 25 }));
+            new { name = "Pixel", species = "DOG", weight = 4, height = 25 }));
         var activation = await ExpectAsync(Post, $"/api/auth/customers/{customerId}/activation", OK, desk);
         var activationToken = activation.GetProperty("activationToken").GetString();
         await ExpectAsync(Post, "/api/auth/register", BadRequest,
@@ -61,25 +61,25 @@ public sealed partial class ServerScenarioTests
             ContainsId(await ExpectAsync(Get, $"{Customers}/{customerId}/pets", OK, customer), petId),
             "The receptionist opens the customer list and the signed-in owner opens their own pets.");
         var profilePath = $"{Customers}/{customerId}";
-        await ExpectAsync(Put, profilePath, Forbidden, customer, new { status = "INACTIVE" });
-        Require((await ExpectAsync(Put, profilePath, OK, customer, new { fullName = "Pet owner updated" }))
+        await ExpectAsync(Patch, profilePath, Forbidden, customer, new { status = "INACTIVE" });
+        Require((await ExpectAsync(Patch, profilePath, OK, customer, new { fullName = "Pet owner updated" }))
             .GetProperty("fullName").GetString() == "Pet owner updated", "The customer can update their own profile.");
         var petPath = $"/api/pets/{petId}";
-        await ExpectAsync(Put, petPath, Forbidden, customer, new { name = "Forbidden change", specialNote = (string?)null });
-        Require((await ExpectAsync(Put, petPath, OK, desk, new { name = "Pixel updated" }))
+        await ExpectAsync(Patch, petPath, Forbidden, customer, new { name = "Forbidden change", specialNote = (string?)null });
+        Require((await ExpectAsync(Patch, petPath, OK, desk, new { name = "Pixel updated" }))
             .GetProperty("name").GetString() == "Pixel updated", "The receptionist can edit the pet profile.");
-        await ExpectAsync(Put, petPath + "/special-note", Forbidden, customer, new { specialNote = "Forbidden note" });
+        await ExpectAsync(Patch, petPath, Forbidden, customer, new { specialNote = "Forbidden note" });
         // BR-CUS-08, BR-OPS-11: chỉ lễ tân ghi specialNote; quản lý vẫn sửa được các trường khác của thú cưng.
-        await ExpectAsync(Put, petPath + "/special-note", Forbidden, staff, new { specialNote = "Staff role probe" });
-        await ExpectAsync(Put, petPath + "/special-note", Forbidden, manager, new { specialNote = "Manager note" });
-        await ExpectAsync(Put, petPath, Forbidden, manager, new { name = "Manager edit", specialNote = (string?)null });
-        Require((await ExpectAsync(Put, petPath, OK, manager, new { name = "Pixel updated" }))
+        await ExpectAsync(Patch, petPath, Forbidden, staff, new { specialNote = "Staff role probe" });
+        await ExpectAsync(Patch, petPath, Forbidden, manager, new { specialNote = "Manager note" });
+        await ExpectAsync(Patch, petPath, Forbidden, manager, new { name = "Manager edit", specialNote = (string?)null });
+        Require((await ExpectAsync(Patch, petPath, OK, manager, new { name = "Pixel updated" }))
             .GetProperty("name").GetString() == "Pixel updated", "The manager can edit pet fields other than the care note.");
         await ExpectAsync(Post, $"{Customers}/{otherId}/pets", Forbidden, manager,
-            new { customerId = otherId, name = "Noted pet", species = "CAT", specialNote = (string?)null });
+            new { name = "Noted pet", species = "CAT", specialNote = (string?)null });
         Require(await SqlAsync("SELECT count(*) FROM customer.pet WHERE name = 'Noted pet'") is 0L,
             "A forbidden care note stops pet creation before anything is saved.");
-        Require((await ExpectAsync(Put, petPath + "/special-note", OK, desk, new { specialNote = "Sensitive skin" }))
+        Require((await ExpectAsync(Patch, petPath, OK, desk, new { specialNote = "Sensitive skin" }))
             .GetProperty("specialNote").GetString() == "Sensitive skin" &&
             (await ExpectAsync(Get, petPath, OK, customer)).GetProperty("specialNote").GetString() == "Sensitive skin",
             "The receptionist's care note is visible to the pet owner.");
@@ -95,13 +95,13 @@ public sealed partial class ServerScenarioTests
     {
         var (desk, manager, otherId) = (S.Desk, S.Manager, S.OtherId);
         var otherPet = Id(await ExpectAsync(Post, $"{Customers}/{otherId}/pets", Created, desk,
-            new { customerId = otherId, name = "Spare pet", species = "DOG", weight = 4, height = 25 }));
+            new { name = "Spare pet", species = "DOG", weight = 4, height = 25 }));
         var otherBookingBody = S.BookingBody with { CustomerId = otherId, PetId = otherPet, ServiceOptionIds = [S.FirstOption] };
         var retainedBooking = Id(await ExpectAsync(Post, Bookings, Created, desk, otherBookingBody));
-        Require((await ExpectAsync(Put, $"/api/pets/{otherPet}", OK, desk, new { status = "INACTIVE" }))
+        Require((await ExpectAsync(Patch, $"/api/pets/{otherPet}", OK, desk, new { status = "INACTIVE" }))
             .GetProperty("status").GetString() == "INACTIVE", "The receptionist can deactivate the pet.");
         await ExpectAsync(Post, Bookings, BadRequest, desk, otherBookingBody);
-        Require((await ExpectAsync(Put, $"{Customers}/{otherId}", OK, manager, new { status = "INACTIVE" }))
+        Require((await ExpectAsync(Patch, $"{Customers}/{otherId}", OK, manager, new { status = "INACTIVE" }))
             .GetProperty("status").GetString() == "INACTIVE" &&
             Id(await ExpectAsync(Get, $"{Bookings}/{retainedBooking}", OK, desk)) == retainedBooking,
             "Deactivating the customer preserves the existing booking history.");

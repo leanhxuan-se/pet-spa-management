@@ -17,8 +17,9 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             long id, 
             CancellationToken ct);
 
-        // Tạo và lưu thú cưng.
+        // Tạo và lưu thú cưng cho khách hàng ở đường dẫn.
         Task<Result<PetResponse>> CreateAsync(
+            long customerId,
             CreatePetRequest req, 
             CancellationToken ct);
 

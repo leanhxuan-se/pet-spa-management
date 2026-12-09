@@ -45,7 +45,7 @@ public sealed partial class ServerScenarioTests
         }
         // Ma trận quyền: ghi phòng chỉ quản lý (OPS-01); admin quản trị nhân sự nhưng không làm nghiệp vụ quầy (D-06).
         await ExpectAsync(Post, "/api/rooms", Forbidden, desk, new { roomName = "Desk room", roomType = "BATH" });
-        await ExpectAsync(Put, $"/api/rooms/{reserveRoomId}", Forbidden, desk, new { status = "MAINTENANCE" });
+        await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", Forbidden, desk, new { status = "MAINTENANCE" });
         foreach (var (path, token) in new[]
         {
             ("/api/rooms", customer), ("/api/rooms", admin), (Bookings, admin), (Invoices, admin),
@@ -56,10 +56,10 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Get, "/api/staff", OK, admin);
         await ExpectAsync(Get, "/api/staff-shifts", OK, admin);
         Console.WriteLine("PASS API authorization: room writes, admin scope and staff-only routes follow the role matrix.");
-        await ExpectAsync(Put, $"/api/rooms/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
+        await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { status = "MAINTENANCE" });
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms/unavailable", OK, desk), reserveRoomId),
             "Maintenance makes the reserve room unavailable now.");
-        await ExpectAsync(Put, $"/api/rooms/{reserveRoomId}", OK, manager, new { roomName = "Backup room", status = "AVAILABLE" });
+        await ExpectAsync(Patch, $"/api/rooms/{reserveRoomId}", OK, manager, new { roomName = "Backup room", status = "AVAILABLE" });
         Require(ContainsId(await ExpectAsync(Get, "/api/rooms/available", OK, desk), reserveRoomId),
             "The room is available again after maintenance.");
     });
@@ -77,7 +77,7 @@ public sealed partial class ServerScenarioTests
         Require(ContainsId(await ExpectAsync(Get, "/api/staff", OK, manager), reserveStaffId) &&
             Id(await ExpectAsync(Get, $"/api/staff/{reserveStaffId}", OK, manager)) == reserveStaffId,
             "The manager can list and open the new staff profile.");
-        await ExpectAsync(Put, $"/api/staff/{reserveStaffId}", OK, manager, new { position = "Senior groomer" });
+        await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", OK, manager, new { position = "Senior groomer" });
         var shiftRequest = MorningShift;
         var shiftDate = shiftRequest.ShiftDate;
         var shiftSubmissions = await SubmitConcurrentlyAsync("LOCK TABLE operation.staff_shift IN SHARE MODE", [],
@@ -94,7 +94,10 @@ public sealed partial class ServerScenarioTests
         var spareShift = await ExpectAsync(Post, StaffShifts, Created, manager,
             shiftRequest with { ShiftDate = shiftDate.AddDays(1) });
         var sparePath = $"{StaffShifts}/{Id(spareShift)}";
-        await ExpectAsync(Put, sparePath, OK, manager, new { shiftDate = shiftDate.AddDays(2), startTime = ShiftStart, endTime = ShiftEnd });
+        await ExpectAsync(Patch, sparePath, BadRequest, manager, new { });
+        await ExpectAsync(Patch, sparePath, BadRequest, manager, new { shiftDate = shiftDate.AddDays(2), status = "WORKING" });
+        await ExpectAsync(Patch, sparePath, Forbidden, desk, new { shiftDate = shiftDate.AddDays(2) });
+        await ExpectAsync(Patch, sparePath, OK, manager, new { shiftDate = shiftDate.AddDays(2) });
         await ExpectAsync(Delete, sparePath, NoContent, manager);
         var cancelledShifts = await ExpectAsync(Get,
             $"{StaffShifts}?date={shiftDate.AddDays(2):yyyy-MM-dd}&staffId={staffId}&status=CANCELLED", OK, manager);
@@ -117,11 +120,11 @@ public sealed partial class ServerScenarioTests
         Require(Id(shiftsPage.GetProperty("items")[0]) != Id(nextShiftsPage.GetProperty("items")[0]),
             "Shift listing resumes after the first page.");
         var reserveShiftPath = $"{StaffShifts}/{Id(reserveShift)}";
-        await ExpectAsync(Post, reserveShiftPath + "/start", Forbidden, staff);
-        Require((await ExpectAsync(Post, reserveShiftPath + "/start", OK, manager)).GetProperty("status").GetString() == "WORKING" &&
+        await ExpectAsync(Patch, reserveShiftPath, Forbidden, staff, new { status = "WORKING" });
+        Require((await ExpectAsync(Patch, reserveShiftPath, OK, manager, new { status = "WORKING" })).GetProperty("status").GetString() == "WORKING" &&
             ContainsId(await ExpectAsync(Get, "/api/staff/available", OK, desk), reserveStaffId),
             "Starting a shift makes its unassigned employee available now.");
-        Require((await ExpectAsync(Post, reserveShiftPath + "/finish", OK, manager)).GetProperty("status").GetString() == "COMPLETED",
+        Require((await ExpectAsync(Patch, reserveShiftPath, OK, manager, new { status = "COMPLETED" })).GetProperty("status").GetString() == "COMPLETED",
             "Finishing a working shift records completion.");
         await ExpectAsync(Post, StaffShifts, Created, manager,
             shiftRequest with { StaffId = reserveStaffId, StartTime = ShiftEnd, EndTime = ShiftEnd.AddHours(2) });
@@ -164,22 +167,24 @@ public sealed partial class ServerScenarioTests
             $"{Sessions}/{Id(createdSessions.EnumerateArray().Single(s => s.GetProperty("bookingDetailId").GetInt64() == firstDetail))}";
         var secondSession = S.SecondSession =
             $"{Sessions}/{Id(createdSessions.EnumerateArray().Single(s => s.GetProperty("bookingDetailId").GetInt64() == secondDetail))}";
-        await ExpectAsync(Put, bookingPath + "/services", Conflict, desk, new { serviceOptionIds = new[] { firstOption } });
+        await ExpectAsync(Patch, bookingPath, Conflict, desk, new { serviceOptionIds = new[] { firstOption } });
         await ExpectAsync(Delete, bookingPath, Conflict, desk);
-        await ExpectAsync(Post, firstSession + "/start", Forbidden, staff);
+        await ExpectAsync(Patch, firstSession, Forbidden, staff, new { status = "IN_PROGRESS" });
         var firstAssignment = await ExpectAsync(Post, firstSession + "/assignments", Created, manager, new { staffId });
         var assignmentId = S.AssignmentId = Id(firstAssignment);
         Require(Id(await ExpectAsync(Post, firstSession + "/assignments", OK, manager, new { staffId })) == assignmentId &&
             firstAssignment.GetProperty("notificationId").GetInt64() > 0, "Assignment retry keeps the original assignment and notification.");
         var secondStart = start.AddHours(3);
         var secondEnd = secondStart.AddHours(1);
-        Require((await ExpectAsync(Put, secondSession, OK, desk,
+        await ExpectAsync(Patch, secondSession, Forbidden, staff, new { roomId = reserveRoomId });
+        await ExpectAsync(Patch, secondSession, BadRequest, desk, new { roomId = reserveRoomId, status = "IN_PROGRESS" });
+        Require((await ExpectAsync(Patch, secondSession, OK, desk,
             new { roomId = reserveRoomId, expectedStartAt = secondStart, expectedFinishAt = secondEnd }))
             .GetProperty("roomId").GetInt64() == reserveRoomId, "A waiting session can move to another room and time.");
         await ExpectAsync(Post, StaffShifts, Created, manager,
             MorningShift with { StartTime = ShiftEnd, EndTime = ShiftEnd.AddHours(2) });
         var secondAssignment = Id(await ExpectAsync(Post, secondSession + "/assignments", Created, manager, new { staffId }));
-        var reassigned = await ExpectAsync(Put, $"{secondSession}/assignments/{secondAssignment}", OK, desk, new { staffId = reserveStaffId });
+        var reassigned = await ExpectAsync(Patch, $"{secondSession}/assignments/{secondAssignment}", OK, desk, new { staffId = reserveStaffId });
         Require(Id(reassigned) != secondAssignment && reassigned.GetProperty("staffId").GetInt64() == reserveStaffId &&
             reassigned.GetProperty("notificationId").GetInt64() > 0, "Reassignment replaces the assignee and notifies the replacement.");
         var revokePath = $"{secondSession}/assignments/{Id(reassigned)}";
@@ -212,8 +217,9 @@ public sealed partial class ServerScenarioTests
         var (unchangedPoll, _, unchangedBody) = await ConditionalGetAsync("/api/me/notifications", staff, pollTag);
         Require(firstPoll == OK && pollTag is not null && unchangedPoll == NotModified && unchangedBody.Length == 0,
             $"Unchanged notifications should return 304 for the same ETag, got {firstPoll}/{unchangedPoll}.");
-        await ExpectAsync(Put, $"/api/me/notifications/{reminderId}/read", Forbidden, desk);
-        await ExpectAsync(Put, $"/api/me/notifications/{reminderId}/read", NoContent, staff);
+        await ExpectAsync(Patch, $"/api/me/notifications/{reminderId}", Forbidden, desk, new { isRead = true });
+        await ExpectAsync(Patch, $"/api/me/notifications/{reminderId}", BadRequest, staff, new { isRead = false });
+        await ExpectAsync(Patch, $"/api/me/notifications/{reminderId}", NoContent, staff, new { isRead = true });
         Require((await ExpectAsync(Get, "/api/me/notifications", OK, staff)).GetProperty("items")
             .EnumerateArray().Single(item => Id(item) == reminderId).GetProperty("isRead").GetBoolean(),
             "The intended recipient can mark the reminder as read.");
@@ -238,15 +244,15 @@ public sealed partial class ServerScenarioTests
 
         // Tạo tình trạng Booking từ chối cập nhật để kiểm tra rollback của Operation.
         await SqlAsync("UPDATE booking.booking SET status = 'PENDING' WHERE id = $1", bookingId);
-        await ExpectAsync(Post, firstSession + "/start", Conflict, staff);
+        await ExpectAsync(Patch, firstSession, Conflict, staff, new { status = "IN_PROGRESS" });
         var waiting = await ExpectAsync(Get, firstSession, OK, manager);
         Require(waiting.GetProperty("status").GetString() == "WAITING" && waiting.GetProperty("startedAt").ValueKind == JsonValueKind.Null,
             "Booking rejection rolls back the Operation state and start time.");
         await SqlAsync("UPDATE booking.booking SET status = 'CONFIRMED' WHERE id = $1", bookingId);
-        await ExpectAsync(Post, firstSession + "/start", OK, staff);
+        await ExpectAsync(Patch, firstSession, OK, staff, new { status = "IN_PROGRESS" });
         Require(ContainsId(await ExpectAsync(Get, "/api/staff/unavailable", OK, desk), staffId),
             "The assigned employee performing a session is busy now.");
-        await ExpectAsync(Post, firstSession + "/complete", OK, staff);
+        await ExpectAsync(Patch, firstSession, OK, staff, new { status = "COMPLETED" });
         await ExpectAsync(Delete, secondSession, NoContent, manager);
         var readyToComplete = await ExpectAsync(Get, CurrentSessions, OK, desk);
         Require(readyToComplete.GetProperty("items").EnumerateArray().Any(group =>

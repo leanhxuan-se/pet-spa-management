@@ -132,55 +132,54 @@ public sealed class BookingService(
         return BookingResult<BookingDto>.Success(ToDto(booking));
     }
 
-    // Thay danh sách dịch vụ trước bàn giao và giữ giá của các dòng còn lại.
-    public async Task<BookingResult<BookingDto>> ReplaceServicesAsync(
-        long id, ReplaceBookingServicesCommand command, BookingActor actor, CancellationToken ct)
+    // PATCH: cập nhật thông tin lịch, thay dịch vụ và chuyển trạng thái trong cùng một giao dịch dưới khóa lịch.
+    // Mỗi phần chỉ chạy khi body có trường tương ứng; một phần thất bại thì không lưu phần nào.
+    public async Task<BookingResult<BookingDto>> UpdateAsync(
+        long id, UpdateBookingCommand command, BookingActor actor, CancellationToken ct)
     {
+        if (!actor.IsFrontDesk)
+            return BookingResult<BookingDto>.Forbidden();
+
+        // Kiểm tra body có trường cần sửa và trạng thái đích hợp lệ trước khi khóa lịch.
+        var targetStatus = UpdateBookingCommand.ParseStatus(command.Status);
+        var errors = new Dictionary<string, string[]>();
+        if (!command.HasDetails && !command.HasServiceOptionIds && !command.HasStatus)
+            errors["body"] = ["Cần gửi ít nhất một trường cần sửa."];
+        if (command.HasStatus && targetStatus is null)
+            errors["status"] = ["Trạng thái phải là confirmed hoặc completed."];
+        if (command.HasServiceOptionIds)
+            ValidateServices(command.ServiceOptionIds, errors);
+        if (errors.Count > 0)
+            return BookingResult<BookingDto>.Invalid(errors);
+
         try
         {
             return await UpdateLockedAsync(id, actor, async (booking, token) =>
             {
-                // Kiểm tra lịch còn được đổi dịch vụ trước bàn giao.
-                if (booking.Status is not (BookingStatus.PENDING or BookingStatus.CONFIRMED)
-                    || booking.SessionsCreatedAt.HasValue || booking.LegacyHandoffNeedsReview)
-                    return BookingResult<BookingDto>.Conflict("Chỉ được đổi dịch vụ cho lịch PENDING hoặc CONFIRMED trước bàn giao.");
-
-                // Kiểm tra tùy chọn gửi lên và xác định các dòng cần bỏ.
-                var errors = new Dictionary<string, string[]>();
-                ValidateServices(command.ServiceOptionIds, errors);
-                if (errors.Count > 0)
-                    return BookingResult<BookingDto>.Invalid(errors);
-
-                var selectedIds = command.ServiceOptionIds!.ToHashSet();
-                var removed = booking.BookingDetails.Where(d => !selectedIds.Contains(d.ServiceOptionsId)).ToArray();
-                if (removed.Any(d => d.Status is BookingDetailStatus.WORKING or BookingDetailStatus.COMPLETED))
-                    return BookingResult<BookingDto>.Conflict("Không thể bỏ dịch vụ đang thực hiện hoặc đã hoàn thành.");
-
-                // Đối chiếu tùy chọn với danh mục hiện tại và với loài, cân nặng của thú cưng.
-                var options = await GetOptionsAsync(command.ServiceOptionIds!, errors, token);
-                var addedOptions = options.Values.Where(o => booking.BookingDetails.All(d => d.ServiceOptionsId != o.Id)).ToArray();
-                if (addedOptions.Length > 0 &&
-                    await customers.GetBookingCustomerAsync(booking.CustomerId, booking.PetId, token) is { } pet)
-                    ValidatePetFit(pet, addedOptions, errors);
-                if (errors.Count > 0)
-                    return BookingResult<BookingDto>.Invalid(errors);
-
-                // Loại dòng đã bỏ và thêm dòng mới, giữ nguyên giá của các dòng còn lại.
-                foreach (var detail in removed)
+                var changed = false;
+                if (command.HasDetails)
                 {
-                    repository.RemoveDetail(detail);
-                    booking.BookingDetails.Remove(detail);
+                    if (await ApplyDetailsAsync(booking, command, token) is { } failure)
+                        return failure;
+                    changed = true;
                 }
-                var retainedIds = booking.BookingDetails.Select(d => d.ServiceOptionsId).ToHashSet();
-                foreach (var optionId in command.ServiceOptionIds!.Where(optionId => !retainedIds.Contains(optionId)))
+                if (command.HasServiceOptionIds)
                 {
-                    booking.BookingDetails.Add(new BookingDetail
-                    {
-                        ServiceOptionsId = optionId,
-                        UnitPrice = options[optionId].UnitPrice
-                    });
+                    if (await ApplyServicesAsync(booking, command.ServiceOptionIds!, token) is { } failure)
+                        return failure;
+                    changed = true;
                 }
-                return await SaveAsync(booking, BookingEntity.UtcNow(), token);
+                if (targetStatus is { } status && booking.Status != status)
+                {
+                    if (await ApplyStatusAsync(booking, status, token) is { } failure)
+                        return failure;
+                    changed = true;
+                }
+
+                // Yêu cầu chỉ lặp lại trạng thái hiện tại thì trả lịch mà không ghi.
+                return changed
+                    ? await SaveAsync(booking, BookingEntity.UtcNow(), token)
+                    : BookingResult<BookingDto>.Success(ToDto(booking));
             }, ct);
         }
         catch (BookingDetailInUseException exception)
@@ -189,51 +188,121 @@ public sealed class BookingService(
         }
     }
 
-    // Cập nhật các trường được gửi cho lịch hẹn đang chờ xác nhận.
-    public Task<BookingResult<BookingDto>> UpdateAsync(
-        long id, UpdateBookingCommand command, BookingActor actor, CancellationToken ct)
-        => UpdateLockedAsync(id, actor, async (booking, token) =>
+    // Sửa giờ hẹn, liên hệ và ghi chú; chỉ cho lịch PENDING.
+    private async Task<BookingResult<BookingDto>?> ApplyDetailsAsync(
+        BookingEntity booking, UpdateBookingCommand command, CancellationToken ct)
+    {
+        if (booking.Status != BookingStatus.PENDING || booking.LegacyHandoffNeedsReview)
+            return BookingResult<BookingDto>.Conflict("Chỉ được sửa thông tin lịch PENDING trước bàn giao.");
+
+        // Chuẩn hóa và kiểm tra từng trường mà yêu cầu có gửi.
+        var errors = new Dictionary<string, string[]>();
+        var contactName = command.ContactName?.Trim();
+        var contactPhone = NormalizePhone(command.ContactPhone);
+        if (command.HasBookingTime)
         {
-            // Chỉ cho phép sửa lịch đang chờ xác nhận và không cần rà soát bàn giao cũ.
-            if (booking.Status != BookingStatus.PENDING || booking.LegacyHandoffNeedsReview)
-                return BookingResult<BookingDto>.Conflict("Chỉ được sửa thông tin lịch PENDING trước bàn giao.");
+            ValidateUtc(command.BookingTime, errors);
+            ValidateNotPast(command.BookingTime, errors);
+        }
+        if (command.HasContactName && (string.IsNullOrWhiteSpace(contactName) || contactName.Length > 150))
+            errors["contactName"] = ["Tên liên hệ phải có từ 1 đến 150 ký tự."];
+        if (command.HasContactPhone && contactPhone is null)
+            errors["contactPhone"] = ["Điện thoại liên hệ không hợp lệ."];
+        if (errors.Count > 0)
+            return BookingResult<BookingDto>.Invalid(errors);
 
-            // Chuẩn hóa và kiểm tra từng trường mà yêu cầu có gửi.
-            var errors = new Dictionary<string, string[]>();
-            var contactName = command.ContactName?.Trim();
-            var contactPhone = NormalizePhone(command.ContactPhone);
-            if (command.HasBookingTime)
-            {
-                ValidateUtc(command.BookingTime, errors);
-                ValidateNotPast(command.BookingTime, errors);
-            }
-            if (command.HasContactName && (string.IsNullOrWhiteSpace(contactName) || contactName.Length > 150))
-                errors["contactName"] = ["Tên liên hệ phải có từ 1 đến 150 ký tự."];
-            if (command.HasContactPhone && contactPhone is null)
-                errors["contactPhone"] = ["Điện thoại liên hệ không hợp lệ."];
-            if (!command.HasBookingTime && !command.HasContactName && !command.HasContactPhone && !command.HasNote)
-                errors["body"] = ["Cần gửi ít nhất một trường cần sửa."];
-            if (errors.Count > 0)
-                return BookingResult<BookingDto>.Invalid(errors);
+        // Áp dụng các thay đổi được gửi.
+        if (command.HasBookingTime)
+            booking.BookingTime = BookingEntity.AtDatabasePrecision(command.BookingTime!.Value);
+        if (command.HasContactName)
+            booking.ContactName = contactName;
+        if (command.HasContactPhone)
+            booking.ContactPhone = contactPhone;
+        if (command.HasNote)
+            booking.Note = command.Note;
+        // Bổ sung thông tin liên hệ còn thiếu trước khi lưu.
+        if (booking.ContactName is null || booking.ContactPhone is null)
+        {
+            var contact = await customers.GetBookingContactAsync(booking.CustomerId, ct);
+            booking.ContactName ??= contact?.FullName;
+            booking.ContactPhone ??= contact?.Phone;
+        }
+        return null;
+    }
 
-            // Áp dụng các thay đổi được gửi.
-            if (command.HasBookingTime)
-                booking.BookingTime = BookingEntity.AtDatabasePrecision(command.BookingTime!.Value);
-            if (command.HasContactName)
-                booking.ContactName = contactName;
-            if (command.HasContactPhone)
-                booking.ContactPhone = contactPhone;
-            if (command.HasNote)
-                booking.Note = command.Note;
-            // Bổ sung thông tin liên hệ còn thiếu trước khi lưu.
-            if (booking.ContactName is null || booking.ContactPhone is null)
+    // Thay tập tùy chọn trước bàn giao; giữ giá của các dòng còn lại, dòng mới lấy giá hiện hành.
+    private async Task<BookingResult<BookingDto>?> ApplyServicesAsync(
+        BookingEntity booking, IReadOnlyList<long> serviceOptionIds, CancellationToken ct)
+    {
+        if (booking.Status is not (BookingStatus.PENDING or BookingStatus.CONFIRMED)
+            || booking.SessionsCreatedAt.HasValue || booking.LegacyHandoffNeedsReview)
+            return BookingResult<BookingDto>.Conflict("Chỉ được đổi dịch vụ cho lịch PENDING hoặc CONFIRMED trước bàn giao.");
+
+        // Xác định các dòng cần bỏ; không được bỏ dòng đã thực hiện.
+        var selectedIds = serviceOptionIds.ToHashSet();
+        var removed = booking.BookingDetails.Where(d => !selectedIds.Contains(d.ServiceOptionsId)).ToArray();
+        if (removed.Any(d => d.Status is BookingDetailStatus.WORKING or BookingDetailStatus.COMPLETED))
+            return BookingResult<BookingDto>.Conflict("Không thể bỏ dịch vụ đang thực hiện hoặc đã hoàn thành.");
+
+        // Đối chiếu tùy chọn với danh mục hiện tại và với loài, cân nặng của thú cưng.
+        var errors = new Dictionary<string, string[]>();
+        var options = await GetOptionsAsync(serviceOptionIds, errors, ct);
+        var addedOptions = options.Values.Where(o => booking.BookingDetails.All(d => d.ServiceOptionsId != o.Id)).ToArray();
+        if (addedOptions.Length > 0 &&
+            await customers.GetBookingCustomerAsync(booking.CustomerId, booking.PetId, ct) is { } pet)
+            ValidatePetFit(pet, addedOptions, errors);
+        if (errors.Count > 0)
+            return BookingResult<BookingDto>.Invalid(errors);
+
+        // Loại dòng đã bỏ và thêm dòng mới.
+        foreach (var detail in removed)
+        {
+            repository.RemoveDetail(detail);
+            booking.BookingDetails.Remove(detail);
+        }
+        var retainedIds = booking.BookingDetails.Select(d => d.ServiceOptionsId).ToHashSet();
+        foreach (var optionId in serviceOptionIds.Where(optionId => !retainedIds.Contains(optionId)))
+        {
+            booking.BookingDetails.Add(new BookingDetail
             {
-                var contact = await customers.GetBookingContactAsync(booking.CustomerId, token);
-                booking.ContactName ??= contact?.FullName;
-                booking.ContactPhone ??= contact?.Phone;
-            }
-            return await SaveAsync(booking, BookingEntity.UtcNow(), token);
-        }, ct);
+                ServiceOptionsId = optionId,
+                UnitPrice = options[optionId].UnitPrice
+            });
+        }
+        return null;
+    }
+
+    // Tiếp nhận (PENDING -> CONFIRMED) hoặc chốt lịch (CONFIRMED -> COMPLETED) khi đủ điều kiện.
+    private async Task<BookingResult<BookingDto>?> ApplyStatusAsync(
+        BookingEntity booking, BookingStatus target, CancellationToken ct)
+    {
+        if (booking.LegacyHandoffNeedsReview)
+            return BookingResult<BookingDto>.Conflict("Cần đối soát tập dịch vụ của lịch trước khi chuyển trạng thái.");
+
+        if (target == BookingStatus.CONFIRMED)
+        {
+            if (booking.Status != BookingStatus.PENDING
+                || booking.BookingDetails.Count == 0
+                || booking.BookingDetails.Any(d => d.Status != BookingDetailStatus.ASSIGNED))
+                return BookingResult<BookingDto>.Conflict("Chỉ được tiếp nhận lịch PENDING có dịch vụ hợp lệ.");
+
+            var optionIds = booking.BookingDetails.Select(d => d.ServiceOptionsId).Distinct().ToArray();
+            var options = await resources.GetActiveServiceOptionsAsync(optionIds, ct);
+            if (optionIds.Length != booking.BookingDetails.Count || options.Count != optionIds.Length)
+                return BookingResult<BookingDto>.Conflict("Lịch có tùy chọn dịch vụ không còn hợp lệ.");
+
+            booking.CheckIn ??= BookingEntity.UtcNow();
+        }
+        else if (booking.Status != BookingStatus.CONFIRMED || !booking.HasCompleteHandoff()
+            || booking.BookingDetails.Any(d => d.Status is not (BookingDetailStatus.COMPLETED or BookingDetailStatus.CANCELLED))
+            || booking.BookingDetails.All(d => d.Status != BookingDetailStatus.COMPLETED))
+        {
+            return BookingResult<BookingDto>.Conflict("Cần đủ dòng đã kết thúc và ít nhất một dòng COMPLETED để chốt lịch.");
+        }
+
+        booking.Status = target;
+        return null;
+    }
 
     // Hủy lịch hẹn và các dòng dịch vụ khi đủ điều kiện.
     public Task<BookingResult<BookingDto>> CancelAsync(long id, BookingActor actor, CancellationToken ct)
@@ -259,51 +328,6 @@ public sealed class BookingService(
             booking.Status = BookingStatus.CANCELLED;
             var now = BookingEntity.UtcNow();
             booking.CancelledAt ??= now;
-            return await SaveAsync(booking, now, token);
-        }, ct);
-
-    // Xác nhận hoặc hoàn tất lịch hẹn theo trạng thái hiện tại.
-    public Task<BookingResult<BookingDto>> ChangeStatusAsync(
-        long id, ChangeBookingStatusCommand command, BookingActor actor, CancellationToken ct)
-        => UpdateLockedAsync(id, actor, async (booking, token) =>
-        {
-            // Giới hạn yêu cầu ở trạng thái xác nhận hoặc hoàn tất.
-            if (command.Status is not (BookingStatus.CONFIRMED or BookingStatus.COMPLETED))
-                return BookingResult<BookingDto>.Invalid(new Dictionary<string, string[]>
-                {
-                    ["status"] = ["Giá trị cho phép là confirmed và completed."]
-                });
-            // Xử lý yêu cầu lặp và kiểm tra dấu rà soát bàn giao cũ.
-            if (booking.Status == command.Status)
-                return BookingResult<BookingDto>.Success(ToDto(booking));
-            if (booking.LegacyHandoffNeedsReview)
-                return BookingResult<BookingDto>.Conflict("Cần đối soát tập dịch vụ của lịch trước khi chuyển trạng thái.");
-
-            // Kiểm tra điều kiện và ghi mốc đến hoặc rời cho từng trạng thái đích.
-            var now = BookingEntity.UtcNow();
-            if (command.Status == BookingStatus.CONFIRMED)
-            {
-                if (booking.Status != BookingStatus.PENDING
-                    || booking.BookingDetails.Count == 0
-                    || booking.BookingDetails.Any(d => d.Status != BookingDetailStatus.ASSIGNED))
-                    return BookingResult<BookingDto>.Conflict("Chỉ được tiếp nhận lịch PENDING có dịch vụ hợp lệ.");
-
-                var optionIds = booking.BookingDetails.Select(d => d.ServiceOptionsId).Distinct().ToArray();
-                var options = await resources.GetActiveServiceOptionsAsync(optionIds, token);
-                if (optionIds.Length != booking.BookingDetails.Count || options.Count != optionIds.Length)
-                    return BookingResult<BookingDto>.Conflict("Lịch có tùy chọn dịch vụ không còn hợp lệ.");
-
-                booking.CheckIn ??= now;
-            }
-            else if (booking.Status != BookingStatus.CONFIRMED || !booking.HasCompleteHandoff()
-                || booking.BookingDetails.Any(d => d.Status is not (BookingDetailStatus.COMPLETED or BookingDetailStatus.CANCELLED))
-                || booking.BookingDetails.All(d => d.Status != BookingDetailStatus.COMPLETED))
-            {
-                return BookingResult<BookingDto>.Conflict("Cần đủ dòng đã kết thúc và ít nhất một dòng COMPLETED để chốt lịch.");
-            }
-
-            // Lưu trạng thái mới và trả lịch đã cập nhật.
-            booking.Status = command.Status;
             return await SaveAsync(booking, now, token);
         }, ct);
 

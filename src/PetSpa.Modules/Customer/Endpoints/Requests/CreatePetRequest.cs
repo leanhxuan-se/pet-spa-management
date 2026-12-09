@@ -1,4 +1,4 @@
-﻿// Định nghĩa dữ liệu gửi lên khi tạo thú cưng.
+﻿// Định nghĩa dữ liệu gửi lên khi tạo thú cưng; mã khách hàng lấy từ đường dẫn.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.SharedKernel.Domain;
@@ -9,7 +9,6 @@ namespace PetSpa.Modules.Customer.Endpoints.Requests
     {
         private string? specialNote;
 
-        public long CustomerId { get; init; }
         public string Name { get; init; } = string.Empty;
         public Species? Species { get; init; }
         public Gender? Gender { get; init; }

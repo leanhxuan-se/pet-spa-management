@@ -31,7 +31,7 @@ namespace PetSpa.Modules.Operation.Endpoints
                 .Produces<CursorPage<StaffResponse>>().ProducesValidationProblem();
             management.MapGet("/{id:long}", GetStaffByIdAsync).WithName("GetStaffById");
             management.MapPost("", CreateStaffAsync).WithName("CreateStaff");
-            management.MapPut("/{id:long}", UpdateStaffAsync).WithName("UpdateStaff");
+            management.MapPatch("/{id:long}", UpdateStaffAsync).WithName("UpdateStaff");
             management.MapDelete("/{id:long}", DeleteStaffAsync).WithName("DeactivateStaff")
                 .Produces(StatusCodes.Status204NoContent);
 
@@ -67,7 +67,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.CreateStaffAsync(request, currentUser, ct)).ToHttpResult();
 
-        // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật nhân viên.
+        // Cập nhật một phần hồ sơ nhân viên; trường không gửi giữ nguyên.
         public async static Task<IResult> UpdateStaffAsync(
             [FromRoute] long id,
             [FromBody] UpdateStaffRequest request,

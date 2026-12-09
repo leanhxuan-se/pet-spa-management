@@ -4,7 +4,6 @@ using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Domain.Entities;
 using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.SharedKernel.Domain;
-using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
 
@@ -12,14 +11,12 @@ public class ServiceOptionRepository(ResourceDbContext db) : IServiceOptionRepos
 {
     // Đọc danh sách tùy chọn dịch vụ.
     public async Task<IReadOnlyList<ServiceOption>> ListAsync(
-        long? serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null,
-        PageWindow? window = null)
+        long serviceId, CancellationToken ct, bool activeOnly = false, Species? species = null, decimal? weight = null)
     {
         // Chọn tập tùy chọn có thể đặt hoặc toàn bộ tùy chọn theo yêu cầu.
         var query = (activeOnly ? db.BookableServiceOptions : db.ServiceOptions).AsNoTracking();
         // Áp dụng bộ lọc dịch vụ, loài và khoảng cân nặng.
-        if (serviceId is { } selectedService)
-            query = query.Where(o => o.ServiceId == selectedService);
+        query = query.Where(o => o.ServiceId == serviceId);
         if (species is { } selectedSpecies)
             query = query.Where(o => o.Species == selectedSpecies);
         if (weight is { } petWeight)
@@ -27,7 +24,7 @@ public class ServiceOptionRepository(ResourceDbContext db) : IServiceOptionRepos
                 (o.MaxWeight == null || o.MaxWeight >= petWeight));
 
         // Sắp xếp các tùy chọn trước khi trả kết quả.
-        return await query.OrderBy(o => o.Species).ThenBy(o => o.MinWeight).ThenBy(o => o.Id).ApplyWindow(window).ToListAsync(ct);
+        return await query.OrderBy(o => o.Species).ThenBy(o => o.MinWeight).ThenBy(o => o.Id).ToListAsync(ct);
     }
 
     // Đọc tùy chọn dịch vụ theo mã và trả kết quả tìm thấy.

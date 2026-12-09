@@ -30,16 +30,16 @@ public sealed partial class ServerScenarioTests
         Require(pastBooking.Status == BadRequest &&
             JsonSerializer.Deserialize<JsonElement>(pastBooking.Text).GetProperty("errors").TryGetProperty("bookingTime", out _),
             $"A booking in the past should be rejected on bookingTime, got {(int)pastBooking.Status}: {pastBooking.Text}");
-        var catOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager,
-            new { serviceId, unitPrice = 90_000, species = "CAT", durationMinutes = 30 }));
-        var heavyDogOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager,
-            new { serviceId, unitPrice = 200_000, species = "DOG", minWeight = 10, maxWeight = 40, durationMinutes = 60 }));
+        var catOption = Id(await ExpectAsync(Post, OptionsPath, Created, manager,
+            new { unitPrice = 90_000, species = "CAT", durationMinutes = 30 }));
+        var heavyDogOption = Id(await ExpectAsync(Post, OptionsPath, Created, manager,
+            new { unitPrice = 200_000, species = "DOG", minWeight = 10, maxWeight = 40, durationMinutes = 60 }));
         foreach (var unfit in new[] { catOption, heavyDogOption })
         {
             var mismatch = await SendAsync(Post, Bookings, desk, bookingBody with { ServiceOptionIds = [firstOption, unfit] });
             Require(mismatch.Status == BadRequest && mismatch.Text.Contains(unfit.ToString()),
                 $"Option {unfit} does not fit a 4 kg dog and should be rejected, got {(int)mismatch.Status}: {mismatch.Text}");
-            await ExpectAsync(Delete, $"/api/service-options/{unfit}", NoContent, manager);
+            await ExpectAsync(Delete, $"{OptionsPath}/{unfit}", NoContent, manager);
         }
         Console.WriteLine("PASS Validation: unknown members, past booking time and species/weight fit are rejected.");
         var booked = await ExpectAsync(Post, Bookings, Created, desk, bookingBody);
@@ -55,10 +55,12 @@ public sealed partial class ServerScenarioTests
         Require(booked.GetProperty("status").GetString() == "PENDING", "New booking starts in PENDING.");
         S.FirstDetail = Id(Detail(booked, firstOption));
         S.SecondDetail = Id(Detail(booked, secondOption));
-        await ExpectAsync(Put, $"/api/service-options/{firstOption}", OK, manager, Option(170_000, 30));
+        await ExpectAsync(Patch, $"{OptionsPath}/{firstOption}", OK, manager, new { unitPrice = 170_000 });
         Require(Detail(await ExpectAsync(Get, bookingPath, OK, customer), firstOption).GetProperty("unitPrice").GetDecimal() == OriginalPrice,
             "The booking preserves the price captured before the Resource price change.");
         await ExpectAsync(Patch, statusPath, BadRequest, desk, new { status = "confirmed", unknownField = true });
+        await ExpectAsync(Patch, statusPath, BadRequest, desk, new { });
+        await ExpectAsync(Patch, statusPath, BadRequest, desk, new { status = "paid" });
         await ExpectAsync(Patch, statusPath, OK, desk, new { status = "confirmed" });
         await ExpectAsync(Patch, statusPath, Conflict, desk, new { status = "completed" });
         Console.WriteLine("PASS API Booking: request shape, roles, price snapshot, and status transitions.");
@@ -111,12 +113,12 @@ public sealed partial class ServerScenarioTests
         var editedBooking = Id(await ExpectAsync(Post, Bookings, Created, desk, S.BookingBody));
         var editedPath = $"{Bookings}/{editedBooking}";
         var retainedDetail = Id(Detail(await ExpectAsync(Get, editedPath, OK, desk), firstOption));
-        var editedServices = await ExpectAsync(Put, editedPath + "/services", OK, desk, new { serviceOptionIds = new[] { firstOption } });
+        var editedServices = await ExpectAsync(Patch, editedPath, OK, desk, new { serviceOptionIds = new[] { firstOption } });
         Require(editedServices.GetProperty("services").GetArrayLength() == 1 && Id(Detail(editedServices, firstOption)) == retainedDetail,
             "Service replacement preserves the selected booking detail.");
         var rescheduled = start.AddDays(2);
         const string alternateContact = "0900000015";
-        var edited = await ExpectAsync(Put, editedPath, OK, desk, new
+        var edited = await ExpectAsync(Patch, editedPath, OK, desk, new
         {
             bookingTime = rescheduled, contactName = "Alternate contact", contactPhone = alternateContact, note = "Rescheduled"
         });

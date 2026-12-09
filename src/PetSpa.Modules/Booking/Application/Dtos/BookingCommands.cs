@@ -1,4 +1,4 @@
-// Định nghĩa dữ liệu yêu cầu tạo, sửa và chuyển trạng thái lịch hẹn.
+// Định nghĩa dữ liệu yêu cầu tạo, cập nhật một phần và chuyển trạng thái lịch hẹn.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Booking.Domain.Enums;
 
@@ -9,9 +9,15 @@ public sealed record CreateBookingCommand(
     long CustomerId, long PetId, DateTime BookingTime, string? Note,
     IReadOnlyList<long>? ServiceOptionIds);
 
+// Body của PATCH /api/bookings/{id}: trường nào có mặt thì cập nhật phần đó, trường không gửi giữ nguyên.
+// Thứ tự áp dụng trong một giao dịch: thông tin lịch, danh sách dịch vụ, rồi chuyển trạng thái.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class UpdateBookingCommand
 {
+    // Trạng thái đích được phép chuyển qua PATCH.
+    public const string Confirmed = "confirmed";
+    public const string Completed = "completed";
+
     [JsonIgnore]
     public bool HasBookingTime { get; private set; }
 
@@ -23,6 +29,16 @@ public sealed class UpdateBookingCommand
 
     [JsonIgnore]
     public bool HasNote { get; private set; }
+
+    [JsonIgnore]
+    public bool HasServiceOptionIds { get; private set; }
+
+    [JsonIgnore]
+    public bool HasStatus { get; private set; }
+
+    // Có ít nhất một trường thông tin lịch (giờ hẹn, liên hệ, ghi chú).
+    [JsonIgnore]
+    public bool HasDetails => HasBookingTime || HasContactName || HasContactPhone || HasNote;
 
     public DateTime? BookingTime
     {
@@ -47,12 +63,29 @@ public sealed class UpdateBookingCommand
         get;
         init { field = value; HasNote = true; }
     }
+
+    // Thay toàn bộ tập tùy chọn dịch vụ của lịch trước bàn giao.
+    public IReadOnlyList<long>? ServiceOptionIds
+    {
+        get;
+        init { field = value; HasServiceOptionIds = true; }
+    }
+
+    // "confirmed" (tiếp nhận) hoặc "completed" (chốt lịch).
+    public string? Status
+    {
+        get;
+        init { field = value; HasStatus = true; }
+    }
+
+    // Đổi tên trạng thái HTTP sang trạng thái nghiệp vụ; null khi giá trị không được phép.
+    public static BookingStatus? ParseStatus(string? value) => value?.ToLowerInvariant() switch
+    {
+        Confirmed => BookingStatus.CONFIRMED,
+        Completed => BookingStatus.COMPLETED,
+        _ => null
+    };
 }
-
-public sealed record ChangeBookingStatusCommand(BookingStatus Status);
-
-[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record ReplaceBookingServicesCommand(IReadOnlyList<long>? ServiceOptionIds);
 
 public sealed record BookingListQuery(
     DateOnly? Date, BookingStatus? Status, long? CustomerId, string? ContactPhone, string? Cursor, int? PageSize);

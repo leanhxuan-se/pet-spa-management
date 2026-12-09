@@ -11,7 +11,6 @@ public sealed class CreatePetRequestValidator : AbstractValidator<CreatePetReque
     public CreatePetRequestValidator()
     {
         // Khai báo quy tắc riêng cho từng trường dữ liệu.
-        RuleFor(x => x.CustomerId).GreaterThan(0).WithMessage("ID khách hàng phải là số dương.");
         RuleFor(x => x.Name == null ? null : x.Name.Trim())
             .NotEmpty().WithMessage("Tên pet không được để trống.")
             .MaximumLength(PetConfiguration.NameMaxLength).WithMessage("Tên pet tối đa 100 ký tự.")

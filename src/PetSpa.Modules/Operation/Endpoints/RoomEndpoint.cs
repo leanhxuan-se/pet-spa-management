@@ -30,7 +30,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             group.MapGet("", GetRoomsAsync).WithName("GetRooms" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk)
                 .Produces<CursorPage<RoomResponse>>().ProducesValidationProblem();
             group.MapPost("", CreateRoomAsync).WithName("CreateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
-            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
+            group.MapPatch("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
             // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
             group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
             group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
@@ -58,7 +58,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
         => (await service.CreateRoom(req, currentUser, ct)).ToHttpResult();
 
-        // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật phòng dịch vụ.
+        // Cập nhật một phần phòng dịch vụ; trường không gửi giữ nguyên.
         public async static Task<IResult> UpdateRoomAsync(
             long id,
             UpdateRoomRequest req,

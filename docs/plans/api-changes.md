@@ -6,14 +6,14 @@ Tài liệu này dùng để ghi nhận các yêu cầu thay đổi và hướng
 
 ### Quy tắc cập nhật API
 
-- **Trạng thái:** Cần làm
+- **Trạng thái:** Hoàn thành (xem `docs/decisions.md` D-10)
 - Chuyển các API thực hiện thao tác cập nhật từ phương thức `PUT` sang `PATCH`.
 - Phân biệt ID định danh tài nguyên đang thao tác với ID là khóa ngoại: chỉ chuyển ID định danh tài nguyên từ body request lên URL tương ứng. Giữ các ID khóa ngoại trong body khi chúng là dữ liệu liên kết; các đường dẫn lồng nhau được yêu cầu cụ thể bên dưới vẫn sử dụng ID tài nguyên cha trong URL.
 - Cập nhật tài liệu API và kiểm tra các luồng bị ảnh hưởng sau khi thay đổi.
 
 ### Gộp các thao tác PATCH
 
-- **Trạng thái:** Cần làm
+- **Trạng thái:** Hoàn thành (xem `docs/decisions.md` D-10)
 - Gộp cập nhật thông tin và trạng thái vào một API `PATCH` theo từng tài nguyên chính. Các trường gửi trong body quyết định nội dung cần cập nhật; trường không gửi giữ nguyên giá trị.
 - Dùng `PATCH /api/bookings/{id}` để cập nhật booking, bao gồm trạng thái và danh sách dịch vụ; gộp các thao tác cập nhật booking hiện có vào API này.
 - Dùng `PATCH /api/staff-shifts/{id}` để cập nhật ca làm, bao gồm chuyển trạng thái thay cho các thao tác start và finish.
@@ -23,7 +23,7 @@ Tài liệu này dùng để ghi nhận các yêu cầu thay đổi và hướng
 
 ### Chuẩn hóa API category, service và service option
 
-- **Trạng thái:** Cần làm
+- **Trạng thái:** Hoàn thành (xem `docs/decisions.md` D-10)
 - **Mục tiêu:** Bổ sung các API dưới đây. Nếu đã có thao tác nghiệp vụ tương ứng thì đổi tên hoặc đường dẫn cho phù hợp; nếu chưa có thì tạo mới.
 
 **Category**

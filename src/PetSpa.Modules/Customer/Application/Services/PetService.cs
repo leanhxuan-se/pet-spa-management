@@ -48,30 +48,30 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             return Result<List<PetResponse>>.Success(petResponse);
         }
         // Tạo hồ sơ thú cưng dưới khóa của hồ sơ chủ nuôi đang hoạt động.
-        public async Task<Result<PetResponse>> CreateAsync(CreatePetRequest req, CancellationToken ct)
+        public async Task<Result<PetResponse>> CreateAsync(long customerId, CreatePetRequest req, CancellationToken ct)
         {
             // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng CreatePetRequestValidator.
             // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var customer = await db.Customers.FromSql(
-                    $"""SELECT * FROM customer.customer WHERE "Id" = {req.CustomerId} FOR SHARE""")
+                    $"""SELECT * FROM customer.customer WHERE "Id" = {customerId} FOR SHARE""")
                 .AsNoTracking()
                 .SingleOrDefaultAsync(ct);
 
             if(customer is null)
             {
-                return Result<PetResponse>.NotFound($"Customer with id {req.CustomerId} not found");
+                return Result<PetResponse>.NotFound($"Customer with id {customerId} not found");
             }
 
             if (customer.Status != CustomerStatus.ACTIVE)
             {
-                return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {req.CustomerId} is inactive");
+                return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {customerId} is inactive");
             }
 
             // 3. Tạo thông tin thú cưng mới.
             var pet = new Pet
             {
-                CustomerId = req.CustomerId,
+                CustomerId = customerId,
                 Name = req.Name.Trim(),
                 Species = req.Species!.Value,
                 Gender = req.Gender,
