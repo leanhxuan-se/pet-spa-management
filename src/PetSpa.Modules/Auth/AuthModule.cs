@@ -112,9 +112,11 @@ public static class AuthModule
         return services.AddAuthPolicies();
     }
 
+    // Chỉ lỗi kết nối hoặc lỗi PostgreSQL tạm thời; lỗi ràng buộc (PostgresException không tạm thời) không tính.
     internal static bool IsDatabaseUnavailable(Exception exception) =>
-        exception is NpgsqlException ||
-        (exception is DbUpdateException or InvalidOperationException && exception.InnerException is NpgsqlException);
+        (exception as NpgsqlException
+            ?? (exception is DbUpdateException or InvalidOperationException ? exception.InnerException as NpgsqlException : null))
+        is { } npgsql && (npgsql is not PostgresException || npgsql.IsTransient);
 
     // Áp dụng giới hạn theo địa chỉ IP kết nối và số yêu cầu trong mỗi cửa sổ.
     private static RateLimitPartition<string> LimitByIp(HttpContext context, int limit) =>
