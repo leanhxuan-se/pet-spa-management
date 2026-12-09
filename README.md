@@ -140,7 +140,7 @@ Mọi lỗi 4xx và 5xx đều trả `application/problem+json` theo RFC 9457 v�
 - `errors` chỉ có khi lỗi gắn với trường cụ thể.
 - `traceId` dùng để đối chiếu log server.
 
-Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng trả 503 với `code` là `TemporaryFailure`.
+Lỗi 401, 403 và 429 do tầng xác thực hay giới hạn tần suất trả ra cũng có body này. Lỗi ngoài dự kiến trả 500 mà không lộ stack trace, SQL hay secret. Database tạm không khả dụng (mất kết nối, timeout, lỗi PostgreSQL loại tạm thời) trả 503 với `code` là `TemporaryFailure`. Lỗi ràng buộc dữ liệu mà module chưa bắt riêng không phải lỗi tạm thời: trùng unique trả 409 `Duplicate`, vi phạm khóa ngoại trả 409 `Conflict`, thiếu giá trị bắt buộc, sai check hoặc quá độ dài trả 400 `ValidationFailed`.
 
 Body có trường ngoài hợp đồng, sai kiểu hoặc sai cú pháp JSON trả 400, và `errors` nêu tên trường bị từ chối.
 
@@ -153,7 +153,7 @@ Về validation ở server:
 ## Hóa đơn và thanh toán
 
 - Lễ tân hoặc quản lý chốt lịch sang `COMPLETED` rồi gọi `POST /api/invoices` với `bookingId`. Gửi lại yêu cầu trả hóa đơn đang hiệu lực.
-- Quản lý đặt số tiền giảm qua `PUT /api/invoices/{id}/discount` khi hóa đơn còn `UNPAID`.
+- Quản lý đặt số tiền giảm qua `PATCH /api/invoices/{id}` với `{ "discountAmount": ... }` khi hóa đơn còn `UNPAID`.
 - Lễ tân hoặc quản lý ghi nhận số tiền đã nhận qua `POST /api/invoices/{id}/payments`. Gửi cùng `Idempotency-Key` và nội dung khi cần thử lại. Giao dịch ghi thanh toán đồng thời chuyển hóa đơn và lịch sang `PAID`.
 - Tra cứu theo lịch, trạng thái và thời gian qua `GET /api/invoices`. Chi tiết dòng dịch vụ và khoản thu có tại `GET /api/invoices/{id}`.
 

@@ -19,10 +19,15 @@ public sealed partial class ServerScenarioTests
         var publicCategories = await ExpectAsync(Get, "/api/categories", OK);
         Require(ContainsId(publicCategories, categoryId), "The public catalog includes the category saved by the manager.");
         await ExpectAsync(Post, "/api/categories", Forbidden, S.Customer, new { name = "Restricted category" });
-        var serviceId = S.ServiceId = Id(await ExpectAsync(Post, "/api/services", Created, manager,
-            new { categoryId, serviceName = "Bath", description = "Bath services" }));
-        var firstOption = S.FirstOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager, Option(OriginalPrice, 30)));
-        S.SecondOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager, Option(150_000, 60)));
+        var categoryServices = $"/api/categories/{categoryId}/services";
+        await ExpectAsync(Post, categoryServices, BadRequest, manager, new { categoryId, serviceName = "Body id is not accepted" });
+        await ExpectAsync(Post, $"/api/categories/{long.MaxValue}/services", NotFound, manager, new { serviceName = "Orphan" });
+        var serviceId = S.ServiceId = Id(await ExpectAsync(Post, categoryServices, Created, manager,
+            new { serviceName = "Bath", description = "Bath services" }));
+        Require(ContainsId(await ExpectAsync(Get, categoryServices, OK), serviceId), "The category lists the service created under it.");
+        var firstOption = S.FirstOption = Id(await ExpectAsync(Post, OptionsPath, Created, manager, Option(OriginalPrice, 30)));
+        S.SecondOption = Id(await ExpectAsync(Post, OptionsPath, Created, manager, Option(150_000, 60)));
+        Require(Id(await ExpectAsync(Get, $"{OptionsPath}/{firstOption}", OK)) == firstOption, "The option is readable under its service.");
         var catalogCategory = await ExpectAsync(Get, $"/api/categories/{categoryId}", OK);
         Require(Id(catalogCategory) == categoryId && catalogCategory.GetProperty("name").GetString() == "Grooming",
             "The public catalog returns the saved category payload.");
@@ -30,28 +35,34 @@ public sealed partial class ServerScenarioTests
         var activeOptions = await resourceContract.GetActiveServiceOptionsAsync([firstOption, long.MaxValue], server.Token);
         Require(activeOptions.Single() is { UnitPrice: OriginalPrice, DurationMinutes: 30 } active && active.Id == firstOption,
             "The Resource contract reads the active price and duration and ignores unknown options.");
-        await ExpectAsync(Put, $"/api/categories/{categoryId}", OK, manager, new { name = "Grooming", status = "INACTIVE" });
+        await ExpectAsync(Patch, $"/api/categories/{categoryId}", BadRequest, manager, new { });
+        await ExpectAsync(Patch, $"/api/categories/{categoryId}", OK, manager, new { status = "INACTIVE" });
         Require((await resourceContract.GetActiveServiceOptionsAsync([firstOption], server.Token)).Count == 0 &&
             (await resourceContract.GetServiceOptionDescriptionsAsync([firstOption], server.Token)).Single().Id == firstOption,
             "An inactive parent hides its option for new bookings but keeps the description for old bookings.");
-        await ExpectAsync(Put, $"/api/categories/{categoryId}", OK, manager, new { name = "Grooming", status = "ACTIVE" });
+        var reactivated = await ExpectAsync(Patch, $"/api/categories/{categoryId}", OK, manager, new { status = "ACTIVE" });
+        Require(reactivated.GetProperty("name").GetString() == "Grooming", "PATCH keeps the fields that were not sent.");
         Require(ContainsId(await ExpectAsync(Get, $"/api/services?categoryId={categoryId}&keyword=Bath", OK), serviceId) &&
             ContainsId(await ExpectAsync(Get, $"/api/services/{serviceId}/options?species=DOG&weight=4&activeOnly=true", OK), firstOption) &&
             (await ExpectAsync(Get, $"/api/services/{serviceId}/options?species=CAT&weight=4&activeOnly=true", OK)).GetArrayLength() == 0,
             "Resource search and option filtering return only the requested catalog/species.");
         var extraCategory = Id(await ExpectAsync(Post, "/api/categories", Created, manager, new { name = "Temporary catalog" }));
-        var extraService = Id(await ExpectAsync(Post, "/api/services", Created, manager,
-            new { categoryId = extraCategory, serviceName = "Temporary service" }));
-        var extraOptionBody = new { serviceId = extraService, species = "CAT", minWeight = 1, maxWeight = 8,
-            unitPrice = 60_000, durationMinutes = 20 };
-        var extraOption = Id(await ExpectAsync(Post, "/api/service-options", Created, manager, extraOptionBody));
-        await ExpectAsync(Put, $"/api/service-options/{extraOption}", OK, manager, extraOptionBody with { durationMinutes = 25 });
-        await ExpectAsync(Delete, $"/api/service-options/{extraOption}", NoContent, manager);
+        var extraService = Id(await ExpectAsync(Post, $"/api/categories/{extraCategory}/services", Created, manager,
+            new { serviceName = "Temporary service" }));
+        var extraOptions = $"/api/services/{extraService}/options";
+        var extraOption = Id(await ExpectAsync(Post, extraOptions, Created, manager,
+            new { species = "CAT", minWeight = 1, maxWeight = 8, unitPrice = 60_000, durationMinutes = 20 }));
+        await ExpectAsync(Patch, $"{OptionsPath}/{extraOption}", NotFound, manager, new { durationMinutes = 25 });
+        await ExpectAsync(Patch, $"{extraOptions}/{extraOption}", BadRequest, manager, new { minWeight = 9 });
+        var patchedOption = await ExpectAsync(Patch, $"{extraOptions}/{extraOption}", OK, manager, new { durationMinutes = 25 });
+        Require(patchedOption.GetProperty("durationMinutes").GetInt32() == 25 && patchedOption.GetProperty("unitPrice").GetDecimal() == 60_000,
+            "Option PATCH changes only the duration.");
+        await ExpectAsync(Delete, $"{extraOptions}/{extraOption}", NoContent, manager);
         await ExpectAsync(Delete, $"/api/services/{extraService}", NoContent, manager);
         await ExpectAsync(Delete, $"/api/categories/{extraCategory}", NoContent, manager);
         Require((await ExpectAsync(Get, $"/api/categories/{extraCategory}", OK)).GetProperty("status").GetString() == "INACTIVE" &&
             (await ExpectAsync(Get, $"/api/services/{extraService}", OK)).GetProperty("status").GetString() == "INACTIVE" &&
-            (await ExpectAsync(Get, $"/api/service-options/{extraOption}", OK)).GetProperty("status").GetString() == "INACTIVE",
+            (await ExpectAsync(Get, $"{extraOptions}/{extraOption}", OK)).GetProperty("status").GetString() == "INACTIVE",
             "Catalog removal preserves all three records as INACTIVE.");
         Console.WriteLine("PASS RES-01 and RES-02: catalog management, search, and option selection.");
         Console.WriteLine("PASS Integration Resource: active catalog and historical descriptions on PostgreSQL.");

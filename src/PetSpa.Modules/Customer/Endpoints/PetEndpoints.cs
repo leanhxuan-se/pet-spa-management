@@ -32,26 +32,18 @@ public static class PetEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
-        // Nhóm tuyến đọc, sửa hồ sơ và sửa riêng ghi chú theo mã thú cưng.
+        // Nhóm tuyến đọc và cập nhật một phần hồ sơ thú cưng; specialNote chỉ lễ tân được gửi (BR-CUS-08).
         var group = app.MapGroup("/api/pets").WithTags("Pets")
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);
         group.MapGet("/{id:long}", GetPetByIdAsync).WithName("GetPet")
             .Produces<PetResponse>()
             .Produces(StatusCodes.Status404NotFound);
-        group.MapPut("/{id:long}", UpdatePetAsync).WithName("UpdatePet")
+        group.MapPatch("/{id:long}", UpdatePetAsync).WithName("UpdatePet")
             .WithValidation<UpdatePetRequest>()
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement)
             .Produces<PetResponse>()
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
-        group.MapPut("/{id:long}/special-note", UpdatePetSpecialNoteAsync).WithName("UpdatePetSpecialNote")
-            .WithValidation<UpdatePetSpecialNoteRequest>()
-            .RequireAuthorization(AuthorizationPolicies.Receptionist)
-            .Produces<PetResponse>()
-            .Produces(StatusCodes.Status400BadRequest)
-            .Produces(StatusCodes.Status403Forbidden)
-            .Produces(StatusCodes.Status404NotFound)
-            .Produces(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }
@@ -98,7 +90,7 @@ public static class PetEndpoints
         return (await petServices.GetAllByIdAsync(customerId, ct)).ToHttpResult();
     }
 
-    // Kiểm tra mã khách hàng trên URL khớp với nội dung trước khi tạo thú cưng.
+    // Tạo thú cưng cho khách hàng ở đường dẫn.
     private static async Task<IResult> CreatePetAsync(
         long customerId,
         CreatePetRequest req,
@@ -109,13 +101,7 @@ public static class PetEndpoints
         if (req.HasSpecialNote && !currentUser.IsReceptionist())
             return SpecialNoteForbidden();
 
-        if (req.CustomerId != customerId)
-            return ApiProblems.Validation(new Dictionary<string, string[]>
-            {
-                ["customerId"] = ["ID khách hàng trong URL và body phải giống nhau"]
-            });
-
-        return (await petServices.CreateAsync(req, ct)).ToHttpResult(onSuccess: pet =>
+        return (await petServices.CreateAsync(customerId, req, ct)).ToHttpResult(onSuccess: pet =>
             Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
     }
 
@@ -132,14 +118,6 @@ public static class PetEndpoints
 
         return (await petServices.UpdateAsync(id, req, ct)).ToHttpResult();
     }
-
-    // Chuyển ghi chú đặc biệt sang yêu cầu cập nhật hồ sơ thú cưng.
-    private static async Task<IResult> UpdatePetSpecialNoteAsync(
-        long id,
-        UpdatePetSpecialNoteRequest req,
-        IPetServices petServices,
-        CancellationToken ct)
-        => (await petServices.UpdateAsync(id, new UpdatePetRequest { SpecialNote = req.SpecialNote }, ct)).ToHttpResult();
 
     // Chỉ lễ tân được ghi specialNote trên mọi đường tạo hoặc sửa; từ chối trước khi lưu bất kỳ trường nào (BR-CUS-08).
     private static IResult SpecialNoteForbidden()

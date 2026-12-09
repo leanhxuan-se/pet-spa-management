@@ -37,13 +37,37 @@ internal static class ErrorHandling
         return app;
     }
 
-    // Lỗi kết nối hoặc timeout PostgreSQL được xem là tạm thời.
+    // Lỗi kết nối, timeout hoặc lỗi PostgreSQL thuộc loại tạm thời (hết tài nguyên, deadlock...) mới được xem là tạm thời.
+    // PostgresException là lớp con của NpgsqlException: lỗi ràng buộc dữ liệu không được báo 503.
     internal static bool IsDatabaseUnavailable(Exception exception) =>
-        exception is NpgsqlException ||
-        (exception is DbUpdateException or InvalidOperationException && exception.InnerException is NpgsqlException);
+        FindNpgsqlException(exception) is { } npgsql && (npgsql is not PostgresException || npgsql.IsTransient);
+
+    // Lỗi vi phạm ràng buộc dữ liệu chưa được module bắt riêng: trả 409 hoặc 400 thay vì 503/500.
+    internal static (int Status, string Code, string Detail)? ClassifyConstraintViolation(Exception exception) =>
+        FindNpgsqlException(exception) is PostgresException postgres
+            ? postgres.SqlState switch
+            {
+                PostgresErrorCodes.UniqueViolation => (StatusCodes.Status409Conflict, ProblemCodes.Duplicate,
+                    "Dữ liệu bị trùng với một bản ghi đã có."),
+                PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation => (StatusCodes.Status409Conflict,
+                    ProblemCodes.Conflict, "Dữ liệu tham chiếu không tồn tại hoặc đang được sử dụng."),
+                PostgresErrorCodes.NotNullViolation or PostgresErrorCodes.CheckViolation
+                    or PostgresErrorCodes.StringDataRightTruncation or PostgresErrorCodes.NumericValueOutOfRange
+                    => (StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed,
+                        "Dữ liệu thiếu, sai giá trị hoặc vượt độ dài cho phép."),
+                _ => null
+            }
+            : null;
+
+    private static NpgsqlException? FindNpgsqlException(Exception exception) => exception switch
+    {
+        NpgsqlException npgsql => npgsql,
+        DbUpdateException or InvalidOperationException => exception.InnerException as NpgsqlException,
+        _ => null
+    };
 }
 
-// Trả 503 khi database tạm không khả dụng, 500 cho lỗi khác; không lộ stack trace, SQL hay secret.
+// Trả 503 khi database tạm không khả dụng, 409/400 cho lỗi ràng buộc dữ liệu, 500 cho lỗi khác; không lộ stack trace, SQL hay secret.
 internal sealed partial class UnhandledExceptionHandler(
     IProblemDetailsService problemDetails,
     ILogger<UnhandledExceptionHandler> logger) : IExceptionHandler
@@ -65,6 +89,13 @@ internal sealed partial class UnhandledExceptionHandler(
                 context.Request.Method, context.Request.Path);
             (status, code, detail) = (StatusCodes.Status503ServiceUnavailable, ProblemCodes.TemporaryFailure,
                 "Hệ thống tạm thời không ghi được dữ liệu. Vui lòng thử lại.");
+        }
+        else if (ErrorHandling.ClassifyConstraintViolation(exception) is { } violation)
+        {
+            // Lỗi phía dữ liệu gửi lên, không phải sự cố hệ thống: không lộ tên ràng buộc hay SQL.
+            logger.LogWarning(exception, "Database constraint violation while handling {Method} {Path}.",
+                context.Request.Method, context.Request.Path);
+            (status, code, detail) = violation;
         }
         else
         {

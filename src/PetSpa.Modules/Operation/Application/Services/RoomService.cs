@@ -1,4 +1,4 @@
-﻿// Xử lý quản lý phòng và tra tình trạng sử dụng theo thời gian.
+// Xử lý quản lý phòng và tra tình trạng sử dụng theo thời gian.
 using System.Security.Claims;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Enums;
@@ -12,6 +12,10 @@ namespace PetSpa.Modules.Operation.Application.Services
 {
     internal class RoomService(IRoomRepository roomRepository)
     {
+        // Khớp độ dài cột trong RoomConfiguration.
+        private const int RoomNameMaxLength = 100;
+        private const int RoomTypeMaxLength = 50;
+
         // Lấy danh sách phòng theo quyền điều phối vận hành.
         public async Task<Result<CursorPage<RoomResponse>>> GetAllRoom(
             PageWindow window, ClaimsPrincipal currentUser, CancellationToken ct)
@@ -23,31 +27,73 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<CursorPage<RoomResponse>>.Success(CursorPaging.ToPage(rooms, window));
         }
 
+        // Đọc một phòng theo mã.
+        public async Task<Result<RoomResponse>> GetRoom(long id, ClaimsPrincipal currentUser, CancellationToken ct)
+        {
+            if (!currentUser.CanManageOperations())
+                return Result<RoomResponse>.Forbidden("Chỉ lễ tân và quản lý mới có quyền xem thông tin phòng.");
+
+            if (id <= 0)
+                return Result<RoomResponse>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
+
+            return await roomRepository.GetByIdAsync(id, ct) is { } room
+                ? Result<RoomResponse>.Success(room)
+                : Result<RoomResponse>.NotFound("Không tìm thấy phòng.");
+        }
+
         // Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.
-        public async Task<Result<List<RoomResponse>>> CreateRoom(CreateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
+        public async Task<Result<RoomResponse>> CreateRoom(CreateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
             if (!currentUser.IsManager())
-                return Result<List<RoomResponse>>.Forbidden("Chỉ quản lý mới có quyền tạo phòng.");
+                return Result<RoomResponse>.Forbidden("Chỉ quản lý mới có quyền tạo phòng.");
 
-            var response = await roomRepository.CreateAsync(request, ct);
-            return Result<List<RoomResponse>>.Success(response);
+            var errors = new Dictionary<string, string[]>();
+            var roomName = ValidateText(request.RoomName, "roomName", "Tên phòng", RoomNameMaxLength, errors);
+            var roomType = ValidateText(request.RoomType, "roomType", "Loại phòng", RoomTypeMaxLength, errors);
+            if (errors.Count > 0)
+                return Result<RoomResponse>.ValidationFailed(errors);
+
+            return await roomRepository.CreateAsync(roomName!, roomType!, ct);
         }
 
         // Kiểm tra quyền, mã phòng và trạng thái trước khi cập nhật.
-        public async Task<Result<List<RoomResponse>>> UpdateRoom(long id, UpdateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
+        public async Task<Result<RoomResponse>> UpdateRoom(long id, UpdateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
             // Chỉ quản lý được thay đổi phòng (OPS-01).
             if (!currentUser.IsManager())
-                return Result<List<RoomResponse>>.Forbidden("Chỉ quản lý mới có quyền cập nhật thông tin phòng.");
+                return Result<RoomResponse>.Forbidden("Chỉ quản lý mới có quyền cập nhật thông tin phòng.");
 
             // Kiểm tra mã phòng và trạng thái yêu cầu.
             if (id <= 0)
-                return Result<List<RoomResponse>>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
+                return Result<RoomResponse>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
 
+            if (!request.HasChanges)
+                return Result<RoomResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa.");
+
+            // Trường không gửi (null) giữ nguyên; trường gửi lên phải hợp lệ như khi tạo.
+            var errors = new Dictionary<string, string[]>();
+            var roomName = request.RoomName is null ? null
+                : ValidateText(request.RoomName, "roomName", "Tên phòng", RoomNameMaxLength, errors);
+            var roomType = request.RoomType is null ? null
+                : ValidateText(request.RoomType, "roomType", "Loại phòng", RoomTypeMaxLength, errors);
             if (request.Status is { } status && !Enum.IsDefined(status))
-                return Result<List<RoomResponse>>.BadRequest("status", "Trạng thái phòng không hợp lệ.");
+                errors["status"] = ["Trạng thái phòng không hợp lệ."];
+            if (errors.Count > 0)
+                return Result<RoomResponse>.ValidationFailed(errors);
 
-            return await roomRepository.UpdateAsync(id, request, ct);
+            return await roomRepository.UpdateAsync(id, request with { RoomName = roomName, RoomType = roomType }, ct);
+        }
+
+        // Bỏ khoảng trắng đầu cuối; báo lỗi nếu thiếu, rỗng hoặc vượt độ dài cột.
+        internal static string? ValidateText(string? value, string field, string label, int maxLength,
+            Dictionary<string, string[]> errors)
+        {
+            var trimmed = value?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+                errors[field] = [$"{label} không được để trống."];
+            else if (trimmed.Length > maxLength)
+                errors[field] = [$"{label} tối đa {maxLength} ký tự."];
+            return trimmed;
         }
 
 

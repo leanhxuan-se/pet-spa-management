@@ -208,11 +208,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-    put:
+    patch:
       tags: ["Khách hàng"]
-      summary: "Cập nhật hồ sơ khách hàng"
+      summary: "Cập nhật một phần hồ sơ khách hàng"
       operationId: UpdateCustomer
-      description: "Dành cho chủ hồ sơ, receptionist hoặc manager. Chỉ receptionist và manager được gửi status."
+      description: "Dành cho chủ hồ sơ, receptionist hoặc manager. Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, email null để xóa. Chỉ receptionist và manager được gửi status."
       requestBody:
         required: true
         content:
@@ -297,7 +297,7 @@ paths:
       tags: ["Thú cưng"]
       summary: "Tạo hồ sơ thú cưng"
       operationId: CreatePet
-      description: "Dành cho receptionist và manager. Chỉ receptionist được gửi trường specialNote (kể cả null); manager gửi trường này nhận 403. Chủ phải ACTIVE và customerId trên URL phải khớp customerId trong body."
+      description: "Dành cho receptionist và manager. Chỉ receptionist được gửi trường specialNote (kể cả null); manager gửi trường này nhận 403. Chủ lấy từ customerId trên URL và phải ACTIVE; body không nhận customerId."
       requestBody:
         required: true
         content:
@@ -336,11 +336,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-    put:
+    patch:
       tags: ["Thú cưng"]
-      summary: "Cập nhật hồ sơ thú cưng"
+      summary: "Cập nhật một phần hồ sơ thú cưng và ghi chú chăm sóc"
       operationId: UpdatePet
-      description: "Dành cho receptionist và manager. Chỉ receptionist được gửi trường specialNote (kể cả null); manager gửi trường này nhận 403. Gửi specialNote khi thú cưng đang ACTIVE và vẫn ACTIVE sau khi cập nhật. Gửi null để xóa ghi chú hoặc bỏ qua trường này để giữ nguyên."
+      description: "Dành cho receptionist và manager. Chỉ gửi trường cần sửa; trường không gửi giữ nguyên. Ghi chú chăm sóc (BR-CUS-08, OPS-19) sửa qua trường specialNote: chỉ receptionist được gửi trường này (kể cả null); manager gửi trường này nhận 403. Gửi specialNote khi thú cưng đang ACTIVE và vẫn ACTIVE sau khi cập nhật. Gửi null để xóa ghi chú hoặc bỏ qua trường này để giữ nguyên."
       requestBody:
         required: true
         content:
@@ -356,34 +356,6 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /api/pets/{id}/special-note:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    put:
-      tags: ["Thú cưng"]
-      summary: "Cập nhật ghi chú chăm sóc"
-      operationId: UpdatePetSpecialNote
-      description: "Chỉ dành cho receptionist (BR-CUS-08, OPS-19). Chỉ cập nhật ghi chú của thú cưng ACTIVE. Gửi specialNote null để xóa ghi chú."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [specialNote]
-              properties:
-                specialNote: { type: string, nullable: true }
-      responses:
-        "200":
-          description: "Hồ sơ thú cưng sau khi lưu."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Pet" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "422": { $ref: "#/components/responses/CustomerValidationFailed" }
   # Quản lý danh mục, dịch vụ và tùy chọn dùng để đặt lịch.
   /api/categories:
     get:
@@ -410,7 +382,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SaveCategoryRequest" }
+            schema: { $ref: "#/components/schemas/CreateCategoryRequest" }
       responses:
         "201":
           description: "Trả về đối tượng sau khi lưu."
@@ -441,16 +413,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Category" }
         "404": { $ref: "#/components/responses/NotFound" }
-    put:
+    patch:
       tags: ["Danh mục dịch vụ"]
-      summary: "Cập nhật danh mục"
+      summary: "Cập nhật một phần danh mục"
       operationId: UpdateCategory
-      description: "Dành cho manager."
+      description: "Dành cho manager. Chỉ gửi trường cần sửa; description null để xóa mô tả."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SaveCategoryRequest" }
+            schema: { $ref: "#/components/schemas/UpdateCategoryRequest" }
       responses:
         "200":
           description: "Thành công."
@@ -474,21 +446,22 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-  /api/services:
+  /api/categories/{categoryId}/services:
+    parameters:
+      - $ref: "#/components/parameters/CategoryId"
     get:
       tags: ["Danh mục dịch vụ"]
-      summary: "Liệt kê dịch vụ"
-      operationId: SearchServices
+      summary: "Liệt kê dịch vụ của danh mục"
+      operationId: GetCategoryServices
       security: []
       parameters:
-        - $ref: "#/components/parameters/CategoryFilter"
         - $ref: "#/components/parameters/Keyword"
         - $ref: "#/components/parameters/ActiveOnly"
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
       responses:
         "200":
-          description: "Một trang dịch vụ, sắp theo tên."
+          description: "Một trang dịch vụ của danh mục, sắp theo tên."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ServicePage" }
@@ -496,14 +469,14 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: ["Danh mục dịch vụ"]
-      summary: "Tạo dịch vụ"
+      summary: "Tạo dịch vụ trong danh mục"
       operationId: CreateService
-      description: "Dành cho manager."
+      description: "Dành cho manager. Danh mục lấy từ đường dẫn; body không nhận categoryId."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SaveServiceRequest" }
+            schema: { $ref: "#/components/schemas/CreateServiceRequest" }
       responses:
         "201":
           description: "Trả về đối tượng sau khi lưu."
@@ -520,6 +493,26 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /api/services:
+    get:
+      tags: ["Danh mục dịch vụ"]
+      summary: "Tìm kiếm dịch vụ"
+      operationId: SearchServices
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CategoryFilter"
+        - $ref: "#/components/parameters/Keyword"
+        - $ref: "#/components/parameters/ActiveOnly"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: "Một trang dịch vụ, sắp theo tên."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServicePage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/services/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -535,16 +528,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Service" }
         "404": { $ref: "#/components/responses/NotFound" }
-    put:
+    patch:
       tags: ["Danh mục dịch vụ"]
-      summary: "Cập nhật dịch vụ"
+      summary: "Cập nhật một phần dịch vụ"
       operationId: UpdateService
-      description: "Dành cho manager."
+      description: "Dành cho manager. Chỉ gửi trường cần sửa; gửi categoryId để chuyển dịch vụ sang danh mục khác, description null để xóa mô tả."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SaveServiceRequest" }
+            schema: { $ref: "#/components/schemas/UpdateServiceRequest" }
       responses:
         "200":
           description: "Thành công."
@@ -567,37 +560,39 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /api/service-options:
+  /api/services/{serviceId}/options:
+    parameters:
+      - $ref: "#/components/parameters/ServiceId"
     get:
       tags: ["Danh mục dịch vụ"]
-      summary: "Liệt kê tùy chọn dịch vụ"
-      operationId: GetServiceOptions
+      summary: "Liệt kê tùy chọn theo dịch vụ"
+      operationId: GetOptionsByService
+      description: "Danh sách theo một dịch vụ luôn nhỏ nên trả mảng, không phân trang."
       security: []
       parameters:
-        - $ref: "#/components/parameters/ServiceFilter"
         - $ref: "#/components/parameters/ActiveOnly"
         - $ref: "#/components/parameters/OptionSpecies"
         - $ref: "#/components/parameters/OptionWeight"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/PageSize"
       responses:
         "200":
-          description: "Một trang tùy chọn dịch vụ. Dùng /api/services/{serviceId}/options để lấy toàn bộ tùy chọn của một dịch vụ."
+          description: "Thành công."
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ServiceOptionPage" }
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ServiceOption" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: ["Danh mục dịch vụ"]
-      summary: "Tạo tùy chọn dịch vụ"
+      summary: "Tạo tùy chọn cho dịch vụ"
       operationId: CreateServiceOption
-      description: "Dành cho manager."
+      description: "Dành cho manager. Dịch vụ lấy từ đường dẫn; body không nhận serviceId."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SaveServiceOptionRequest" }
+            schema: { $ref: "#/components/schemas/CreateServiceOptionRequest" }
       responses:
         "201":
           description: "Trả về đối tượng sau khi lưu."
@@ -613,13 +608,15 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-  /api/service-options/{id}:
+  /api/services/{serviceId}/options/{optionId}:
     parameters:
-      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/ServiceId"
+      - $ref: "#/components/parameters/OptionId"
     get:
       tags: ["Danh mục dịch vụ"]
       summary: "Xem chi tiết tùy chọn dịch vụ"
       operationId: GetServiceOptionById
+      description: "Tùy chọn thuộc dịch vụ khác trả 404."
       security: []
       responses:
         "200":
@@ -628,16 +625,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ServiceOption" }
         "404": { $ref: "#/components/responses/NotFound" }
-    put:
+    patch:
       tags: ["Danh mục dịch vụ"]
-      summary: "Cập nhật tùy chọn dịch vụ"
+      summary: "Cập nhật một phần tùy chọn dịch vụ"
       operationId: UpdateServiceOption
-      description: "Dành cho manager."
+      description: "Dành cho manager. Chỉ gửi trường cần sửa; minWeight hoặc maxWeight null để bỏ cận. Khoảng cân nặng sau khi ghép với giá trị đang lưu phải hợp lệ. Tùy chọn thuộc dịch vụ khác trả 404."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/SaveServiceOptionRequest" }
+            schema: { $ref: "#/components/schemas/UpdateServiceOptionRequest" }
       responses:
         "200":
           description: "Thành công."
@@ -658,28 +655,6 @@ paths:
           description: "Đã chuyển sang INACTIVE."
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-  /api/services/{serviceId}/options:
-    parameters:
-      - $ref: "#/components/parameters/ServiceId"
-    get:
-      tags: ["Danh mục dịch vụ"]
-      summary: "Liệt kê tùy chọn theo dịch vụ"
-      operationId: GetOptionsByService
-      security: []
-      parameters:
-        - $ref: "#/components/parameters/ActiveOnly"
-        - $ref: "#/components/parameters/OptionSpecies"
-        - $ref: "#/components/parameters/OptionWeight"
-      responses:
-        "200":
-          description: "Thành công."
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/ServiceOption" }
-        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
   # Tra cứu, cập nhật và chuyển trạng thái lịch hẹn.
   /api/bookings:
@@ -745,28 +720,6 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-    put:
-      tags: ["Lịch hẹn"]
-      summary: "Cập nhật thông tin lịch hẹn"
-      operationId: UpdateBooking
-      description: "Dành cho receptionist và manager khi lịch còn PENDING. Trường bỏ qua giữ giá trị hiện tại. Gửi note null để xóa ghi chú."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/UpdateBookingRequest" }
-            example: { bookingTime: "2026-11-20T03:00:00Z", contactName: "Nguyễn An", contactPhone: "0900000001", note: "Đón tại quầy" }
-      responses:
-        "200":
-          description: "Thành công."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Booking" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
     delete:
       tags: ["Lịch hẹn"]
       summary: "Hủy lịch hẹn"
@@ -780,72 +733,22 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
     patch:
       tags: ["Lịch hẹn"]
-      summary: "Tiếp nhận hoặc chốt lịch hẹn"
-      operationId: ChangeBookingStatus
-      description: "Dành cho receptionist và manager. confirmed tiếp nhận lịch đủ điều kiện. completed chốt lịch đã bàn giao khi tất cả dòng kết thúc và có ít nhất một dòng COMPLETED. Gọi lại khi đã ở trạng thái đích trả kết quả đã lưu."
+      summary: "Cập nhật lịch hẹn: thông tin, dịch vụ và trạng thái"
+      operationId: UpdateBooking
+      description: "Dành cho receptionist và manager. Chỉ gửi trường cần sửa; body rỗng trả 400. Các phần áp dụng theo thứ tự trong một giao dịch, một phần lỗi thì không lưu phần nào: (1) bookingTime, contactName, contactPhone, note khi lịch PENDING (note null để xóa); (2) serviceOptionIds thay toàn bộ tùy chọn trước bàn giao khi lịch PENDING hoặc CONFIRMED, giữ ID và giá đã chốt của dòng còn lại; (3) status confirmed tiếp nhận lịch đủ điều kiện, completed chốt lịch đã bàn giao khi tất cả dòng kết thúc và có ít nhất một dòng COMPLETED. Gửi lại trạng thái hiện tại trả kết quả đã lưu."
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/ChangeBookingStatusRequest" }
+            schema: { $ref: "#/components/schemas/UpdateBookingRequest" }
             examples:
+              details: { value: { bookingTime: "2026-11-20T03:00:00Z", contactName: "Nguyễn An", contactPhone: "0900000001", note: "Đón tại quầy" } }
+              services: { value: { serviceOptionIds: [100, 200] } }
               confirm: { value: { status: confirmed } }
               complete: { value: { status: completed } }
       responses:
         "200":
-          description: "Lịch sau khi tiếp nhận hoặc chốt."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Booking" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-  /api/bookings/{id}/services:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    put:
-      tags: ["Lịch hẹn"]
-      summary: "Thay toàn bộ tùy chọn dịch vụ của lịch hẹn"
-      operationId: ReplaceBookingServices
-      description: "Dành cho receptionist và manager trước khi bàn giao lịch PENDING hoặc CONFIRMED. Giữ ID và giá đã chốt cho các dòng còn lại."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ReplaceBookingServicesRequest" }
-      responses:
-        "200":
-          description: "Thành công."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Booking" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-  /api/booking/{id}:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    patch:
-      tags: ["Lịch hẹn"]
-      summary: "Tiếp nhận hoặc chốt lịch hẹn"
-      operationId: ChangeBookingStatusLegacy
-      deprecated: true
-      description: "Route cũ, dùng PATCH /api/bookings/{id}. Phản hồi có header Deprecation và Link. Dành cho receptionist và manager. confirmed tiếp nhận lịch đủ điều kiện. completed chốt lịch đã bàn giao khi tất cả dòng kết thúc và có ít nhất một dòng COMPLETED. Gọi lại khi đã ở trạng thái đích trả kết quả đã lưu."
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ChangeBookingStatusRequest" }
-            examples:
-              confirm: { value: { status: confirmed } }
-              complete: { value: { status: completed } }
-      responses:
-        "200":
-          description: "Lịch sau khi tiếp nhận hoặc chốt."
+          description: "Lịch sau khi cập nhật."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Booking" }
@@ -926,14 +829,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/BillingNotFound" }
-  /api/invoices/{id}/discount:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    put:
+    patch:
       tags: ["Billing"]
-      summary: "Đặt mức giảm giá cho hóa đơn"
-      operationId: SetInvoiceDiscount
-      description: "Dành cho manager. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân."
+      summary: "Cập nhật hóa đơn (đặt mức giảm giá)"
+      operationId: UpdateInvoice
+      description: "Dành cho manager. Hiện chỉ nhận discountAmount. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân."
       requestBody:
         required: true
         content:
@@ -1009,7 +909,7 @@ paths:
       tags: ["Phòng"]
       summary: "Xem danh sách phòng"
       operationId: GetRooms
-      description: "Dành cho receptionist và manager. Phòng theo mã tăng dần. Route cũ /api/room (và /api/room/...) vẫn chạy nhưng đã deprecated: phản hồi có header Deprecation và Link tới /api/rooms."
+      description: "Dành cho receptionist và manager. Phòng theo mã tăng dần."
       parameters:
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
@@ -1026,32 +926,61 @@ paths:
       tags: ["Phòng"]
       summary: "Tạo phòng"
       operationId: CreateRoom
-      description: "Chỉ dành cho manager (OPS-01). Phòng mới có trạng thái AVAILABLE. Phản hồi trả danh sách phòng sau khi tạo."
+      description: "Chỉ dành cho manager (OPS-01). Phòng mới có trạng thái AVAILABLE. roomName và roomType được bỏ khoảng trắng đầu cuối, không được rỗng. Tên phòng trùng trả 409 code=Duplicate. Phản hồi trả phòng vừa tạo."
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CreateRoomRequest" }
       responses:
-        "200": { $ref: "#/components/responses/RoomList" }
+        "201":
+          description: "Phòng vừa tạo."
+          headers:
+            Location:
+              description: "Đường dẫn GET /api/rooms/{id} của phòng vừa tạo."
+              schema:
+                type: string
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
+        "409": { $ref: "#/components/responses/OperationConflict" }
   /api/rooms/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
-    put:
+    get:
       tags: ["Phòng"]
-      summary: "Cập nhật phòng"
+      summary: "Xem một phòng"
+      operationId: GetRoomById
+      description: "Dành cho receptionist và manager."
+      responses:
+        "200":
+          description: "Phòng theo mã."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
+        "400": { $ref: "#/components/responses/OperationBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/OperationForbidden" }
+        "404": { $ref: "#/components/responses/OperationNotFound" }
+    patch:
+      tags: ["Phòng"]
+      summary: "Cập nhật một phần phòng"
       operationId: UpdateRoom
-      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại. Phản hồi trả danh sách phòng sau khi cập nhật. Đổi trạng thái trả 409 nếu phòng còn phiên đang làm hoặc còn lịch sử dụng."
+      description: "Chỉ dành cho manager (OPS-01). Trường bỏ qua hoặc null giữ giá trị hiện tại; body rỗng trả 400. roomName và roomType nếu gửi phải không rỗng sau khi bỏ khoảng trắng. Phản hồi trả phòng sau khi cập nhật. Đổi trạng thái trả 409 code=Conflict nếu phòng còn phiên đang làm hoặc còn lịch sử dụng; đổi sang tên đã có trả 409 code=Duplicate."
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateRoomRequest" }
       responses:
-        "200": { $ref: "#/components/responses/RoomList" }
+        "200":
+          description: "Phòng sau khi cập nhật."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Room" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -1136,11 +1065,11 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
-    put:
+    patch:
       tags: ["Nhân viên"]
-      summary: "Cập nhật hồ sơ nhân viên"
+      summary: "Cập nhật một phần hồ sơ nhân viên"
       operationId: UpdateStaff
-      description: "Manager quản lý vai trò STAFF và RECEPTIONIST. Admin quản lý mọi vai trò nhân viên. Thay đổi vai trò hoặc trạng thái phải giữ ít nhất một admin có thể đăng nhập."
+      description: "Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, note null để xóa; body rỗng trả 400. Manager quản lý vai trò STAFF và RECEPTIONIST. Admin quản lý mọi vai trò nhân viên. Thay đổi vai trò hoặc trạng thái phải giữ ít nhất một admin có thể đăng nhập."
       requestBody:
         required: true
         content:
@@ -1250,16 +1179,20 @@ paths:
   /api/staff-shifts/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
-    put:
+    patch:
       tags: ["Ca làm"]
-      summary: "Điều chỉnh ca làm"
+      summary: "Điều chỉnh lịch ca hoặc vào ca/kết thúc ca"
       operationId: UpdateStaffShift
-      description: "Dành cho manager và admin. Chỉ sửa ca SCHEDULED. Khoảng giờ mới phải bao phủ các phiên còn hiệu lực được giao dựa vào ca."
+      description: "Chỉ gửi trường cần sửa. Nhóm lịch ca (shiftDate, startTime, endTime) dành cho manager và admin: chỉ sửa ca SCHEDULED, khoảng giờ mới phải bao phủ các phiên còn hiệu lực được giao dựa vào ca. Nhóm status dành cho nhân viên của ca, manager và admin: WORKING chuyển SCHEDULED sang WORKING (gọi lại giữ mốc bắt đầu); COMPLETED chuyển WORKING sang COMPLETED khi các phiên đang thực hiện đã kết thúc (gọi lại giữ mốc kết thúc). Không gửi hai nhóm trong cùng request (400). Hủy ca dùng DELETE."
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateStaffShiftRequest" }
+            examples:
+              reschedule: { value: { shiftDate: "2026-11-21", startTime: "09:00:00" } }
+              start: { value: { status: WORKING } }
+              finish: { value: { status: COMPLETED } }
       responses:
         "200": { $ref: "#/components/responses/StaffShiftDetails" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1279,43 +1212,13 @@ paths:
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
         "409": { $ref: "#/components/responses/OperationConflict" }
-  /api/staff-shifts/{id}/start:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      tags: ["Ca làm"]
-      summary: "Ghi nhận vào ca"
-      operationId: StartStaffShift
-      description: "Dành cho nhân viên của ca, manager và admin. Chuyển từ SCHEDULED sang WORKING. Gọi lại khi đang WORKING giữ mốc bắt đầu."
-      responses:
-        "200": { $ref: "#/components/responses/StaffShiftDetails" }
-        "400": { $ref: "#/components/responses/OperationBadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/OperationForbidden" }
-        "404": { $ref: "#/components/responses/OperationNotFound" }
-        "409": { $ref: "#/components/responses/OperationConflict" }
-  /api/staff-shifts/{id}/finish:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      tags: ["Ca làm"]
-      summary: "Ghi nhận kết thúc ca"
-      operationId: FinishStaffShift
-      description: "Dành cho nhân viên của ca, manager và admin. Chuyển ca WORKING sang COMPLETED khi các phiên đang thực hiện đã kết thúc. Gọi lại khi đã COMPLETED giữ mốc kết thúc."
-      responses:
-        "200": { $ref: "#/components/responses/StaffShiftDetails" }
-        "400": { $ref: "#/components/responses/OperationBadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/OperationForbidden" }
-        "404": { $ref: "#/components/responses/OperationNotFound" }
-        "409": { $ref: "#/components/responses/OperationConflict" }
   # Bàn giao lịch, xử lý phiên và quản lý phân công.
   /api/service-sessions:
     post:
       tags: ["Phiên dịch vụ"]
       summary: "Bàn giao lịch và tạo nhóm phiên"
       operationId: CreateServiceSessionGroup
-      description: "Dành cho receptionist và manager. Cần lịch CONFIRMED và bố trí đủ các dòng còn hiệu lực. Gọi lại với cùng lịch và đúng tập dòng đã bàn giao trả nhóm hiện tại. Dùng PUT phiên để thay đổi bố trí."
+      description: "Dành cho receptionist và manager. Cần lịch CONFIRMED và bố trí đủ các dòng còn hiệu lực. Gọi lại với cùng lịch và đúng tập dòng đã bàn giao trả nhóm hiện tại. Dùng PATCH /api/service-sessions/{id} để thay đổi bố trí."
       requestBody:
         required: true
         content:
@@ -1374,16 +1277,20 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
-    put:
+    patch:
       tags: ["Phiên dịch vụ"]
-      summary: "Đổi phòng và khung giờ dự kiến"
+      summary: "Điều phối phòng/giờ hoặc bắt đầu/hoàn tất phiên"
       operationId: UpdateServiceSession
-      description: "Dành cho receptionist và manager. Chỉ sửa phiên WAITING. Phòng và các nhân viên đang được phân công phải phù hợp với khung giờ mới."
+      description: "Chỉ gửi trường cần sửa. Nhóm điều phối (roomId, expectedStartAt, expectedFinishAt) dành cho receptionist và manager: chỉ sửa phiên WAITING, phòng và các nhân viên đang được phân công phải phù hợp với khung giờ mới. Nhóm status dành cho nhân viên có phân công còn hiệu lực: IN_PROGRESS chuyển phiên WAITING có phòng khả dụng sang IN_PROGRESS và đồng bộ dòng dịch vụ sang WORKING; COMPLETED hoàn tất phiên IN_PROGRESS và dòng dịch vụ trong cùng giao dịch. Gọi lại khi đã ở trạng thái đích trả phiên hiện tại. Không gửi hai nhóm trong cùng request (400). Hủy phiên dùng DELETE."
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateServiceSessionRequest" }
+            examples:
+              reschedule: { value: { roomId: 2, expectedStartAt: "2026-11-20T03:00:00Z", expectedFinishAt: "2026-11-20T04:00:00Z" } }
+              start: { value: { status: IN_PROGRESS } }
+              complete: { value: { status: COMPLETED } }
       responses:
         "200": { $ref: "#/components/responses/ServiceSessionDetails" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1398,36 +1305,6 @@ paths:
       description: "Dành cho receptionist và manager. Hủy phiên WAITING, thu hồi phân công và đặt dòng dịch vụ thành CANCELLED trong cùng giao dịch. Gọi lại cho phiên đã hủy trả 204."
       responses:
         "204": { description: "Phiên đã hủy." }
-        "400": { $ref: "#/components/responses/OperationBadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/OperationForbidden" }
-        "404": { $ref: "#/components/responses/OperationNotFound" }
-        "409": { $ref: "#/components/responses/OperationConflict" }
-  /api/service-sessions/{id}/start:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      tags: ["Phiên dịch vụ"]
-      summary: "Bắt đầu phiên dịch vụ"
-      operationId: StartServiceSession
-      description: "Dành cho nhân viên có phân công còn hiệu lực. Chuyển phiên WAITING có phòng khả dụng sang IN_PROGRESS, ghi mốc bắt đầu và đồng bộ dòng dịch vụ sang WORKING trong cùng giao dịch. Gọi lại khi đang IN_PROGRESS trả phiên hiện tại."
-      responses:
-        "200": { $ref: "#/components/responses/ServiceSessionDetails" }
-        "400": { $ref: "#/components/responses/OperationBadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/OperationForbidden" }
-        "404": { $ref: "#/components/responses/OperationNotFound" }
-        "409": { $ref: "#/components/responses/OperationConflict" }
-  /api/service-sessions/{id}/complete:
-    parameters:
-      - $ref: "#/components/parameters/Id"
-    post:
-      tags: ["Phiên dịch vụ"]
-      summary: "Hoàn tất phiên dịch vụ"
-      operationId: CompleteServiceSession
-      description: "Dành cho nhân viên có phân công còn hiệu lực. Hoàn tất phiên IN_PROGRESS và dòng dịch vụ trong cùng giao dịch. Gọi lại giữ nguyên finishedAt."
-      responses:
-        "200": { $ref: "#/components/responses/ServiceSessionDetails" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -1462,7 +1339,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/Id"
       - $ref: "#/components/parameters/AssignmentId"
-    put:
+    patch:
       tags: ["Phân công"]
       summary: "Đổi nhân viên phụ trách"
       operationId: ReassignStaffOnSession
@@ -1578,14 +1455,24 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
-  /api/me/notifications/{id}/read:
+  /api/me/notifications/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
-    put:
+    patch:
       tags: ["Thông báo"]
-      summary: "Đánh dấu thông báo đã đọc"
-      operationId: MarkMyNotificationAsRead
-      description: "Chỉ người nhận được đánh dấu thông báo của mình. Gọi lại khi thông báo đã đọc giữ mốc đọc đã lưu."
+      summary: "Cập nhật thông báo (đánh dấu đã đọc)"
+      operationId: UpdateMyNotification
+      description: "Chỉ người nhận được sửa thông báo của mình. Hiện chỉ nhận isRead = true; gửi lại khi thông báo đã đọc giữ mốc đọc đã lưu."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [isRead]
+              properties:
+                isRead: { type: boolean, enum: [true] }
       responses:
         "204": { description: "Thông báo đã đọc." }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1677,14 +1564,22 @@ components:
       schema:
         type: integer
         format: int64
-    CategoryFilter:
+    CategoryId:
       name: categoryId
-      in: query
+      in: path
+      required: true
       schema:
         type: integer
         format: int64
-    ServiceFilter:
-      name: serviceId
+    OptionId:
+      name: optionId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    CategoryFilter:
+      name: categoryId
       in: query
       schema:
         type: integer
@@ -1831,12 +1726,6 @@ components:
       required: [items, nextCursor]
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Service" } }
-        nextCursor: { type: string, nullable: true, description: "null khi đã hết dữ liệu." }
-    ServiceOptionPage:
-      type: object
-      required: [items, nextCursor]
-      properties:
-        items: { type: array, items: { $ref: "#/components/schemas/ServiceOption" } }
         nextCursor: { type: string, nullable: true, description: "null khi đã hết dữ liệu." }
     RoomPage:
       type: object
@@ -1996,9 +1885,8 @@ components:
         status: { type: string, enum: [ACTIVE, INACTIVE] }
     CreatePetRequest:
       type: object
-      required: [customerId, name, species]
+      required: [name, species]
       properties:
-        customerId: { type: integer, format: int64, minimum: 1 }
         name: { type: string, minLength: 1, maxLength: 100 }
         species: { $ref: "#/components/schemas/Species" }
         gender: { type: string, enum: [MALE, FEMALE, OTHER, null], nullable: true }
@@ -2036,13 +1924,22 @@ components:
     Species: { type: string, enum: [DOG, CAT, CHICKEN, FISH, OTHER] }
     WritableResourceStatus: { type: string, enum: [ACTIVE, INACTIVE], default: ACTIVE }
     ResourceStatus: { type: string, enum: [ACTIVE, INACTIVE] }
-    SaveCategoryRequest:
+    CreateCategoryRequest:
       type: object
+      additionalProperties: false
       required: [name]
       properties:
-        name: { type: string, minLength: 1, maxLength: 50 }
+        name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, nullable: true }
         status: { $ref: "#/components/schemas/WritableResourceStatus" }
+    UpdateCategoryRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, nullable: true, description: "null để xóa mô tả." }
+        status: { $ref: "#/components/schemas/ResourceStatus" }
     Category:
       type: object
       required: [id, name, description, status]
@@ -2051,14 +1948,23 @@ components:
         name: { type: string, minLength: 1, maxLength: 50 }
         description: { type: string, nullable: true }
         status: { $ref: "#/components/schemas/ResourceStatus" }
-    SaveServiceRequest:
+    CreateServiceRequest:
       type: object
-      required: [categoryId, serviceName]
+      additionalProperties: false
+      required: [serviceName]
       properties:
-        categoryId: { type: integer, format: int64, minimum: 1 }
-        serviceName: { type: string, minLength: 1, maxLength: 256 }
+        serviceName: { type: string, minLength: 1, maxLength: 150 }
         description: { type: string, nullable: true }
         status: { $ref: "#/components/schemas/WritableResourceStatus" }
+    UpdateServiceRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        categoryId: { type: integer, format: int64, minimum: 1, description: "Gửi để chuyển dịch vụ sang danh mục khác." }
+        serviceName: { type: string, minLength: 1, maxLength: 150 }
+        description: { type: string, nullable: true, description: "null để xóa mô tả." }
+        status: { $ref: "#/components/schemas/ResourceStatus" }
     Service:
       type: object
       required: [id, categoryId, serviceName, description, status]
@@ -2068,17 +1974,28 @@ components:
         serviceName: { type: string, minLength: 1, maxLength: 256 }
         description: { type: string, nullable: true }
         status: { $ref: "#/components/schemas/ResourceStatus" }
-    SaveServiceOptionRequest:
+    CreateServiceOptionRequest:
       type: object
-      required: [serviceId, species, durationMinutes, unitPrice]
+      additionalProperties: false
+      required: [species, durationMinutes, unitPrice]
       properties:
-        serviceId: { type: integer, format: int64, minimum: 1 }
         species: { $ref: "#/components/schemas/Species" }
-        minWeight: { type: number, minimum: 0, nullable: true }
-        maxWeight: { type: number, minimum: 0, nullable: true }
+        minWeight: { type: number, minimum: 0, maximum: 9999.99, nullable: true }
+        maxWeight: { type: number, minimum: 0, maximum: 9999.99, nullable: true }
         durationMinutes: { type: integer, format: int32, minimum: 1 }
-        unitPrice: { type: number, minimum: 0 }
+        unitPrice: { type: number, minimum: 0, multipleOf: 0.01 }
         status: { $ref: "#/components/schemas/WritableResourceStatus" }
+    UpdateServiceOptionRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        species: { $ref: "#/components/schemas/Species" }
+        minWeight: { type: number, minimum: 0, maximum: 9999.99, nullable: true, description: "null để bỏ cận dưới." }
+        maxWeight: { type: number, minimum: 0, maximum: 9999.99, nullable: true, description: "null để bỏ cận trên." }
+        durationMinutes: { type: integer, format: int32, minimum: 1 }
+        unitPrice: { type: number, minimum: 0, multipleOf: 0.01 }
+        status: { $ref: "#/components/schemas/ResourceStatus" }
     ServiceOption:
       type: object
       required: [id, serviceId, species, minWeight, maxWeight, durationMinutes, unitPrice, status]
@@ -2110,18 +2027,8 @@ components:
         contactName: { type: string, minLength: 1, maxLength: 150 }
         contactPhone: { type: string, pattern: '^\+?[0-9]{7,15}$', example: "0900000001" }
         note: { type: string, nullable: true }
-    ChangeBookingStatusRequest:
-      type: object
-      additionalProperties: false
-      required: [status]
-      properties:
+        serviceOptionIds: { type: array, items: { type: integer, format: int64, minimum: 1 }, minItems: 1, uniqueItems: true, example: [100, 200], description: "Thay toàn bộ tùy chọn của lịch trước bàn giao." }
         status: { type: string, enum: [confirmed, completed] }
-    ReplaceBookingServicesRequest:
-      type: object
-      additionalProperties: false
-      required: [serviceOptionIds]
-      properties:
-        serviceOptionIds: { type: array, items: { type: integer, format: int64, minimum: 1 }, minItems: 1, uniqueItems: true, example: [100, 200] }
     Booking:
       type: object
       required: [id, customerId, petId, bookingTime, note, status, checkIn, checkOut, createdAt, updatedAt, services, contactName, contactPhone, sessionsCreatedAt, cancelledAt]
@@ -2160,21 +2067,22 @@ components:
       type: object
       required: [roomName, roomType]
       properties:
-        roomName: { type: string, maxLength: 100 }
-        roomType: { type: string, maxLength: 50 }
+        roomName: { type: string, minLength: 1, maxLength: 100 }
+        roomType: { type: string, minLength: 1, maxLength: 50 }
     UpdateRoomRequest:
       type: object
       properties:
-        roomName: { type: string, maxLength: 100, nullable: true }
-        roomType: { type: string, maxLength: 50, nullable: true }
+        roomName: { type: string, minLength: 1, maxLength: 100, nullable: true }
+        roomType: { type: string, minLength: 1, maxLength: 50, nullable: true }
         status: { type: string, enum: [AVAILABLE, UNAVAILABLE, MAINTENANCE, null], nullable: true }
     Room:
       type: object
-      required: [id, roomName, roomType]
+      required: [id, roomName, roomType, status]
       properties:
         id: { type: integer, format: int64 }
         roomName: { type: string }
         roomType: { type: string }
+        status: { type: string, enum: [AVAILABLE, UNAVAILABLE, MAINTENANCE] }
     StaffRole: { type: string, enum: [STAFF, RECEPTIONIST, MANAGER, ADMIN] }
     StaffStatus: { type: string, enum: [ACTIVE, INACTIVE] }
     CreateStaffRequest:
@@ -2210,7 +2118,7 @@ components:
         role: { type: string, enum: [STAFF, RECEPTIONIST, MANAGER, ADMIN, null], nullable: true }
         hiredDate: { type: string, format: date, nullable: true }
         avatarUrl: { type: string, nullable: true }
-        note: { type: string, nullable: true }
+        note: { type: string, nullable: true, description: "null để xóa ghi chú." }
         status: { type: string, enum: [ACTIVE, INACTIVE, null], nullable: true }
     Staff:
       type: object
@@ -2239,11 +2147,14 @@ components:
         endTime: { type: string, example: "17:00:00" }
     UpdateStaffShiftRequest:
       type: object
-      required: [shiftDate, startTime, endTime]
+      additionalProperties: false
+      minProperties: 1
+      description: "Gửi nhóm lịch ca hoặc status, không gửi cả hai."
       properties:
         shiftDate: { type: string, format: date }
         startTime: { type: string, example: "09:00:00" }
         endTime: { type: string, example: "17:00:00" }
+        status: { type: string, enum: [WORKING, COMPLETED], description: "WORKING vào ca, COMPLETED kết thúc ca." }
     StaffShift:
       type: object
       required: [id, staffId, staffName, shiftDate, startTime, endTime, startedAt, finishedAt, status, createdAt, updatedAt]
@@ -2268,11 +2179,14 @@ components:
     ServiceSessionStatus: { type: string, enum: [WAITING, IN_PROGRESS, COMPLETED, CANCELLED] }
     UpdateServiceSessionRequest:
       type: object
-      required: [roomId, expectedStartAt, expectedFinishAt]
+      additionalProperties: false
+      minProperties: 1
+      description: "Gửi nhóm điều phối (roomId, expectedStartAt, expectedFinishAt) hoặc status, không gửi cả hai."
       properties:
         roomId: { type: integer, format: int64, minimum: 1 }
         expectedStartAt: { type: string, format: date-time }
-        expectedFinishAt: { type: string, format: date-time, description: "Phải sau expectedStartAt." }
+        expectedFinishAt: { type: string, format: date-time, description: "Phải sau expectedStartAt (sau khi ghép với giá trị đang lưu)." }
+        status: { type: string, enum: [IN_PROGRESS, COMPLETED], description: "IN_PROGRESS bắt đầu, COMPLETED hoàn tất." }
     ServiceSession:
       type: object
       required: [id, bookingDetailId, roomId, roomName, status, expectedStartAt, expectedFinishAt, startedAt, finishedAt, createdAt, updatedAt, assignedStaffIds]

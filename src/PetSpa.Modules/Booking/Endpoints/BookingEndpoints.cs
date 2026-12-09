@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Booking.Application.Dtos;
 using PetSpa.Modules.Booking.Application.Services;
 using PetSpa.Modules.Booking.Domain.Enums;
-using PetSpa.Modules.Booking.Endpoints.Requests;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
 
@@ -29,24 +28,12 @@ public static class BookingEndpoints
             .Produces<BookingPageDto>().ProducesValidationProblem();
         frontDesk.MapPost("/", CreateAsync).WithName("CreateBooking")
             .Produces<BookingDto>(StatusCodes.Status201Created).ProducesValidationProblem();
-        frontDesk.MapPut("/{id:long}/services", ReplaceServicesAsync).WithName("ReplaceBookingServices")
-            .Produces<BookingDto>().ProducesValidationProblem()
-            .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
-        frontDesk.MapPut("/{id:long}", UpdateAsync).WithName("UpdateBooking")
+        // PATCH gộp sửa thông tin, thay dịch vụ và chuyển trạng thái (BOOK-04, BOOK-05, BOOK-06).
+        frontDesk.MapPatch("/{id:long}", UpdateAsync).WithName("UpdateBooking")
             .Produces<BookingDto>().ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
         frontDesk.MapDelete("/{id:long}", CancelAsync).WithName("CancelBooking")
             .Produces(StatusCodes.Status204NoContent)
-            .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
-        // Đăng ký tuyến chuyển trạng thái (BOOK-06) và chính sách tương ứng.
-        frontDesk.MapPatch("/{id:long}", ChangeStatusAsync).WithName("ChangeBookingStatus")
-            .Produces<BookingDto>().ProducesValidationProblem()
-            .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
-        // Route số ít cũ, giữ trong thời gian client chuyển sang PATCH /api/bookings/{id}.
-        app.MapPatch("/api/booking/{id:long}", ChangeStatusAsync).WithName("ChangeBookingStatusLegacy")
-            .WithTags("Bookings").RequireAuthorization(AuthorizationPolicies.FrontDesk)
-            .AsDeprecatedAlias("/api/bookings/{id}")
-            .Produces<BookingDto>().ProducesValidationProblem()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
         return app;
     }
@@ -88,12 +75,7 @@ public static class BookingEndpoints
         => ToHttpResult(await service.CreateAsync(command, Actor(user), ct),
             dto => Results.CreatedAtRoute("GetBookingById", new { id = dto.Id }, dto));
 
-    // Đọc danh sách tùy chọn từ yêu cầu HTTP và gọi nghiệp vụ thay dịch vụ của lịch.
-    private static async Task<IResult> ReplaceServicesAsync(
-        long id, ReplaceBookingServicesCommand command, BookingService service, ClaimsPrincipal user, CancellationToken ct)
-        => ToHttpResult(await service.ReplaceServicesAsync(id, command, Actor(user), ct), Results.Ok);
-
-    // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật lịch hẹn.
+    // Chuyển yêu cầu cập nhật một phần lịch hẹn đến nghiệp vụ.
     private static async Task<IResult> UpdateAsync(
         long id, UpdateBookingCommand command, BookingService service, ClaimsPrincipal user, CancellationToken ct)
         => ToHttpResult(await service.UpdateAsync(id, command, Actor(user), ct), Results.Ok);
@@ -102,30 +84,6 @@ public static class BookingEndpoints
     private static async Task<IResult> CancelAsync(
         long id, BookingService service, ClaimsPrincipal user, CancellationToken ct)
         => ToHttpResult(await service.CancelAsync(id, Actor(user), ct), _ => Results.NoContent());
-
-    // Đọc trạng thái xác nhận hoặc hoàn tất rồi gọi nghiệp vụ chuyển trạng thái.
-    private static async Task<IResult> ChangeStatusAsync(
-        long id, ChangeBookingStatusRequest request, BookingService service, ClaimsPrincipal user, CancellationToken ct)
-    {
-        // Đổi tên trạng thái HTTP sang trạng thái nghiệp vụ.
-        var status = request.Status?.ToLowerInvariant() switch
-        {
-            "confirmed" => BookingStatus.CONFIRMED,
-            "completed" => BookingStatus.COMPLETED,
-            _ => (BookingStatus?)null
-        };
-        if (status is null)
-        {
-            return ApiProblems.Validation(new Dictionary<string, string[]>
-            {
-                ["status"] = ["Trạng thái phải là confirmed hoặc completed."]
-            });
-        }
-
-        // Đóng gói trạng thái và các mốc thời gian để xử lý.
-        var command = new ChangeBookingStatusCommand(status.Value);
-        return ToHttpResult(await service.ChangeStatusAsync(id, command, Actor(user), ct), Results.Ok);
-    }
 
     // Tạo thông tin người gọi từ vai trò và mã khách hàng trong tài khoản.
     private static BookingActor Actor(ClaimsPrincipal user)

@@ -1,7 +1,5 @@
-﻿// Định nghĩa dữ liệu phòng dịch vụ trả về cho bên gọi.
-using System;
-using System.Collections.Generic;
-using System.Text;
+// Định nghĩa dữ liệu phòng dịch vụ trả về cho bên gọi.
+using PetSpa.Modules.Operation.Domain.Enums;
 
 namespace PetSpa.Modules.Operation.Endpoints.Responses
 {
@@ -9,6 +7,7 @@ namespace PetSpa.Modules.Operation.Endpoints.Responses
     (
         long Id,
         string RoomName,
-        string RoomType
+        string RoomType,
+        RoomStatus Status
     );
 }

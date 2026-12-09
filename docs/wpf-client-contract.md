@@ -19,7 +19,7 @@ Mọi lỗi 4xx/5xx là `application/problem+json` (xem README, mục "Định d
 - `errors`: gắn thông báo vào từng ô nhập theo tên trường; có thể có tên trường không thuộc hợp đồng (gửi thừa trường bị từ chối 400).
 - `detail`: thông điệp tiếng Việt hiển thị cho người dùng.
 - `traceId`: hiện kèm khi báo lỗi, trùng với header `X-Correlation-ID`. WPF có thể tự gửi `X-Correlation-ID` để nối log client và server.
-- **409**: trạng thái đã đổi → tải lại dữ liệu rồi cho người dùng thử lại. **503**: lỗi ghi tạm thời, thao tác đã hoàn tác → cho thử lại.
+- **409**: trạng thái đã đổi → tải lại dữ liệu rồi cho người dùng thử lại. **503**: lỗi ghi tạm thời, thao tác đã hoàn tác → cho thử lại. Lỗi dữ liệu (trùng, thiếu, quá dài) luôn là 400 hoặc 409, không bao giờ 503, nên không tự thử lại.
 
 ## 3. Hỏi lại định kỳ (BR-OPS-14)
 
@@ -44,7 +44,7 @@ Thu tiền (`POST /api/invoices/{id}/payments`) và nhắc việc (`POST /api/se
 
 | Danh sách | Dạng phản hồi | Tham số trang sau |
 | --- | --- | --- |
-| customers, staff, rooms, categories, services, service-options | `{ items, nextCursor }` | `cursor`, `pageSize` (1–100) |
+| customers, staff, rooms, categories, services, categories/{id}/services | `{ items, nextCursor }` | `cursor`, `pageSize` (1–100) |
 | bookings, staff-shifts | `{ items, nextCursor }` | `cursor`, `pageSize` |
 | invoices | `{ items, nextCursor }` (số) | `cursor`, `pageSize` |
 | service-sessions/current | `{ items, nextAfterBookingId }` | `afterBookingId`, `pageSize` |
@@ -60,21 +60,22 @@ Cursor là chuỗi mờ: chỉ gửi lại giá trị server đã trả, không 
 | 3 | Tra phòng, nhân viên | `GET /api/rooms/available`, `GET /api/staff/available` | — |
 | 4 | Bàn giao nhóm phiên | `POST /api/service-sessions` | Lịch CONFIRMED, chưa bàn giao |
 | 5 | Phân công | `POST /api/service-sessions/{id}/assignments` | Phiên WAITING |
-| 6 | Nhân viên bắt đầu/hoàn tất | `POST /api/service-sessions/{id}/start`, `/complete` | Nhân viên có phân công còn hiệu lực |
+| 6 | Nhân viên bắt đầu/hoàn tất | `PATCH /api/service-sessions/{id}` `{ status: "IN_PROGRESS" }` / `{ status: "COMPLETED" }` | Nhân viên có phân công còn hiệu lực |
 | 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` |
 | 8 | Hủy lịch cả nhóm hủy | `DELETE /api/bookings/{id}` | Nhóm có `canCancelBooking = true` |
 | 9 | Lập hóa đơn | `POST /api/invoices` | Nhóm có `canCreateInvoice = true`; lỗi thì chỉ thử lại bước này |
-| 10 | Giảm giá (manager) | `PUT /api/invoices/{id}/discount` | Hóa đơn UNPAID |
+| 10 | Giảm giá (manager) | `PATCH /api/invoices/{id}` `{ discountAmount }` | Hóa đơn UNPAID |
 | 11 | Thu tiền | `POST /api/invoices/{id}/payments` + `Idempotency-Key` | Hóa đơn UNPAID |
 
 Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
 
 ## 7. Quyền theo vai trò trên giao diện
 
-- Chỉ receptionist thấy ô ghi chú đặc biệt (`specialNote`) và tuyến `PUT /api/pets/{id}/special-note`. Manager sửa thú cưng nhưng không gửi trường này.
+- Chỉ receptionist thấy ô ghi chú đặc biệt (`specialNote`) và được gửi trường này trong `PATCH /api/pets/{id}`. Manager sửa thú cưng nhưng không gửi trường này (gửi sẽ bị 403).
 - Chỉ manager thấy thao tác thêm/sửa phòng, ghi danh mục dịch vụ và giảm giá.
 - Ẩn nút chỉ hỗ trợ trải nghiệm; server luôn tự kiểm tra quyền.
 
 ## 8. Thay đổi cần chuyển đổi
 
-Xem `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, 200 cho các tuyến `PUT`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ còn chạy với header `Deprecation`), và các danh sách đã chuyển sang dạng trang.
+- `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ `/api/room` và `PATCH /api/booking/{id}` đã gỡ, trả 404), và các danh sách đã chuyển sang dạng trang.
+- `docs/decisions.md` mục D-10: mọi cập nhật chuyển sang `PATCH` một phần (chỉ gửi trường cần sửa); gộp sửa lịch, đổi dịch vụ và chuyển trạng thái booking vào `PATCH /api/bookings/{id}`; vào/kết thúc ca và bắt đầu/hoàn tất phiên chuyển thành `PATCH` với `status`; dịch vụ và tùy chọn dịch vụ dùng route lồng dưới danh mục và dịch vụ; `POST /api/rooms` trả 201 kèm phòng vừa tạo và `PATCH /api/rooms/{id}` trả phòng sau cập nhật, không còn trả cả danh sách phòng; phòng trả về có thêm `status`, có thêm `GET /api/rooms/{id}` và 201 có header `Location`; tên phòng trùng trả 409 `Duplicate`.

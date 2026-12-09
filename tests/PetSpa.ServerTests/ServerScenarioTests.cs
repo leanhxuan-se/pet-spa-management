@@ -48,7 +48,10 @@ public sealed partial class ServerScenarioTests(ServerFixture server)
         Func<Task<(HttpStatusCode Status, string Text)>> send, Func<Task<(HttpStatusCode Status, string Text)>>? sendOther = null)
         => server.SubmitConcurrentlyAsync(lockSql, lockParameters, send, sendOther);
 
-    // Tùy chọn dịch vụ cho chó 1-10 kg của dịch vụ tạo ở bước Catalog.
-    private object Option(decimal unitPrice, int durationMinutes) => new
-        { serviceId = S.ServiceId, unitPrice, species = "DOG", minWeight = 1, maxWeight = 10, durationMinutes };
+    // Tùy chọn dịch vụ cho chó 1-10 kg của dịch vụ tạo ở bước Catalog; mã dịch vụ nằm trên đường dẫn.
+    private static object Option(decimal unitPrice, int durationMinutes) => new
+        { unitPrice, species = "DOG", minWeight = 1, maxWeight = 10, durationMinutes };
+
+    // Đường dẫn tùy chọn lồng dưới dịch vụ tạo ở bước Catalog.
+    private string OptionsPath => $"/api/services/{S.ServiceId}/options";
 }

@@ -14,16 +14,16 @@ internal static class ResourceRules
     public const decimal MaxUnitPrice = 9999999999999999.99m;
 
     // Tên bắt buộc, không vượt độ dài sau khi bỏ khoảng trắng hai đầu.
-    public static void Name<T>(this IRuleBuilder<T, string?> rule, int maxLength) => rule
+    public static IRuleBuilderOptions<T, string?> Name<T>(this IRuleBuilder<T, string?> rule, int maxLength) => rule
         .Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("Tên không được để trống.")
         .Must(name => name is null || name.Trim().Length <= maxLength).WithMessage($"Tên không được vượt quá {maxLength} ký tự.");
 
     // Trạng thái chỉ nhận các giá trị đã khai báo.
-    public static void ResourceStatusValue<T>(this IRuleBuilder<T, ResourceStatus> rule) => rule
+    public static IRuleBuilderOptions<T, ResourceStatus> ResourceStatusValue<T>(this IRuleBuilder<T, ResourceStatus> rule) => rule
         .IsInEnum().WithMessage("Trạng thái phải là ACTIVE hoặc INACTIVE.");
 
     // Mã cấp cha phải dương; việc tồn tại được service kiểm tra.
-    public static void ParentId<T>(this IRuleBuilder<T, long> rule) => rule
+    public static IRuleBuilderOptions<T, long> ParentId<T>(this IRuleBuilder<T, long> rule) => rule
         .GreaterThan(0).WithMessage("Id phải lớn hơn 0.");
 
     // Cân nặng không bắt buộc; nếu có thì nằm trong numeric(6,2) và không âm.
@@ -32,6 +32,20 @@ internal static class ResourceRules
 
     // Số có tối đa hai chữ số thập phân, khớp numeric(…, 2) trong database.
     public static bool HasTwoDecimals(decimal value) => decimal.Round(value, 2) == value;
+
+    // Cận trên không nhỏ hơn cận dưới khi cả hai đều có.
+    public static bool IsWeightRange(decimal? min, decimal? max) => min is null || max is null || max >= min;
+
+    // Đơn giá không âm, vừa numeric(18,2).
+    public static bool IsValidPrice(decimal price)
+        => price is >= 0 and <= MaxUnitPrice && HasTwoDecimals(price);
+
+    public const string EmptyPatchMessage = "Cần gửi ít nhất một trường cần sửa.";
+    public const string SpeciesMessage = "Loài thú cưng không hợp lệ.";
+    public const string WeightMessage = "Cân nặng phải từ 0 đến 9999.99 kg và tối đa 2 chữ số thập phân.";
+    public const string WeightRangeMessage = "Cân nặng tối đa phải lớn hơn hoặc bằng cân nặng tối thiểu.";
+    public const string DurationMessage = "Thời lượng phải lớn hơn 0 phút.";
+    public const string PriceMessage = "Đơn giá phải từ 0 đến 9999999999999999.99 VND và tối đa 2 chữ số thập phân.";
 }
 
 public sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCategoryRequest>
@@ -47,42 +61,78 @@ public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCat
 {
     public UpdateCategoryRequestValidator()
     {
-        RuleFor(x => x.Name).Name(ResourceRules.CategoryNameMaxLength);
-        RuleFor(x => x.Status).ResourceStatusValue();
+        RuleFor(x => x).Must(x => x.Name is not null || x.HasDescription || x.Status is not null)
+            .WithMessage(ResourceRules.EmptyPatchMessage).OverridePropertyName("body");
+        RuleFor(x => x.Name).Name(ResourceRules.CategoryNameMaxLength).When(x => x.Name is not null);
+        RuleFor(x => x.Status!.Value).ResourceStatusValue().OverridePropertyName(nameof(UpdateCategoryRequest.Status))
+            .When(x => x.Status is not null);
     }
 }
 
-public sealed class SaveServiceRequestValidator : AbstractValidator<SaveServiceRequest>
+public sealed class CreateServiceRequestValidator : AbstractValidator<CreateServiceRequest>
 {
-    public SaveServiceRequestValidator()
+    public CreateServiceRequestValidator()
     {
         RuleFor(x => x.ServiceName).Name(ResourceRules.ServiceNameMaxLength);
         RuleFor(x => x.Status).ResourceStatusValue();
-        RuleFor(x => x.CategoryId).ParentId();
     }
 }
 
-public sealed class SaveServiceOptionRequestValidator : AbstractValidator<SaveServiceOptionRequest>
+public sealed class UpdateServiceRequestValidator : AbstractValidator<UpdateServiceRequest>
 {
-    private const string WeightMessage = "Cân nặng phải từ 0 đến 9999.99 kg và tối đa 2 chữ số thập phân.";
-
-    public SaveServiceOptionRequestValidator()
+    public UpdateServiceRequestValidator()
     {
-        RuleFor(x => x.ServiceId).ParentId();
+        RuleFor(x => x)
+            .Must(x => x.CategoryId is not null || x.ServiceName is not null || x.HasDescription || x.Status is not null)
+            .WithMessage(ResourceRules.EmptyPatchMessage).OverridePropertyName("body");
+        RuleFor(x => x.ServiceName).Name(ResourceRules.ServiceNameMaxLength).When(x => x.ServiceName is not null);
+        RuleFor(x => x.Status!.Value).ResourceStatusValue().OverridePropertyName(nameof(UpdateServiceRequest.Status))
+            .When(x => x.Status is not null);
+        RuleFor(x => x.CategoryId!.Value).ParentId().OverridePropertyName(nameof(UpdateServiceRequest.CategoryId))
+            .When(x => x.CategoryId is not null);
+    }
+}
+
+public sealed class CreateServiceOptionRequestValidator : AbstractValidator<CreateServiceOptionRequest>
+{
+    public CreateServiceOptionRequestValidator()
+    {
         RuleFor(x => x.Status).ResourceStatusValue();
-        RuleFor(x => x.Species).IsInEnum().WithMessage("Loài thú cưng không hợp lệ.");
-        RuleFor(x => x.MinWeight)
-            .Must(ResourceRules.IsValidWeight)
-            .WithMessage(WeightMessage);
+        RuleFor(x => x.Species).IsInEnum().WithMessage(ResourceRules.SpeciesMessage);
+        RuleFor(x => x.MinWeight).Must(ResourceRules.IsValidWeight).WithMessage(ResourceRules.WeightMessage);
         RuleFor(x => x.MaxWeight)
             .Must(ResourceRules.IsValidWeight)
-            .WithMessage(WeightMessage)
+            .WithMessage(ResourceRules.WeightMessage)
             .DependentRules(() => RuleFor(x => x.MaxWeight)
-                .Must((request, max) => request.MinWeight is null || max is null || max >= request.MinWeight)
-                .WithMessage("Cân nặng tối đa phải lớn hơn hoặc bằng cân nặng tối thiểu."));
-        RuleFor(x => x.DurationMinutes).GreaterThan(0).WithMessage("Thời lượng phải lớn hơn 0 phút.");
-        RuleFor(x => x.UnitPrice)
-            .Must(price => price is >= 0 and <= ResourceRules.MaxUnitPrice && ResourceRules.HasTwoDecimals(price))
-            .WithMessage("Đơn giá phải từ 0 đến 9999999999999999.99 VND và tối đa 2 chữ số thập phân.");
+                .Must((request, max) => ResourceRules.IsWeightRange(request.MinWeight, max))
+                .WithMessage(ResourceRules.WeightRangeMessage));
+        RuleFor(x => x.DurationMinutes).GreaterThan(0).WithMessage(ResourceRules.DurationMessage);
+        RuleFor(x => x.UnitPrice).Must(ResourceRules.IsValidPrice).WithMessage(ResourceRules.PriceMessage);
+    }
+}
+
+// Kiểm tra từng trường được gửi; khoảng cân nặng sau khi ghép với giá trị đang lưu do service kiểm tra.
+public sealed class UpdateServiceOptionRequestValidator : AbstractValidator<UpdateServiceOptionRequest>
+{
+    public UpdateServiceOptionRequestValidator()
+    {
+        RuleFor(x => x)
+            .Must(x => x.Species is not null || x.HasMinWeight || x.HasMaxWeight || x.DurationMinutes is not null ||
+                x.UnitPrice is not null || x.Status is not null)
+            .WithMessage(ResourceRules.EmptyPatchMessage).OverridePropertyName("body");
+        RuleFor(x => x.Status!.Value).ResourceStatusValue().OverridePropertyName(nameof(UpdateServiceOptionRequest.Status))
+            .When(x => x.Status is not null);
+        RuleFor(x => x.Species).IsInEnum().WithMessage(ResourceRules.SpeciesMessage);
+        RuleFor(x => x.MinWeight).Must(ResourceRules.IsValidWeight).WithMessage(ResourceRules.WeightMessage);
+        RuleFor(x => x.MaxWeight)
+            .Must(ResourceRules.IsValidWeight)
+            .WithMessage(ResourceRules.WeightMessage)
+            .DependentRules(() => RuleFor(x => x.MaxWeight)
+                .Must((request, max) => ResourceRules.IsWeightRange(request.MinWeight, max))
+                .WithMessage(ResourceRules.WeightRangeMessage));
+        RuleFor(x => x.DurationMinutes).GreaterThan(0).WithMessage(ResourceRules.DurationMessage);
+        RuleFor(x => x.UnitPrice!.Value).Must(ResourceRules.IsValidPrice).WithMessage(ResourceRules.PriceMessage)
+            .OverridePropertyName(nameof(UpdateServiceOptionRequest.UnitPrice))
+            .When(x => x.UnitPrice is not null);
     }
 }

@@ -36,7 +36,7 @@ public static class ResourceModule
         services.AddScoped<ServiceCatalogService>();
         services.AddScoped<ServiceOptionService>();
         services.AddScoped<IResourceModule, ResourceModuleContract>();
-        services.AddValidatorsFromAssemblyContaining<SaveServiceOptionRequestValidator>();
+        services.AddValidatorsFromAssemblyContaining<CreateServiceOptionRequestValidator>();
         return services;
     }
 

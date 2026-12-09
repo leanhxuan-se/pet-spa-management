@@ -1,4 +1,4 @@
-﻿// Định nghĩa dữ liệu gửi lên khi cập nhật thú cưng.
+﻿// Định nghĩa dữ liệu gửi lên khi cập nhật một phần thú cưng, gồm cả ghi chú đặc biệt; trường không gửi giữ nguyên giá trị.
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.SharedKernel.Domain;

@@ -5,7 +5,6 @@ using Microsoft.OpenApi;
 using PetSpa.Modules.Billing.Domain.Enums;
 using PetSpa.Modules.Booking.Application.Dtos;
 using PetSpa.Modules.Booking.Domain.Enums;
-using PetSpa.Modules.Booking.Endpoints.Requests;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Application.Dtos;
 
@@ -94,17 +93,12 @@ public static class OpenApiRegistration
                 {
                     schema.Required = new HashSet<string> { "id", "fullName", "phone" };
                 }
-                else if (context.JsonTypeInfo.Type == typeof(ChangeBookingStatusRequest) &&
-                    schema.Properties?["status"] is OpenApiSchema status)
-                {
-                    schema.AdditionalPropertiesAllowed = false;
-                    schema.Required = new HashSet<string> { "status" };
-                    status.Enum = [JsonValue.Create("confirmed"), JsonValue.Create("completed")];
-                }
                 else if (context.JsonTypeInfo.Type == typeof(UpdateBookingCommand))
                 {
                     schema.AdditionalPropertiesAllowed = false;
                     schema.MinProperties = 1;
+                    if (schema.Properties?["status"] is OpenApiSchema status)
+                        status.Enum = [JsonValue.Create(UpdateBookingCommand.Confirmed), JsonValue.Create(UpdateBookingCommand.Completed)];
                 }
                 return Task.CompletedTask;
             });

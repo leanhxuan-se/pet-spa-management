@@ -1,5 +1,5 @@
 // Đăng ký các tuyến HTTP và chính sách truy cập cho dịch vụ.
-// Định nghĩa hoặc hỗ trợ các endpoint ServiceEndpoints.
+// Tạo và liệt kê dịch vụ lồng dưới danh mục; tìm kiếm và thao tác trực tiếp qua đường dẫn phẳng /api/services.
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -13,28 +13,41 @@ namespace PetSpa.Modules.Resource.Endpoints;
 
 public static class ServiceEndpoints
 {
+    private const string ServiceById = "GetServiceById";
+
     // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho dịch vụ.
     public static IEndpointRouteBuilder MapServiceEndpoints(this IEndpointRouteBuilder app)
     {
-        // 1. Tạo nhóm endpoint và cấu hình quyền truy cập.
-        var group = app.MapGroup("/api/services").WithTags("Services");
-        // 2. Đăng ký các đường dẫn và phương thức HTTP.
-        group.MapGet("/", ListAsync).WithName("SearchServices").Produces<CursorPage<ServiceResponse>>()
+        // Dịch vụ của một danh mục.
+        var byCategory = app.MapGroup("/api/categories/{categoryId:long}/services").WithTags("Services");
+        byCategory.MapGet("/", ListByCategoryAsync).WithName("GetCategoryServices").Produces<CursorPage<ServiceResponse>>()
             .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).AllowAnonymous();
-        group.MapGet("/{id:long}", GetByIdAsync).WithName("GetServiceById").Produces<ServiceResponse>().AllowAnonymous();
-        group.MapPost("/", CreateAsync).WithName("CreateService")
-            .Produces<ServiceResponse>(StatusCodes.Status201Created).WithValidation<SaveServiceRequest>()
+        byCategory.MapPost("/", CreateAsync).WithName("CreateService")
+            .Produces<ServiceResponse>(StatusCodes.Status201Created).WithValidation<CreateServiceRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
-        group.MapPut("/{id:long}", UpdateAsync).WithName("UpdateService")
-            .Produces<ServiceResponse>().WithValidation<SaveServiceRequest>()
+
+        // Tìm kiếm và thao tác trực tiếp theo mã dịch vụ.
+        var group = app.MapGroup("/api/services").WithTags("Services");
+        group.MapGet("/", SearchAsync).WithName("SearchServices").Produces<CursorPage<ServiceResponse>>()
+            .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).AllowAnonymous();
+        group.MapGet("/{id:long}", GetByIdAsync).WithName(ServiceById).Produces<ServiceResponse>()
+            .Produces(StatusCodes.Status404NotFound).AllowAnonymous();
+        group.MapPatch("/{id:long}", UpdateAsync).WithName("UpdateService")
+            .Produces<ServiceResponse>().WithValidation<UpdateServiceRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapDelete("/{id:long}", DeleteAsync).WithName("DeleteService")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).RequireResourceManager();
         return app;
     }
 
-    // Đọc danh sách dịch vụ.
-    public static async Task<IResult> ListAsync(
+    // Liệt kê dịch vụ của danh mục ở đường dẫn.
+    public static Task<IResult> ListByCategoryAsync(
+        long categoryId, string? keyword, string? cursor, int? pageSize,
+        ServiceCatalogService service, CancellationToken ct, bool activeOnly = false)
+        => SearchAsync(categoryId, keyword, cursor, pageSize, service, ct, activeOnly);
+
+    // Tìm dịch vụ theo danh mục và từ khóa.
+    public static async Task<IResult> SearchAsync(
         long? categoryId, string? keyword, string? cursor, int? pageSize,
         ServiceCatalogService service, CancellationToken ct, bool activeOnly = false)
     {
@@ -49,17 +62,16 @@ public static class ServiceEndpoints
     public static async Task<IResult> GetByIdAsync(long id, ServiceCatalogService service, CancellationToken ct)
         => (await service.GetByIdAsync(id, ct)).ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
-    // Chuyển yêu cầu HTTP đến nghiệp vụ tạo dịch vụ.
+    // Tạo dịch vụ trong danh mục ở đường dẫn.
     public static async Task<IResult> CreateAsync(
-        SaveServiceRequest request, ServiceCatalogService service, CancellationToken ct)
-        => (await service.CreateAsync(request.CategoryId, request.ServiceName, request.Description, request.Status, ct))
-            .ToHttpResult(dto => Results.CreatedAtRoute("GetServiceById", new { id = dto.Id }, ToResponse(dto)));
+        long categoryId, CreateServiceRequest request, ServiceCatalogService service, CancellationToken ct)
+        => (await service.CreateAsync(categoryId, request, ct))
+            .ToHttpResult(dto => Results.CreatedAtRoute(ServiceById, new { id = dto.Id }, ToResponse(dto)));
 
-    // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật dịch vụ.
+    // Cập nhật một phần dịch vụ.
     public static async Task<IResult> UpdateAsync(
-        long id, SaveServiceRequest request, ServiceCatalogService service, CancellationToken ct)
-        => (await service.UpdateAsync(id, request.CategoryId, request.ServiceName, request.Description, request.Status, ct))
-            .ToHttpResult(dto => Results.Ok(ToResponse(dto)));
+        long id, UpdateServiceRequest request, ServiceCatalogService service, CancellationToken ct)
+        => (await service.UpdateAsync(id, request, ct)).ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
     // Yêu cầu chuyển sang không hoạt động cho dịch vụ.
     public static async Task<IResult> DeleteAsync(long id, ServiceCatalogService service, CancellationToken ct)

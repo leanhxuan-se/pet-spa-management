@@ -25,7 +25,7 @@ public static class CategoryEndpoints
         group.MapPost("/", CreateAsync).WithName("CreateCategory")
             .Produces<CategoryResponse>(StatusCodes.Status201Created).WithValidation<CreateCategoryRequest>()
             .Produces(StatusCodes.Status409Conflict).RequireResourceManager();
-        group.MapPut("/{id:long}", UpdateAsync).WithName("UpdateCategory")
+        group.MapPatch("/{id:long}", UpdateAsync).WithName("UpdateCategory")
             .Produces<CategoryResponse>().WithValidation<UpdateCategoryRequest>()
             .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict).RequireResourceManager();
         group.MapDelete("/{id:long}", DeleteAsync).WithName("DeleteCategory")
@@ -53,10 +53,10 @@ public static class CategoryEndpoints
         => (await service.CreateAsync(request.Name, request.Description, request.Status, ct))
             .ToHttpResult(dto => Results.CreatedAtRoute("GetCategoryById", new { id = dto.Id }, ToResponse(dto)));
 
-    // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật danh mục dịch vụ.
+    // Chuyển yêu cầu cập nhật một phần danh mục dịch vụ đến nghiệp vụ.
     public static async Task<IResult> UpdateAsync(
         long id, UpdateCategoryRequest request, CategoryService service, CancellationToken ct)
-        => (await service.UpdateAsync(id, request.Name, request.Description, request.Status, ct))
+        => (await service.UpdateAsync(id, request, ct))
             .ToHttpResult(dto => Results.Ok(ToResponse(dto)));
 
     // Yêu cầu chuyển sang không hoạt động cho danh mục dịch vụ.

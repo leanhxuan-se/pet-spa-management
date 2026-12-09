@@ -169,9 +169,38 @@ namespace PetSpa.Modules.Operation.Application.Services
         }
 
         /// <summary>
-        /// OPS-03C: Điều chỉnh ngày hoặc khung giờ của ca làm đang ở trạng thái SCHEDULED.
+        /// PATCH ca làm: điều chỉnh lịch (OPS-03C) hoặc chuyển trạng thái vào ca/kết thúc ca (OPS-03E).
+        /// Hai nhóm thao tác do hai vai trò khác nhau thực hiện nên không gửi chung trong một yêu cầu.
         /// </summary>
-        public async Task<Result<StaffShiftResponse>> UpdateAsync(
+        public Task<Result<StaffShiftResponse>> PatchAsync(
+            long id,
+            UpdateStaffShiftRequest? request,
+            ClaimsPrincipal currentUser,
+            CancellationToken ct)
+        {
+            if (request is null || (!request.HasSchedule && request.Status is null))
+                return Task.FromResult(Result<StaffShiftResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa."));
+
+            if (request.Status is not { } status)
+                return UpdateAsync(id, request, currentUser, ct);
+
+            if (request.HasSchedule)
+                return Task.FromResult(Result<StaffShiftResponse>.BadRequest(
+                    "status", "Không gửi status cùng ngày hoặc giờ ca; điều chỉnh lịch và chuyển trạng thái là hai yêu cầu riêng."));
+
+            return status switch
+            {
+                StaffShiftStatus.WORKING => StartAsync(id, currentUser, ct),
+                StaffShiftStatus.COMPLETED => FinishAsync(id, currentUser, ct),
+                _ => Task.FromResult(Result<StaffShiftResponse>.BadRequest(
+                    "status", "Trạng thái phải là WORKING (vào ca) hoặc COMPLETED (kết thúc ca); hủy ca dùng DELETE."))
+            };
+        }
+
+        /// <summary>
+        /// OPS-03C: Điều chỉnh ngày hoặc khung giờ của ca làm đang ở trạng thái SCHEDULED; trường không gửi giữ nguyên.
+        /// </summary>
+        private async Task<Result<StaffShiftResponse>> UpdateAsync(
             long id,
             UpdateStaffShiftRequest? request,
             ClaimsPrincipal currentUser,
@@ -193,8 +222,13 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (shift is null)
                 return Result<StaffShiftResponse>.NotFound("Không tìm thấy ca làm.");
 
+            // Ghép giá trị mới với lịch đang lưu.
+            var shiftDate = request.ShiftDate ?? shift.ShiftDate;
+            var startTime = request.StartTime ?? shift.StartTime;
+            var endTime = request.EndTime ?? shift.EndTime;
+
             var errors = new Dictionary<string, string[]>();
-            ValidateShiftDateAndTime(request.ShiftDate, request.StartTime, request.EndTime, errors);
+            ValidateShiftDateAndTime(shiftDate, startTime, endTime, errors);
             if (errors.Count > 0)
                 return Result<StaffShiftResponse>.ValidationFailed(errors);
 
@@ -209,9 +243,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             // Kiểm tra trùng ca, loại ca đang chỉnh sửa khỏi phép so sánh.
             var hasOverlap = await staffShiftRepository.HasOverlappingShiftAsync(
                 shift.StaffId,
-                request.ShiftDate,
-                request.StartTime,
-                request.EndTime,
+                shiftDate,
+                startTime,
+                endTime,
                 excludeShiftId: shift.Id,
                 ct);
 
@@ -221,8 +255,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             // Kiểm tra khung giờ mới vẫn bao phủ các phiên đã được giao trong ca cũ.
             var oldStartUtc = shift.ShiftDate.ToDateTime(shift.StartTime, DateTimeKind.Utc);
             var oldEndUtc = shift.ShiftDate.ToDateTime(shift.EndTime, DateTimeKind.Utc);
-            var newStartUtc = request.ShiftDate.ToDateTime(request.StartTime, DateTimeKind.Utc);
-            var newEndUtc = request.ShiftDate.ToDateTime(request.EndTime, DateTimeKind.Utc);
+            var newStartUtc = shiftDate.ToDateTime(startTime, DateTimeKind.Utc);
+            var newEndUtc = shiftDate.ToDateTime(endTime, DateTimeKind.Utc);
 
             var conflictingSessionIds = await staffShiftRepository.GetConflictingSessionIdsForShiftUpdateAsync(
                 shift.StaffId,
@@ -239,9 +273,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             }
 
             // Áp dụng lịch mới và lưu thay đổi.
-            shift.ShiftDate = request.ShiftDate;
-            shift.StartTime = request.StartTime;
-            shift.EndTime = request.EndTime;
+            shift.ShiftDate = shiftDate;
+            shift.StartTime = startTime;
+            shift.EndTime = endTime;
             shift.UpdatedAt = DateTime.UtcNow;
 
             await staffShiftRepository.SaveChangesAsync(ct);
@@ -306,7 +340,7 @@ namespace PetSpa.Modules.Operation.Application.Services
         /// <summary>
         /// OPS-03E: Ghi nhận vào ca (SCHEDULED -> WORKING).
         /// </summary>
-        public async Task<Result<StaffShiftResponse>> StartAsync(
+        private async Task<Result<StaffShiftResponse>> StartAsync(
             long id,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
@@ -349,7 +383,7 @@ namespace PetSpa.Modules.Operation.Application.Services
         /// <summary>
         /// OPS-03E: Ghi nhận kết thúc ca (WORKING -> COMPLETED).
         /// </summary>
-        public async Task<Result<StaffShiftResponse>> FinishAsync(
+        private async Task<Result<StaffShiftResponse>> FinishAsync(
             long id,
             ClaimsPrincipal currentUser,
             CancellationToken ct)

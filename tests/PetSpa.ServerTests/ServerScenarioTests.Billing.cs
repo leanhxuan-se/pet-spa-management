@@ -38,8 +38,8 @@ public sealed partial class ServerScenarioTests
             line.GetProperty("unitPrice").GetDecimal() == OriginalPrice && line.GetProperty("amount").GetDecimal() == OriginalPrice &&
             line.GetProperty("description").GetString() == "Bath", "Only the completed service is billed at the saved decimal price.");
         var firstInvoicePath = $"{Invoices}/{firstInvoiceId}";
-        await ExpectAsync(Put, $"/api/services/{S.ServiceId}", OK, manager,
-            new { categoryId = S.CategoryId, serviceName = "Bath renamed", description = "Updated catalog copy" });
+        await ExpectAsync(Patch, $"/api/services/{S.ServiceId}", OK, manager,
+            new { serviceName = "Bath renamed", description = "Updated catalog copy" });
         Require((await ExpectAsync(Get, firstInvoicePath, OK, desk)).GetProperty("items")[0].GetProperty("description").GetString() == "Bath",
             "Updating Resource does not change the stored invoice snapshot.");
         var afterInvoice = await ExpectAsync(Get, CurrentSessions, OK, manager);
@@ -55,7 +55,7 @@ public sealed partial class ServerScenarioTests
         Require(afterCancellation.GetProperty("items").EnumerateArray().Any(group =>
             group.GetProperty("bookingId").GetInt64() == bookingId && group.GetProperty("canCreateInvoice").GetBoolean()),
             "The HTTP work queue allows invoicing again when the previous invoice is cancelled.");
-        await ExpectAsync(Put, firstInvoicePath + "/discount", Conflict, manager, new { discountAmount = 0 });
+        await ExpectAsync(Patch, firstInvoicePath, Conflict, manager, new { discountAmount = 0 });
         await ExpectAsync(Post, firstInvoicePath + "/payments", Conflict, desk,
             new { amount = OriginalPrice, paymentMethod = "CASH" }, "cancelled-invoice");
         var replacement = await ExpectAsync(Post, Invoices, Created, manager, new { bookingId });
@@ -70,25 +70,25 @@ public sealed partial class ServerScenarioTests
     public Task Billing_discount() => StepAsync(TestContext.Current.CancellationToken, async () =>
     {
         var (manager, desk, admin, invoicePath) = (S.Manager, S.Desk, S.Admin, S.InvoicePath);
-        var discountPath = invoicePath + "/discount";
-        await ExpectAsync(Put, discountPath, Forbidden, desk, new { discountAmount = 0 });
-        await ExpectAsync(Put, discountPath, Forbidden, admin, new { discountAmount = 0 });
-        await ExpectAsync(Put, $"{Invoices}/{long.MaxValue}/discount", NotFound, manager, new { discountAmount = 0 });
+        var discountPath = invoicePath;
+        await ExpectAsync(Patch, discountPath, Forbidden, desk, new { discountAmount = 0 });
+        await ExpectAsync(Patch, discountPath, Forbidden, admin, new { discountAmount = 0 });
+        await ExpectAsync(Patch, $"{Invoices}/{long.MaxValue}", NotFound, manager, new { discountAmount = 0 });
         foreach (var invalidDiscount in new[] { -1m, OriginalPrice + 0.01m, 0.001m })
-            await ExpectAsync(Put, discountPath, UnprocessableEntity, manager, new { discountAmount = invalidDiscount });
-        await ExpectAsync(Put, discountPath, UnprocessableEntity, manager, new { });
+            await ExpectAsync(Patch, discountPath, UnprocessableEntity, manager, new { discountAmount = invalidDiscount });
+        await ExpectAsync(Patch, discountPath, UnprocessableEntity, manager, new { });
         Require((await ExpectAsync(Get, invoicePath, OK, desk)).GetProperty("totalAmount").GetDecimal() == OriginalPrice,
             "Rejected discounts leave the invoice total unchanged.");
-        Require((await ExpectAsync(Put, discountPath, OK, manager, new { discountAmount = OriginalPrice }))
+        Require((await ExpectAsync(Patch, discountPath, OK, manager, new { discountAmount = OriginalPrice }))
             .GetProperty("totalAmount").GetDecimal() == 0, "A full discount is valid.");
         var paymentPath = invoicePath + "/payments";
         await ExpectAsync(Post, paymentPath, UnprocessableEntity, desk, new { amount = 0, paymentMethod = "CASH" }, "zero-amount");
         var discountRequest = new { discountAmount = DiscountAmount };
-        var discounted = await ExpectAsync(Put, discountPath, OK, manager, discountRequest);
+        var discounted = await ExpectAsync(Patch, discountPath, OK, manager, discountRequest);
         Require(discounted.GetProperty("subtotal").GetDecimal() == OriginalPrice &&
             discounted.GetProperty("discountAmount").GetDecimal() == DiscountAmount &&
             discounted.GetProperty("totalAmount").GetDecimal() == AmountDue &&
-            discounted.GetRawText() == (await ExpectAsync(Put, discountPath, OK, manager, discountRequest)).GetRawText(),
+            discounted.GetRawText() == (await ExpectAsync(Patch, discountPath, OK, manager, discountRequest)).GetRawText(),
             "Discount replaces the previous value and replay returns the same totals and timestamp.");
         Console.WriteLine("PASS BILL-02: manager permission, amount bounds, decimal arithmetic, UNPAID and idempotent discount.");
     });
@@ -98,7 +98,7 @@ public sealed partial class ServerScenarioTests
     {
         var (manager, desk, staff, bookingId, invoiceId) = (S.Manager, S.Desk, S.Staff, S.BookingId, S.InvoiceId);
         var paymentPath = S.InvoicePath + "/payments";
-        var discountPath = S.InvoicePath + "/discount";
+        var discountPath = S.InvoicePath;
         var cashRequest = new { amount = AmountDue, paymentMethod = "CASH" };
         const string cashKey = "billing-e2e-cash";
         await ExpectAsync(Post, paymentPath, Forbidden, staff, cashRequest, cashKey);
@@ -157,7 +157,7 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest with { amount = AmountDue + 1m }, cashKey);
         await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest with { paymentMethod = "BANK_TRANSFER" }, cashKey);
         await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest, "a-different-cash-key");
-        await ExpectAsync(Put, discountPath, Conflict, manager, new { discountAmount = 0 });
+        await ExpectAsync(Patch, discountPath, Conflict, manager, new { discountAmount = 0 });
         Require(Id(await ExpectAsync(Post, Invoices, OK, desk, new { bookingId })) == invoiceId,
             "Creation replays the active invoice after the booking is PAID.");
 

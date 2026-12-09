@@ -35,7 +35,7 @@ public static class CustomerEndpoints
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
-        group.MapPut("/{id:long}", UpdateCustomerAsync).WithName("UpdateCustomer")
+        group.MapPatch("/{id:long}", UpdateCustomerAsync).WithName("UpdateCustomer")
             .WithValidation<UpdateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
             .Produces<CustomerResponse>()
             .Produces(StatusCodes.Status403Forbidden)

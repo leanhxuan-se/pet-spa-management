@@ -42,7 +42,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 ## D-07. Phân trang bằng cursor theo vị trí
 
 - **Thiết kế gốc:** BOOK-07 và OPS-03 dùng `nextCursor`; các danh sách khác (khách hàng, nhân viên, phòng, danh mục) không nói cách phân trang.
-- **Hiện tại:** `GET /api/customers`, `/api/staff`, `/api/rooms`, `/api/categories`, `/api/services` và `/api/service-options` trả `{ items, nextCursor }`, nhận `cursor` và `pageSize` (1–100, mặc định 50). Cursor là chuỗi mờ mã hóa vị trí, nên giữ được thứ tự theo tên của danh mục và dịch vụ. `GET /api/services/{serviceId}/options` và danh sách thú cưng của một khách vẫn trả mảng vì luôn nhỏ.
+- **Hiện tại:** `GET /api/customers`, `/api/staff`, `/api/rooms`, `/api/categories`, `/api/services` và `/api/categories/{categoryId}/services` trả `{ items, nextCursor }`, nhận `cursor` và `pageSize` (1–100, mặc định 50). Cursor là chuỗi mờ mã hóa vị trí, nên giữ được thứ tự theo tên của danh mục và dịch vụ. `GET /api/services/{serviceId}/options` và danh sách thú cưng của một khách vẫn trả mảng vì luôn nhỏ.
 - **Đánh đổi:** cursor theo vị trí có thể lặp hoặc bỏ sót một phần tử nếu có bản ghi được thêm hoặc xóa giữa hai lần tải trang. Booking và hóa đơn vẫn dùng keyset cursor riêng vì cần thứ tự ổn định cho màn hình quầy.
 
 ## D-08. Khóa tạm khi đăng nhập sai
@@ -53,11 +53,27 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 
 ## D-09. Thay đổi hợp đồng API cho client (giai đoạn 5)
 
-- `PUT /api/customers/{id}` và `PUT /api/pets/{id}` trả 200 thay vì 201. Danh sách khách rỗng trả 200 thay vì 404.
+- `PUT /api/customers/{id}` và `PUT /api/pets/{id}` (nay là `PATCH`, xem D-10) trả 200 thay vì 201. Danh sách khách rỗng trả 200 thay vì 404.
 - Trường JSON đổi tên: `customersId` thành `customerId` (tạo và đọc thú cưng), `avtURL` thành `avatarUrl` (khách hàng). Cột database giữ nguyên.
-- Route mới `/api/rooms` và `PATCH /api/bookings/{id}`. Route cũ `/api/room` và `PATCH /api/booking/{id}` vẫn chạy, đánh dấu deprecated trong OpenAPI và trả header `Deprecation: true` kèm `Link` tới route mới. Gỡ route cũ khi WPF đã chuyển xong.
+- Route mới `/api/rooms` và `PATCH /api/bookings/{id}`. Route cũ `/api/room` và `PATCH /api/booking/{id}` từng chạy song song với header `Deprecation`; nay đã gỡ, gọi route cũ trả 404.
 - Sáu danh sách ở D-07 đổi từ mảng sang trang.
 - Enum `Species` và `Gender` dùng chung ở SharedKernel. Giá trị JSON không đổi.
+
+## D-10. Chuẩn hóa API cập nhật (PATCH) và route lồng của Resource
+
+- **Quy tắc chung:** mọi thao tác cập nhật dùng `PATCH` và cập nhật một phần: trường có trong body thì sửa, trường không gửi giữ nguyên. Chỉ các trường tùy chọn sau nhận `null` để xóa: `description` của danh mục và dịch vụ, `minWeight`/`maxWeight` của tùy chọn dịch vụ, `email` của khách hàng, `note` của nhân viên, `note` của lịch hẹn và `specialNote` của thú cưng; ở các trường khác `null` được coi như không gửi. Body rỗng trả 400. ID của tài nguyên đang sửa nằm trên URL; ID khóa ngoại (`categoryId` của dịch vụ, `roomId` của phiên, `staffId` khi phân công) vẫn ở body. Với route lồng, ID cha lấy từ URL nên không gửi trong body (gửi thừa trả 400).
+- **Gộp theo tài nguyên chính:**
+  - `PATCH /api/bookings/{id}` nhận `bookingTime`, `contactName`, `contactPhone`, `note`, `serviceOptionIds`, `status` (`confirmed`, `completed`). Các phần chạy theo thứ tự thông tin → dịch vụ → trạng thái trong một giao dịch; một phần lỗi thì không lưu phần nào. Thay cho `PUT /api/bookings/{id}` và `PUT /api/bookings/{id}/services`.
+  - `PATCH /api/staff-shifts/{id}` nhận `shiftDate`, `startTime`, `endTime` (quản lý, admin) hoặc `status` (`WORKING` vào ca, `COMPLETED` kết thúc ca). Thay cho `PUT` và `POST .../start`, `.../finish`.
+  - `PATCH /api/service-sessions/{id}` nhận `roomId`, `expectedStartAt`, `expectedFinishAt` (lễ tân, quản lý) hoặc `status` (`IN_PROGRESS`, `COMPLETED`; nhân viên được phân công). Thay cho `PUT` và `POST .../start`, `.../complete`.
+  - Ca làm và phiên không nhận lịch/phòng cùng `status` trong một request (400), vì hai nhóm trường do hai vai trò khác nhau thực hiện. Route mở cho mọi tài khoản nhân sự (`StaffOnly`); service kiểm tra quyền theo nhóm trường như trước. Hủy vẫn dùng `DELETE`.
+  - `PATCH /api/pets/{id}` nhận cả `specialNote` (chỉ lễ tân), thay cho `PUT /api/pets/{id}/special-note`.
+  - `PATCH /api/invoices/{id}` với `discountAmount` thay cho `PUT /api/invoices/{id}/discount`.
+- **Tài nguyên con:** `PATCH /api/service-sessions/{id}/assignments/{assignmentId}` (thay người), `PATCH /api/me/notifications/{id}` với `{ "isRead": true }` (thay `PUT .../read`, vẫn trả 204).
+- **Resource:** dịch vụ tạo và liệt kê qua `/api/categories/{categoryId}/services`; tìm kiếm và thao tác trực tiếp qua `/api/services`, `/api/services/{serviceId}`. Tùy chọn lồng dưới `/api/services/{serviceId}/options[/{optionId}]`; tùy chọn thuộc dịch vụ khác trả 404. Bỏ `POST /api/services` và toàn bộ `/api/service-options`.
+- **Khách hàng:** `POST /api/customers/{customerId}/pets` không còn nhận `customerId` trong body.
+- **Phòng:** `POST /api/rooms` trả 201 kèm phòng vừa tạo, `PATCH /api/rooms/{id}` trả 200 kèm phòng sau cập nhật, thay cho việc trả toàn bộ danh sách phòng (OPS-01). Phản hồi 201 có `Location` tới `GET /api/rooms/{id}` (route đọc một phòng mới thêm). Dữ liệu phòng trả về có thêm `status`. `roomName`, `roomType` bắt buộc, bỏ khoảng trắng đầu cuối, không rỗng, tối đa 100 và 50 ký tự; tên trùng trả 409 `Duplicate`.
+- **Đánh đổi:** đây là thay đổi phá vỡ hợp đồng với WPF, không giữ route cũ làm alias như D-09 vì ngữ nghĩa PUT (ghi đè) và PATCH (một phần) khác nhau. Hai alias cũ `/api/room` và `PATCH /api/booking/{id}` đã được gỡ (xem D-09).
 
 ---
 

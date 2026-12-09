@@ -28,7 +28,8 @@ internal static class BillingEndpoints
             .Produces<InvoiceDto>().Produces<InvoiceDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
-        group.MapPut("/{id:long}/discount", SetDiscountAsync).WithName("SetInvoiceDiscount")
+        // PATCH hóa đơn: hiện chỉ cho đặt số tiền giảm khi hóa đơn còn UNPAID (chỉ quản lý).
+        group.MapPatch("/{id:long}", UpdateAsync).WithName("UpdateInvoice")
             .RequireAuthorization(AuthorizationPolicies.Manager)
             .Produces<InvoiceSummaryDto>().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesValidationProblem()
@@ -71,7 +72,7 @@ internal static class BillingEndpoints
         => (await service.CreateAsync(request.BookingId, ct)).ToHttpResult(
             onCreated: invoice => Results.CreatedAtRoute(InvoiceById, new { id = invoice.Id }, invoice));
 
-    private static async Task<IResult> SetDiscountAsync(long id, SetInvoiceDiscountRequest request,
+    private static async Task<IResult> UpdateAsync(long id, UpdateInvoiceRequest request,
         BillingService service, CancellationToken ct)
         => (await service.SetDiscountAsync(id, request.DiscountAmount, ct)).ToHttpResult();
 

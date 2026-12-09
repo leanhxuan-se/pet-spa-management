@@ -49,8 +49,34 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<ServiceSessionResponse>.Success(ToResponse(session, session.Room?.RoomName ?? string.Empty, activeStaffIds));
         }
 
-        // OPS-06A: Điều chỉnh phòng và khung giờ dự kiến cho phiên WAITING.
-        public async Task<Result<ServiceSessionResponse>> UpdateAsync(
+        // PATCH phiên: điều phối phòng/giờ (OPS-06A) hoặc chuyển trạng thái bắt đầu/hoàn tất (OPS-08).
+        // Hai nhóm thao tác do hai vai trò khác nhau thực hiện nên không gửi chung trong một yêu cầu.
+        public Task<Result<ServiceSessionResponse>> PatchAsync(
+            long id,
+            UpdateServiceSessionRequest? request,
+            ClaimsPrincipal currentUser,
+            CancellationToken ct)
+        {
+            if (request is null || (!request.HasPlan && request.Status is null))
+                return Task.FromResult(Result<ServiceSessionResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa."));
+
+            if (request.Status is not { } status)
+                return UpdateAsync(id, request, currentUser, ct);
+
+            if (request.HasPlan)
+                return Task.FromResult(Result<ServiceSessionResponse>.BadRequest(
+                    "status", "Không gửi status cùng phòng hoặc giờ dự kiến; điều phối và chuyển trạng thái là hai yêu cầu riêng."));
+
+            return status switch
+            {
+                ServiceSessionStatus.IN_PROGRESS or ServiceSessionStatus.COMPLETED => ChangeStatusAsync(id, currentUser, status, ct),
+                _ => Task.FromResult(Result<ServiceSessionResponse>.BadRequest(
+                    "status", "Trạng thái phải là IN_PROGRESS (bắt đầu) hoặc COMPLETED (hoàn tất); hủy phiên dùng DELETE."))
+            };
+        }
+
+        // OPS-06A: Điều chỉnh phòng và khung giờ dự kiến cho phiên WAITING; trường không gửi giữ nguyên.
+        private async Task<Result<ServiceSessionResponse>> UpdateAsync(
             long id,
             UpdateServiceSessionRequest? request,
             ClaimsPrincipal currentUser,
@@ -71,13 +97,23 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (session is null)
                 return Result<ServiceSessionResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
-            var startUtc = NormalizeUtc(request.ExpectedStartAt);
-            var endUtc = NormalizeUtc(request.ExpectedFinishAt);
+            // Ghép giá trị mới với kế hoạch đang lưu.
+            var roomId = request.RoomId ?? session.RoomId;
+            var expectedStart = request.ExpectedStartAt ?? session.ExpectedStartAt;
+            var expectedFinish = request.ExpectedFinishAt ?? session.ExpectedFinishAt;
 
             var errors = new Dictionary<string, string[]>();
-            if (request.RoomId <= 0)
+            if (roomId <= 0)
                 errors["roomId"] = ["Mã phòng phải lớn hơn 0."];
+            if (expectedStart is null)
+                errors["expectedStartAt"] = ["Cần thời gian bắt đầu dự kiến."];
+            if (expectedFinish is null)
+                errors["expectedFinishAt"] = ["Cần thời gian kết thúc dự kiến."];
+            if (errors.Count > 0)
+                return Result<ServiceSessionResponse>.ValidationFailed(errors);
 
+            var startUtc = NormalizeUtc(expectedStart!.Value);
+            var endUtc = NormalizeUtc(expectedFinish!.Value);
             if (startUtc >= endUtc)
                 errors["time"] = ["Thời gian bắt đầu dự kiến phải nhỏ hơn thời gian kết thúc dự kiến."];
 
@@ -89,7 +125,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 return Result<ServiceSessionResponse>.Conflict($"Chỉ có thể điều chỉnh phiên đang ở trạng thái WAITING (trạng thái hiện tại: {session.Status}).");
 
             // 4. Kiểm tra phòng đích tồn tại, khả dụng và không bị trùng phiên khác.
-            var room = await serviceSessionRepository.GetRoomByIdAsync(request.RoomId, ct);
+            var room = await serviceSessionRepository.GetRoomByIdAsync(roomId, ct);
             if (room is null)
                 return Result<ServiceSessionResponse>.Conflict("Phòng đích không tồn tại.");
 
@@ -97,7 +133,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 return Result<ServiceSessionResponse>.Conflict($"Phòng '{room.RoomName}' hiện không khả dụng ({room.Status}).");
 
             var hasRoomConflict = await serviceSessionRepository.HasOverlappingRoomSessionAsync(
-                request.RoomId,
+                roomId,
                 startUtc,
                 endUtc,
                 session.Id,
@@ -161,7 +197,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             }
 
             // 6. Cập nhật trực tiếp phòng và khung giờ dự kiến mới trên chính phiên hiện tại.
-            session.RoomId = request.RoomId;
+            session.RoomId = roomId;
             session.ExpectedStartAt = startUtc;
             session.ExpectedFinishAt = endUtc;
             session.UpdatedAt = DateTime.UtcNow;
@@ -171,14 +207,6 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             return Result<ServiceSessionResponse>.Success(ToResponse(session, room.RoomName, assignedStaffIds));
         }
-
-        // Yêu cầu chuyển phiên được phân công sang đang thực hiện.
-        public Task<Result<ServiceSessionResponse>> StartAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)
-            => ChangeStatusAsync(id, currentUser, ServiceSessionStatus.IN_PROGRESS, ct);
-
-        // Yêu cầu hoàn tất phiên dịch vụ đang thực hiện.
-        public Task<Result<ServiceSessionResponse>> CompleteAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)
-            => ChangeStatusAsync(id, currentUser, ServiceSessionStatus.COMPLETED, ct);
 
         // Yêu cầu hủy phiên dịch vụ đang chờ thực hiện.
         public Task<Result<ServiceSessionResponse>> CancelAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)

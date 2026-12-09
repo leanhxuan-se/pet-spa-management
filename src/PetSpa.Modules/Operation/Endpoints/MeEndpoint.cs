@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Operation.Application.Services;
+using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
@@ -26,7 +27,8 @@ namespace PetSpa.Modules.Operation.Endpoints
             // OPS-17/21: nhân viên hỏi lại mỗi 30 giây; ETag giúp trả 304 khi không có thông báo mới.
             group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .WithETag();
-            group.MapPut("/notifications/{id:long}/read", MarkNotificationAsReadAsync).WithName("MarkMyNotificationAsRead").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapPatch("/notifications/{id:long}", UpdateNotificationAsync).WithName("UpdateMyNotification").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .Produces(StatusCodes.Status204NoContent);
 
             return app;
         }
@@ -43,11 +45,6 @@ namespace PetSpa.Modules.Operation.Endpoints
             ClaimsPrincipal currentUser,
             CancellationToken ct)
             => (await service.GetMyAssignedSessionsAsync(currentUser, ct)).ToHttpResult();
-        private static async Task<IResult> GetMyStaffShiftsAsync(
-            StaffShiftService service,
-            ClaimsPrincipal currentUser,
-            CancellationToken ct)
-            => (await service.GetMyStaffShiftsAsync(DateOnly.FromDateTime(DateTime.Now), currentUser, ct)).ToHttpResult();
 
         // OPS-07C & OPS-11: Lấy danh sách thông báo và số chưa đọc của nhân viên đăng nhập.
         private static async Task<IResult> GetMyNotificationsAsync(
@@ -56,12 +53,13 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
             => (await service.GetMyNotificationsAsync(currentUser, ct)).ToHttpResult();
 
-        // OPS-07C: Đánh dấu một thông báo của nhân viên là đã đọc.
-        private static async Task<IResult> MarkNotificationAsReadAsync(
+        // OPS-07C: Cập nhật thông báo của nhân viên; body {"isRead": true} đánh dấu đã đọc.
+        private static async Task<IResult> UpdateNotificationAsync(
             [FromRoute] long id,
+            [FromBody] UpdateNotificationRequest request,
             StaffNotificationService service,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
-            => (await service.MarkAsReadAsync(id, currentUser, ct)).ToHttpResult();
+            => (await service.UpdateAsync(id, request, currentUser, ct)).ToHttpResult();
     }
 }

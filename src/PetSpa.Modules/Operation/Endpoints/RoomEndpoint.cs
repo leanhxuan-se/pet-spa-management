@@ -1,4 +1,4 @@
-﻿// Đăng ký các tuyến HTTP và chính sách truy cập cho phòng dịch vụ.
+// Đăng ký các tuyến HTTP và chính sách truy cập cho phòng dịch vụ.
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -17,24 +17,25 @@ namespace PetSpa.Modules.Operation.Endpoints
         // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho phòng dịch vụ.
         public static IEndpointRouteBuilder MapRoomEndpoint(this IEndpointRouteBuilder app)
         {
-            MapRoomRoutes(app.MapGroup("/api/rooms").WithTags("Room"), nameSuffix: string.Empty);
-            // Route số ít cũ, giữ trong thời gian client chuyển sang /api/rooms.
-            MapRoomRoutes(app.MapGroup("/api/room").WithTags("Room").AsDeprecatedAlias("/api/rooms"), nameSuffix: "Legacy");
+            var group = app.MapGroup("/api/rooms").WithTags("Room");
+            // Đăng ký các tuyến xem, tạo và cập nhật phòng.
+            group.MapGet("", GetRoomsAsync).WithName("GetRooms").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<CursorPage<RoomResponse>>().ProducesValidationProblem();
+            group.MapGet("/{id:long}", GetRoomAsync).WithName(GetRoomRoute).RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<RoomResponse>().Produces(StatusCodes.Status404NotFound);
+            group.MapPost("", CreateRoomAsync).WithName("CreateRoom").RequireAuthorization(AuthorizationPolicies.Manager)
+                .Produces<RoomResponse>(StatusCodes.Status201Created).ProducesValidationProblem()
+                .Produces(StatusCodes.Status409Conflict);
+            group.MapPatch("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom").RequireAuthorization(AuthorizationPolicies.Manager)
+                .Produces<RoomResponse>().ProducesValidationProblem()
+                .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
+            // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
+            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
             return app;
         }
 
-        // Đăng ký các tuyến phòng trên một nhóm; tên route có hậu tố để alias không trùng tên với route chính.
-        private static void MapRoomRoutes(RouteGroupBuilder group, string nameSuffix)
-        {
-            // Đăng ký các tuyến xem, tạo và cập nhật phòng.
-            group.MapGet("", GetRoomsAsync).WithName("GetRooms" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk)
-                .Produces<CursorPage<RoomResponse>>().ProducesValidationProblem();
-            group.MapPost("", CreateRoomAsync).WithName("CreateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
-            group.MapPut("/{id:long}", UpdateRoomAsync).WithName("UpdateRoom" + nameSuffix).RequireAuthorization(AuthorizationPolicies.Manager);
-            // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
-            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable" + nameSuffix).RequireAuthorization(AuthorizationPolicies.FrontDesk);
-        }
+        private const string GetRoomRoute = "GetRoomById";
 
         // Đọc danh sách phòng dịch vụ.
         public async static Task<IResult> GetRoomsAsync(
@@ -50,15 +51,24 @@ namespace PetSpa.Modules.Operation.Endpoints
             return (await service.GetAllRoom(window, currentUser, ct)).ToHttpResult();
         }
 
-        // Chuyển yêu cầu HTTP đến nghiệp vụ tạo phòng dịch vụ.
+        // Đọc một phòng dịch vụ theo mã.
+        public async static Task<IResult> GetRoomAsync(
+            long id,
+            RoomService service,
+            ClaimsPrincipal currentUser,
+            CancellationToken ct)
+        => (await service.GetRoom(id, currentUser, ct)).ToHttpResult();
+
+        // Chuyển yêu cầu HTTP đến nghiệp vụ tạo phòng dịch vụ; 201 kèm Location tới GET /api/rooms/{id}.
         public async static Task<IResult> CreateRoomAsync(
             CreateRoomRequest req,
             RoomService service,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
-        => (await service.CreateRoom(req, currentUser, ct)).ToHttpResult();
+        => (await service.CreateRoom(req, currentUser, ct))
+            .ToHttpResult(onCreated: room => Results.CreatedAtRoute(GetRoomRoute, new { id = room.Id }, room));
 
-        // Chuyển yêu cầu HTTP đến nghiệp vụ cập nhật phòng dịch vụ.
+        // Cập nhật một phần phòng dịch vụ; trường không gửi giữ nguyên.
         public async static Task<IResult> UpdateRoomAsync(
             long id,
             UpdateRoomRequest req,
@@ -66,8 +76,6 @@ namespace PetSpa.Modules.Operation.Endpoints
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         => (await service.UpdateRoom(id, req, currentUser, ct)).ToHttpResult();
-
-       
 
         // Tra phòng trống tại thời điểm hiện tại hoặc trong khoảng giờ yêu cầu.
         private static async Task<IResult> GetAvailableRoomsAsync(
