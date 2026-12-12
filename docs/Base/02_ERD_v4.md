@@ -37,8 +37,8 @@
 - Tên bảng/cột snake_case. **Ngoại lệ:** khóa chính của `customer.customer` và `customer.pet` có tên cột `"Id"` (chữ hoa, cần đặt trong ngoặc kép khi viết SQL tay) vì migration Customer không map tên cột.
 - Khóa chính `bigint` identity (PostgreSQL tự sinh).
 - Tiền `numeric(18,2)` (VND); cân nặng, chiều cao `numeric(6,2)` (kg, cm); thời lượng `integer` phút.
-- Ngày `date`, giờ ca `time`, thời điểm thực tế `timestamptz` (ghi UTC).
-- "Enum" là `varchar` + CHECK. **Lưu ý:** một số cột trạng thái chỉ được kiểm tra ở ứng dụng, chưa có CHECK trong DB (xem mục 8).
+- Ngày `date`, giờ ca `time`, thời điểm thực tế `timestamptz` (ghi UTC). `shift_date`, `start_time`, `end_time` của ca làm là giờ Việt Nam (UTC+7); khi so với mốc UTC của phiên, ứng dụng đổi qua `BusinessTime` (D-12).
+- "Enum" là `varchar` + CHECK. Mọi cột enum đều có CHECK trong DB (D-14).
 - `created_at`/`updated_at` có `DEFAULT now()` ở hầu hết bảng (trừ `billing.*`, nơi ứng dụng luôn ghi). Không có trigger; ứng dụng cập nhật `updated_at`.
 - FK nội schema `ON DELETE RESTRICT`. Không hard-delete dữ liệu có lịch sử: hồ sơ/danh mục chuyển `INACTIVE`, booking/phiên/ca chuyển `CANCELLED`.
 - Không lưu mật khẩu dạng rõ; chỉ `password_hash` trong `petspa_auth.accounts`.
@@ -47,8 +47,9 @@
 
 | Cột | Giá trị | Ràng buộc DB | Ghi chú |
 |---|---|---|---|
-| customer.status, pet.status | ACTIVE, INACTIVE | Chưa có CHECK | INACTIVE không dùng cho booking mới. |
-| customer.gender, pet.gender | MALE, FEMALE, OTHER | Chưa có CHECK | Có thể NULL. |
+| customer.status, pet.status | ACTIVE, INACTIVE | `ck_customer_status`, `ck_pet_status` | INACTIVE không dùng cho booking mới. |
+| customer.gender, pet.gender | MALE, FEMALE, OTHER | `ck_customer_gender`, `ck_pet_gender` | Có thể NULL. |
+| pet.species | DOG, CAT, CHICKEN, FISH, OTHER | `ck_pet_species` | Enum `Species` dùng chung. |
 | category/service/service_options.status | ACTIVE, INACTIVE | `ck_*_status` | DELETE chuyển INACTIVE. |
 | booking.status | PENDING, CONFIRMED, COMPLETED, PAID, CANCELLED | `ck_booking_status` | **[Đổi]** Đã có PAID, đã bỏ CHECKED_IN. |
 | booking_details.status | ASSIGNED, WORKING, COMPLETED, CANCELLED | `ck_booking_details_status` | Đồng bộ từ phiên dịch vụ. |
@@ -59,9 +60,9 @@
 | staff_shift.status | SCHEDULED, WORKING, COMPLETED, CANCELLED | `ck_staff_shift_status` | |
 | service_session.status | WAITING, IN_PROGRESS, COMPLETED, CANCELLED | `ck_service_session_status` | |
 | staff_notification.type **[Mới]** | ASSIGNED, REASSIGNED, REMINDER | `ck_staff_notification_type` | Thay cho `event_key` của bản 3.0. |
-| invoice.status | DRAFT, UNPAID, PARTIALLY_PAID, PAID, CANCELLED | `ck_invoice_status` | Luồng hiện tại chỉ dùng UNPAID → PAID. |
+| invoice.status | DRAFT, UNPAID, PARTIALLY_PAID, PAID, CANCELLED | `ck_invoice_status` | Luồng hiện tại chỉ dùng UNPAID → PAID; các giá trị còn lại để dành (D-15). |
 | payment.payment_method | CASH, BANK_TRANSFER (CARD, E_WALLET chỉ cho dữ liệu cũ) | `ck_payment_method` | CARD/E_WALLET chỉ hợp lệ khi `idempotency_key IS NULL`; API mới chỉ nhận CASH, BANK_TRANSFER. |
-| payment.status | PENDING, SUCCESS, FAILED, REFUNDED | `ck_payment_status` | BILL-03 ghi SUCCESS. |
+| payment.status | PENDING, SUCCESS, FAILED, REFUNDED | `ck_payment_status` | BILL-03 ghi SUCCESS; FAILED/REFUNDED để dành (D-15). |
 
 ## 5. ERD tổng thể
 
@@ -133,6 +134,7 @@ erDiagram
         bigint_array handed_off_detail_ids
         boolean legacy_handoff_needs_review
         timestamptz cancelled_at
+        bigint cancelled_by_account_id "logic"
     }
     booking_booking_details {
         bigint id PK
@@ -186,6 +188,8 @@ erDiagram
         boolean is_active
         timestamptz revoked_at
         bigint replaced_by_assignment_id "logic, tự tham chiếu"
+        bigint assigned_by_account_id "logic"
+        bigint revoked_by_account_id "logic"
     }
     operation_staff_notification {
         bigint id PK
@@ -225,6 +229,7 @@ erDiagram
         varchar transaction_reference UK
         varchar idempotency_key UK
         timestamptz paid_at
+        bigint collected_by_account_id "logic"
     }
 
     customer_customer ||--o{ customer_pet : "sở hữu"
@@ -282,6 +287,7 @@ erDiagram
 | operation.service_session.booking_id, booking_details_id | booking.booking, booking.booking_details | `IBookingModule.GetHandoffCandidateAsync` (khóa booking, trả đúng tập dòng) |
 | billing.invoice.booking_id | booking.booking.id | `IBookingModule.GetBillableBookingAsync` (booking COMPLETED) |
 | billing.invoice_item.booking_details_id | booking.booking_details.id | Chỉ để truy vết; mô tả và giá đã snapshot |
+| booking.booking.cancelled_by_account_id, billing.payment.collected_by_account_id, operation.staff_assignment.assigned_by_account_id, revoked_by_account_id | petspa_auth.accounts.id | Lấy từ claim `account_id` của token đã xác thực, không nhận từ client; không FK, không gọi contract |
 
 ## 7. Từ điển dữ liệu
 
@@ -315,13 +321,13 @@ Ràng buộc: `ck_accounts_profile` — đúng một trong hai `customer_id`/`st
 |---|---|---|---|
 | "Id" | bigint identity | NN | PK. |
 | fullname | varchar(150) | NN | Họ tên. |
-| gender | varchar(20) | NULL | MALE/FEMALE/OTHER (kiểm tra ở ứng dụng). |
+| gender | varchar(20) | NULL | MALE/FEMALE/OTHER, `ck_customer_gender`. |
 | date_of_birth | date | NULL | |
 | email | varchar(255) | NULL | UNIQUE (`IX_customer_email`), cho phép nhiều NULL. |
 | phone | varchar(30) | NN | UNIQUE (`IX_customer_phone`), chuẩn hóa trước khi lưu. |
 | avatar_url | text | NULL | JSON trả về là `avatarUrl` (D-09). |
 | note | text | NULL | |
-| status | varchar(30) | NN, D 'ACTIVE' | ACTIVE/INACTIVE. |
+| status | varchar(30) | NN, D 'ACTIVE' | ACTIVE/INACTIVE, `ck_customer_status`. |
 | access_stamp **[Mới]** | uuid | NN | Đổi khi hồ sơ đổi trạng thái để thu hồi token (D-04). |
 | created_at, updated_at | timestamptz | NN, D now() | |
 
@@ -334,12 +340,12 @@ Ràng buộc: `ck_accounts_profile` — đúng một trong hai `customer_id`/`st
 | "Id" | bigint identity | NN | PK. |
 | customer_id | bigint | NN | FK → customer.customer."Id". INDEX. |
 | name | varchar(100) | NN | |
-| species | varchar(50) | NN | Giá trị enum `Species` dùng chung (DOG, CAT, …). |
+| species | varchar(50) | NN | Giá trị enum `Species` dùng chung, `ck_pet_species`. |
 | weight | numeric(6,2) | NULL | kg, `ck_pet_weight_positive` (> 0). |
 | height | numeric(6,2) | NULL | cm, `ck_pet_height_positive` (> 0). |
-| gender | varchar(20) | NULL | |
-| date_of_birth | date | NULL | Không ở tương lai (ứng dụng). |
-| status | varchar(30) | NN, D 'ACTIVE' | ACTIVE/INACTIVE. |
+| gender | varchar(20) | NULL | `ck_pet_gender`. |
+| date_of_birth | date | NULL | Không sau hôm nay theo giờ Việt Nam (ứng dụng). |
+| status | varchar(30) | NN, D 'ACTIVE' | ACTIVE/INACTIVE, `ck_pet_status`. |
 | special_note | text | NULL | Chỉ lễ tân được ghi (BR-CUS-08). |
 | created_at, updated_at | timestamptz | NN, D now() | |
 
@@ -390,7 +396,7 @@ Ràng buộc: `ck_accounts_profile` — đúng một trong hai `customer_id`/`st
 | pet_id | bigint | NN | Logic → pet. INDEX. |
 | booking_time | timestamptz | **NULL** (DB) | Giờ hẹn. API luôn yêu cầu, UTC, không ở quá khứ (dung sai 5 phút). INDEX. |
 | check_in | timestamptz | NULL | Ghi một lần khi PENDING → CONFIRMED. |
-| check_out | timestamptz | NULL | `ck_booking_check_out_order`: ≥ check_in. Chưa có luồng ghi. |
+| check_out | timestamptz | NULL | `ck_booking_check_out_order`: ≥ check_in. Chưa có luồng ghi, để dành (D-15). |
 | note | text | NULL | |
 | status | varchar(30) | NN, D 'PENDING' | `ck_booking_status`. INDEX. |
 | contact_name **[Mới]** | varchar(150) | NULL | Bản sao họ tên khách lúc tạo lịch. |
@@ -399,6 +405,7 @@ Ràng buộc: `ck_accounts_profile` — đúng một trong hai `customer_id`/`st
 | handed_off_detail_ids **[Mới]** | bigint[] | NULL | Tập dòng đã bàn giao, cố định sau OPS-11. |
 | legacy_handoff_needs_review **[Mới]** | boolean | NN, D false | Đánh dấu dữ liệu cũ cần đối soát; khi true mọi thao tác ghi bị từ chối. |
 | cancelled_at **[Mới]** | timestamptz | NULL | Ghi một lần khi hủy. |
+| cancelled_by_account_id **[Mới]** | bigint | NULL | Tài khoản hủy lịch (logic). NULL với lịch hủy trước khi có cột. |
 | created_at, updated_at | timestamptz | NN, D now() | |
 
 Ràng buộc `ck_booking_handoff`: `sessions_created_at` và `handed_off_detail_ids` cùng NULL, hoặc cùng có giá trị với mảng không rỗng.
@@ -450,8 +457,8 @@ Ràng buộc `ck_booking_handoff`: `sessions_created_at` và `handed_off_detail_
 |---|---|---|---|
 | id | bigint identity | NN | PK. |
 | staff_id | bigint | NN | FK → staff.id. |
-| shift_date | date | NN | |
-| start_time, end_time | time | NN | `ck_staff_shift_time_order`: end > start. |
+| shift_date | date | NN | Ngày theo giờ Việt Nam (D-12). |
+| start_time, end_time | time | NN | Giờ Việt Nam. `ck_staff_shift_time_order`: end > start. |
 | status | varchar(30) | NN, D 'SCHEDULED' | `ck_staff_shift_status`. |
 | started_at, finished_at | timestamptz | NULL | Giờ thực tế, `finished_at ≥ started_at`. |
 | created_at, updated_at | timestamptz | NN, D now() | |
@@ -482,6 +489,8 @@ INDEX: staff_id, shift_date, (staff_id, shift_date).
 | is_active **[Mới]** | boolean | NN, D true | Phân công còn hiệu lực. |
 | revoked_at | timestamptz | NULL | `ck_staff_assignment_active_state`: is_active ⇔ revoked_at IS NULL. |
 | replaced_by_assignment_id **[Đổi]** | bigint | NULL | Phân công mới thay thế bản ghi này (logic, không FK). |
+| assigned_by_account_id **[Mới]** | bigint | NULL | Tài khoản giao việc (logic). |
+| revoked_by_account_id **[Mới]** | bigint | NULL | Tài khoản thu hồi, đổi người hoặc hủy phiên (logic). |
 
 UNIQUE (service_session_id, staff_id) WHERE is_active = TRUE. INDEX: service_session_id, staff_id, (service_session_id, is_active), (staff_id, is_active).
 
@@ -542,6 +551,7 @@ UNIQUE `ux_invoice_active_booking` (booking_id) WHERE status <> 'CANCELLED'.
 | transaction_reference | varchar | NULL | UNIQUE khi có giá trị (`ux_payment_transaction_reference`). |
 | idempotency_key **[Mới]** | varchar(255) | NULL | UNIQUE khi có giá trị (`ux_payment_idempotency_key`). |
 | paid_at | timestamptz | NULL | |
+| collected_by_account_id **[Mới]** | bigint | NULL | Tài khoản ghi nhận lần thu (logic). |
 | created_at, updated_at | timestamptz | NN | Ứng dụng ghi. |
 
 ## 8. Index và constraint quan trọng
@@ -549,8 +559,8 @@ UNIQUE `ux_invoice_active_booking` (booking_id) WHERE status <> 'CANCELLED'.
 | Bảng | Index / constraint | Mục đích |
 |---|---|---|
 | petspa_auth.accounts | UNIQUE(login_phone), UNIQUE(customer_id), UNIQUE(staff_id), `ck_accounts_profile` | Một số đăng nhập, một tài khoản/hồ sơ. |
-| customer.customer | UNIQUE(phone), UNIQUE(email) | Không trùng định danh. |
-| customer.pet | INDEX(customer_id), CHECK weight/height > 0 | |
+| customer.customer | UNIQUE(phone), UNIQUE(email), CHECK status/gender | Không trùng định danh. |
+| customer.pet | INDEX(customer_id), CHECK weight/height > 0, CHECK status/species/gender | |
 | resource.* | UNIQUE(category.name), UNIQUE(service.category_id, service_name), CHECK status, CHECK option | |
 | booking.booking | INDEX booking_time, contact_phone, customer_id, pet_id, status; CHECK status, check_out, handoff | Lọc/tìm lịch ở quầy. |
 | booking.booking_details | INDEX(booking_id), UNIQUE(id, booking_id), CHECK status, unit_price | |
@@ -563,18 +573,18 @@ UNIQUE `ux_invoice_active_booking` (booking_id) WHERE status <> 'CANCELLED'.
 | billing.invoice | UNIQUE(booking_id) WHERE status <> 'CANCELLED', CHECK totals | Một hóa đơn hiệu lực/booking. |
 | billing.payment | UNIQUE(idempotency_key), UNIQUE(transaction_reference) khi có giá trị | Chống ghi trùng lần thu. |
 
-**Chưa có trong DB (chỉ kiểm tra ở ứng dụng):** CHECK status/gender của `customer.customer` và `customer.pet`; INDEX(service_options_id) của `booking_details` (bản 3.0 có liệt kê); FK/UNIQUE của `staff_assignment.replaced_by_assignment_id`.
+**Chưa có trong DB (chỉ kiểm tra ở ứng dụng):** INDEX(service_options_id) của `booking_details` (bản 3.0 có liệt kê); FK/UNIQUE của `staff_assignment.replaced_by_assignment_id`.
 
 ## 9. Migration hiện có
 
 | Module | Migration |
 |---|---|
 | Auth | InitialAuth, AddAccountTimestamps, AddAccountLockout |
-| Customer | InitialCustomer |
+| Customer | InitialCustomer, AddCustomerPetStatusChecks |
 | Resource | InitialResource |
-| Booking | InitialBooking |
-| Operation | InitialOperation, NormalizeStaffNotificationAssignment, LinkServiceSessionsToBookings |
-| Billing | InitialBilling, CompleteBilling |
+| Booking | InitialBooking, AddBookingCancelledBy |
+| Operation | InitialOperation, NormalizeStaffNotificationAssignment, LinkServiceSessionsToBookings, AddAssignmentActors |
+| Billing | InitialBilling, CompleteBilling, AddPaymentCollectedBy |
 
 Quy tắc: không sửa migration đã dùng chung; thay đổi schema mới phải tạo migration mới và cập nhật tài liệu này cùng PR.
 

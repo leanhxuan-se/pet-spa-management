@@ -4,6 +4,7 @@ using PetSpa.Modules.Booking.Contracts;
 using static System.Net.Http.HttpMethod;
 using static System.Net.HttpStatusCode;
 using static PetSpa.ServerTests.ApiAssert;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.ServerTests;
 
@@ -16,7 +17,8 @@ public sealed partial class ServerScenarioTests
     {
         var (desk, manager, staff, customer) = (S.Desk, S.Manager, S.Staff, S.Customer);
         var (serviceId, firstOption, secondOption) = (S.ServiceId, S.FirstOption, S.SecondOption);
-        var start = S.Start = DateTime.UtcNow.Date.AddDays(2).AddHours(9);
+        // 9:00 giờ Việt Nam, hai ngày tới (BusinessTime, D-12).
+        var start = S.Start = BusinessTime.ToUtc(BusinessTime.Today.AddDays(2), new TimeOnly(9, 0));
         var bookingBody = S.BookingBody = new BookingRequest(S.CustomerId, S.PetId, start, [firstOption, secondOption]);
         await ExpectAsync(Post, Bookings, Forbidden, customer, bookingBody);
         await ExpectAsync(Post, Bookings, BadRequest, desk, bookingBody with { ServiceOptionIds = [firstOption, firstOption] });
@@ -149,6 +151,8 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Delete, editedPath, NoContent, desk);
         Require((await ExpectAsync(Get, editedPath, OK, desk)).GetProperty("status").GetString() == "CANCELLED",
             "After the whole session group is cancelled, Booking can cancel and retain the history.");
+        Require(await SqlAsync($"SELECT cancelled_by_account_id = {DeskAccount} FROM booking.booking WHERE id = $1",
+            editedBooking) is true, "The booking records the account that cancelled it.");
         await ExpectAsync(Post, Invoices, Conflict, desk, new { bookingId = editedBooking });
         Console.WriteLine("PASS BOOK-01 to BOOK-07: creation, service and metadata edits, cancellation, search, status and pagination.");
     });

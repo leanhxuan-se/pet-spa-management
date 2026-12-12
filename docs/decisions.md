@@ -37,7 +37,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 - **Thiết kế gốc:** admin là vai trò quản trị hệ thống, nằm ngoài bảng Use Case nghiệp vụ, chỉ dùng các API mà policy cho phép (BR-AUTH-03, UseCase 1.1). Thiết kế không nói rõ admin được vào API nào.
 - **Hiện tại:** admin dùng chính sách `ManagerOrAdmin`, gồm quản lý nhân viên, ca làm và tài khoản nhân viên, cùng với manager. Admin không dùng nghiệp vụ quầy: khách hàng, booking, phiên dịch vụ, phân công, hóa đơn, phòng và ghi danh mục đều trả 403 cho admin. Trước đây admin bị chặn ở booking và hóa đơn nhưng lại điều phối được phòng và phiên; nay hai tầng đã thống nhất.
 - **Cách khai báo:** mọi route dùng một chính sách có tên trong `AuthorizationPolicies`. Không dùng `RequireAuthorization()` rỗng, `RequireRole` hay lambda. Mỗi chính sách gọi đúng helper trong `ClaimsPrincipalExtensions` mà service dùng, nên route và service không lệch nhau. Architecture test và ServerTests chặn việc thêm route vi phạm.
-- **Áp dụng nghiệp vụ:** ghi phòng chỉ cho manager (OPS-01). Ghi `specialNote` chỉ cho receptionist trên mọi đường (BR-CUS-08, BR-OPS-11). Manager vẫn tạo và sửa thú cưng nhưng không được gửi trường `specialNote`.
+- **Áp dụng nghiệp vụ:** ghi phòng chỉ cho manager (OPS-01). Ghi `specialNote` ban đầu chỉ cho receptionist (BR-CUS-08, BR-OPS-11); D-22 mở thêm cho manager.
 
 ## D-07. Phân trang bằng cursor theo vị trí
 
@@ -74,6 +74,113 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 - **Khách hàng:** `POST /api/customers/{customerId}/pets` không còn nhận `customerId` trong body.
 - **Phòng:** `POST /api/rooms` trả 201 kèm phòng vừa tạo, `PATCH /api/rooms/{id}` trả 200 kèm phòng sau cập nhật, thay cho việc trả toàn bộ danh sách phòng (OPS-01). Phản hồi 201 có `Location` tới `GET /api/rooms/{id}` (route đọc một phòng mới thêm). Dữ liệu phòng trả về có thêm `status`. `roomName`, `roomType` bắt buộc, bỏ khoảng trắng đầu cuối, không rỗng, tối đa 100 và 50 ký tự; tên trùng trả 409 `Duplicate`.
 - **Đánh đổi:** đây là thay đổi phá vỡ hợp đồng với WPF, không giữ route cũ làm alias như D-09 vì ngữ nghĩa PUT (ghi đè) và PATCH (một phần) khác nhau. Hai alias cũ `/api/room` và `PATCH /api/booking/{id}` đã được gỡ (xem D-09).
+
+## D-11. Ghi người thực hiện (audit tối thiểu)
+
+- **Thiết kế gốc:** chỉ lưu thời điểm (`cancelled_at`, `paid_at`, `assigned_at`, `revoked_at`), không lưu ai làm.
+- **Hiện tại:** thêm `booking.cancelled_by_account_id`, `billing.payment.collected_by_account_id`, `operation.staff_assignment.assigned_by_account_id` và `revoked_by_account_id`.
+- **Ranh giới module:** mỗi module chỉ ghi cột trong schema của mình. Cột là ID logic sang `petspa_auth.accounts`, không FK, không join chéo schema.
+- **Ngoại lệ so với BR-GEN-02:** không gọi contract Auth để xác minh trước khi ghi, vì ID lấy từ claim `account_id` của token server đã ký và đã xác thực, client không gửi được giá trị này.
+- **Đánh đổi:** chỉ biết ai làm thao tác nào, không lưu giá trị cũ khi sửa dữ liệu. Bản ghi có trước migration để NULL. API chưa trả các cột này.
+
+## D-12. Giờ nghiệp vụ là giờ Việt Nam (UTC+7)
+
+- **Thiết kế gốc:** ca làm lưu `shift_date`, `start_time`, `end_time` không kèm múi giờ; phiên, booking, phân công lưu `timestamptz` UTC. Thiết kế không nói hai loại so với nhau thế nào.
+- **Trước đây:** code lấy ngày và giờ của mốc UTC rồi so thẳng với ca. Ca 09:00–12:00 do quản lý nhập theo giờ Việt Nam bị hiểu là 16:00–19:00 giờ Việt Nam, nên phân công lệch 7 tiếng. Kiểm tra "phiên không vượt qua ranh giới ngày" cũng cắt ngày ở 07:00 sáng giờ Việt Nam.
+- **Hiện tại:** ngày và giờ của ca là giờ Việt Nam. Mọi phép so giữa ca và mốc UTC đi qua `PetSpa.SharedKernel.Domain.BusinessTime` (độ lệch cố định +7, Việt Nam không đổi giờ mùa hè): phân công, đổi giờ phiên, tra nhân viên rảnh, sửa và hủy ca. Nội dung thông báo gửi nhân viên ghi giờ Việt Nam. Bộ lọc `GET /api/bookings?date=` lấy trọn một ngày giờ Việt Nam. Ngày sinh khách và thú cưng không được sau hôm nay theo giờ Việt Nam.
+- **Không đổi:** cột và hợp đồng API giữ nguyên; `timestamptz` vẫn ghi UTC; client vẫn gửi mốc thời điểm kèm múi giờ.
+- **Đánh đổi:** múi giờ cố định trong code. Mở chi nhánh ở múi giờ khác thì phải chuyển `BusinessTime` sang cấu hình theo chi nhánh. Ca đã nhập trước thay đổi này vẫn đúng nếu quản lý đã nhập theo giờ Việt Nam.
+
+## D-13. Không vô hiệu hóa nhân viên còn việc dang dở
+
+- **Thiết kế gốc:** quản lý chuyển nhân viên sang INACTIVE mà không có điều kiện về ca hay phân công.
+- **Hiện tại:** `DELETE /api/staff/{id}` và `PATCH /api/staff/{id}` với `status = INACTIVE` trả 409 khi nhân viên còn:
+  - phân công còn hiệu lực trên phiên WAITING hoặc IN_PROGRESS, hoặc
+  - ca WORKING, hoặc ca SCHEDULED từ hôm nay (giờ Việt Nam) trở đi.
+  Thông báo lỗi nêu số phân công và số ca còn lại. Quản lý đổi người cho phiên (OPS-07A), rút phân công, hủy hoặc kết thúc ca rồi mới vô hiệu hóa.
+- **Không chặn:** ca SCHEDULED của những ngày đã qua (ca bị bỏ quên không khóa nhân viên mãi); tắt tài khoản đăng nhập ở Auth (chỉ chặn đăng nhập, hồ sơ vẫn ACTIVE).
+- **Lý do:** trước đây vô hiệu hóa để lại phiên có người làm không còn hoạt động; đến lúc đổi giờ phiên mới báo lỗi, và lịch phiên hiện như đã có người nhận.
+- **Đánh đổi:** kiểm tra chạy trong giao dịch có khóa quản trị nhân sự nhưng không khóa bảng phân công. Một phân công tạo đúng lúc đang vô hiệu hóa vẫn có thể lọt; khi đó các bước đổi giờ và bắt đầu phiên vẫn chặn nhân viên INACTIVE như trước.
+
+## D-14. CHECK trong DB cho enum của Customer và Pet
+
+- **Trước đây:** `customer.status`, `customer.gender`, `pet.status`, `pet.species`, `pet.gender` chỉ được kiểm tra ở ứng dụng.
+- **Hiện tại:** migration `AddCustomerPetStatusChecks` thêm `ck_customer_status`, `ck_customer_gender`, `ck_pet_status`, `ck_pet_species`, `ck_pet_gender`, cùng dạng với các bảng khác. Giới tính vẫn được NULL.
+- **Lưu ý khi triển khai:** migration lỗi nếu DB đang có giá trị ngoài danh sách. Kiểm tra trước bằng `SELECT DISTINCT status, gender FROM customer.customer` và tương tự cho `customer.pet`.
+
+## D-15. Giá trị trạng thái để dành, chưa có luồng ghi
+
+- **Hiện tại:** các giá trị sau có trong enum và CHECK nhưng chưa API nào ghi:
+  - `booking.check_out` (cột có CHECK thứ tự với `check_in`);
+  - hóa đơn `DRAFT`, `PARTIALLY_PAID`, `CANCELLED` (luồng hiện tại chỉ UNPAID → PAID; `CANCELLED` đã được bộ lọc hóa đơn hiệu lực bỏ qua);
+  - thanh toán `PENDING`, `FAILED`, `REFUNDED` (BILL-03 chỉ ghi SUCCESS).
+- **Quyết định:** giữ trong schema để không phải đổi CHECK khi làm thanh toán nhiều lần, hủy hóa đơn, hoàn tiền và check-out. Không mở API cho đến khi có use case và business rule tương ứng.
+- **Đánh đổi:** client và báo cáo không được giả định các giá trị này xuất hiện; code đọc dữ liệu vẫn phải chịu được chúng.
+
+## D-16. Hóa đơn 0 đồng tự đóng, không ghi khoản thu
+
+- **Thiết kế gốc:** mức giảm được phép bằng tạm tính (BR-BILL-04), nhưng mỗi lần thu phải lớn hơn 0 (BR-BILL-07).
+- **Trước đây:** hóa đơn giảm 100% hoặc chỉ có dịch vụ giá 0 nằm ở UNPAID mãi, booking không bao giờ sang PAID.
+- **Hiện tại:** khi tổng phải thu bằng 0, `PATCH /api/invoices/{id}` và `POST /api/invoices` chuyển hóa đơn và booking sang PAID trong một giao dịch và **không** tạo dòng `billing.payment`. Booking từ chối thì hoàn tác cả mức giảm và trả 409. Gửi lại đúng mức giảm đó trả kết quả cũ. Hóa đơn 0 đồng bị kẹt từ trước được đóng khi gửi lại `POST /api/invoices` với `bookingId`.
+- **Đánh đổi:** giảm 100% là thao tác không hoàn tác được qua API; client nên hỏi xác nhận trước khi gửi. Hóa đơn PAID có thể không có lần thu nào, nên báo cáo doanh thu phải cộng từ Payment hoặc `total_amount`, không đếm số hóa đơn.
+
+## D-17. Số đăng nhập đổi theo số điện thoại hồ sơ
+
+- **Thiết kế gốc:** số điện thoại hồ sơ chính là số đăng nhập (BR-AUTH-01). Khi Auth có kho tài khoản riêng (D-01), số này được chép sang `accounts.login_phone`.
+- **Trước đây:** sửa số trong hồ sơ không sửa `login_phone`. Người dùng vẫn phải đăng nhập bằng số cũ, và chủ mới của số cũ không kích hoạt được tài khoản.
+- **Hiện tại:** `PATCH /api/customers/{id}` và `PATCH /api/staff/{id}` có trường `phone` thì đổi `login_phone` trong cùng giao dịch qua `IAccountLoginPhones` (Auth thực hiện việc ghi). Số đang là số đăng nhập của tài khoản khác trả 409 `Duplicate` và hồ sơ giữ nguyên. Token đang dùng vẫn hợp lệ vì mật khẩu và quyền không đổi.
+- **Dữ liệu cũ:** tài khoản đã lệch từ trước không tự sửa. Gửi lại số đúng qua PATCH để đồng bộ. Tìm các tài khoản lệch bằng:
+
+  ```sql
+  SELECT a.id, a.login_phone, COALESCE(c.phone, s.phone) AS profile_phone
+  FROM petspa_auth.accounts a
+  LEFT JOIN customer.customer c ON c."Id" = a.customer_id
+  LEFT JOIN operation.staff s ON s.id = a.staff_id
+  WHERE a.login_phone <> COALESCE(c.phone, s.phone);
+  ```
+
+## D-18. Danh sách cá nhân của nhân viên có giới hạn
+
+- **Thiết kế gốc:** OPS-17 và OPS-21 chỉ nói nhân viên tải thông báo, phiên và ca của mình, không nói giới hạn.
+- **Trước đây:** ba route `/api/me/...` trả toàn bộ lịch sử. Thông báo được hỏi lại mỗi 30 giây nên chậm dần theo thời gian làm việc.
+- **Hiện tại:**
+  - `GET /api/me/notifications` trả một trang mới nhất (mặc định 50, tối đa 100), thêm `nextCursor` (số, như hóa đơn) và nhận `cursor`, `pageSize`. `unreadCount` vẫn đếm mọi thông báo chưa đọc, kể cả ngoài trang.
+  - `GET /api/me/service-sessions` và `GET /api/me/staff-shifts` vẫn trả mảng, nhận `from`, `to` (ngày giờ Việt Nam, tối đa 92 ngày). Mặc định từ 7 ngày trước đến 30 ngày sau hôm nay. Chỉ gửi một đầu thì đầu kia cách 37 ngày.
+  - Phiên WAITING, IN_PROGRESS và ca WORKING luôn có mặt dù nằm ngoài khoảng, để việc chưa xong không bị ẩn. Phiên hoàn tất lọc theo `finished_at`.
+- **Đánh đổi:** client không gửi tham số sẽ không còn thấy lịch sử cũ; màn hình lịch sử phải gửi `from`, `to`.
+
+## D-19. Tìm khách theo tên hoặc số điện thoại
+
+- **Thiết kế gốc:** CUS-01 cho quầy chọn khách từ danh sách, CUS-03 yêu cầu hướng sang hồ sơ hiện có khi trùng số, nhưng không có cách tìm.
+- **Hiện tại:** `GET /api/customers?keyword=` khớp một phần họ tên (không phân biệt hoa thường) hoặc một phần số điện thoại. Số được bỏ khoảng trắng, dấu chấm, gạch ngang và đổi `+84` thành `0`. Kết quả vẫn phân trang theo D-07 và chỉ gồm khách ACTIVE.
+- **Đánh đổi:** tìm tên có phân biệt dấu ("Lan" không ra "Lân"), vì bỏ dấu cần cài extension `unaccent`. Tìm chuỗi con không dùng được index thường; khi số khách lớn thì thêm `pg_trgm`.
+
+## D-20. Khách đặt lại mật khẩu bằng mã của quầy
+
+- **Thiết kế gốc:** không có luồng quên mật khẩu. Sau D-03, khách quên mật khẩu không còn cách nào vào lại tài khoản.
+- **Hiện tại:** quầy xác minh khách rồi cấp mã qua `POST /api/auth/customers/{customerId}/password-reset`. Khách tự đặt mật khẩu mới qua `POST /api/auth/password-reset` với `phone`, `password`, `resetToken`.
+  - Mã có hiệu lực 15 phút, gắn với tài khoản, số đăng nhập và `token_version`, nên chỉ dùng được một lần. Khách đăng xuất hoặc đổi số trước khi dùng thì phải xin mã mới.
+  - Đặt lại thành công gỡ khóa tạm và thu hồi mọi phiên cũ. Mọi lý do từ chối trả cùng một lỗi 400. Giới hạn 10 lần/phút/IP như đăng ký.
+- **Lý do:** hệ thống chưa có kênh SMS hay email để gửi mã; cách này giống luồng kích hoạt và quầy không cần biết mật khẩu của khách.
+- **Đánh đổi:** người cấp mã có thể tự dùng mã. Log ghi mã tài khoản của người cấp để truy lại; quầy phải xác minh đúng khách trước khi cấp.
+
+## D-21. Lễ tân được giảm giá hóa đơn
+
+- **Thiết kế gốc:** chỉ quản lý được áp dụng giảm giá (BILL-02, BR-BILL-05).
+- **Hiện tại:** `PATCH /api/invoices/{id}` dùng chính sách `FrontDesk` như các route hóa đơn khác, nên lễ tân và quản lý đều đặt được mức giảm. Nhân viên, khách và admin vẫn nhận 403. Quy tắc số tiền và trạng thái không đổi.
+- **Đánh đổi:** lễ tân có cùng giới hạn với quản lý, tức giảm được tới 100% tạm tính và đóng hóa đơn ngay (D-16). Hóa đơn chưa lưu ai đặt mức giảm.
+
+## D-22. Chỉnh quyền theo actor: staff thấy việc mình làm, roster chỉ STAFF, tự phục vụ tài khoản
+
+- **Thiết kế gốc:** nhân viên chỉ nhận phiên có `bookingDetailId` và phòng, không đọc được thú cưng nên không biết chăm con nào và cần lưu ý gì. Ca, tra rảnh/bận và phân công không lọc role, nên admin, quản lý, lễ tân cũng được xếp ca và giao phiên dù D-06 loại admin khỏi nghiệp vụ quầy. Chỉ quản lý/admin đổi được mật khẩu và hồ sơ nhân sự. `specialNote` chỉ lễ tân ghi dù quản lý có "mọi việc của quầy". Nhân viên được giao nhắc việc đồng nghiệp, quản lý/admin ghi giờ vào/ra ca thay người khác.
+- **Hiện tại:**
+  - **Thông tin chăm sóc:** phiên của nhân viên được giao có thêm `care` (`petName`, `species`, `weightKg`, `serviceName`, `specialNote`), chỉ đọc, không có thông tin khách. Operation lấy qua `IBookingModule.GetDetailCareContextsAsync`; Booking ghép Customer (`GetPetCareInfosAsync`) và Resource, nên ma trận phụ thuộc module không đổi.
+  - **Roster:** chỉ role STAFF được xếp ca, nằm trong danh sách rảnh/bận và nhận phân công (409 với role khác). Ca và phân công cũ của role khác không bị xóa.
+  - **Tự phục vụ:** `POST /api/auth/change-password` cho mọi tài khoản (hạn mức 10 lần/phút/IP, riêng với đăng nhập); `GET`/`PATCH /api/me/profile` cho nhân sự, không đổi được role, trạng thái, chức vụ.
+  - **`specialNote`:** lễ tân và quản lý cùng ghi (chính sách `CustomerManagement`). Bỏ chính sách `Receptionist` và hàm `IsReceptionist`.
+  - **Nhắc việc:** chỉ quầy gửi; nhân viên chỉ nhận. **Vào/ra ca:** chỉ chính nhân viên của ca.
+- **Lý do:** mỗi actor chỉ nên được làm điều gắn với vai trò, và cần đủ thông tin để làm việc đó. Giờ vào/ra ca là dữ liệu thực tế nên không ai được ghi hộ.
+- **Đánh đổi:** nhân viên quên kết thúc ca thì chưa có ai đóng hộ (BR mục 13). Lễ tân và quản lý đều đọc/ghi `specialNote` nên không phân biệt ai ghi, vì ghi chú chưa lưu người ghi. Đổi mật khẩu thành công thu hồi cả token đang dùng nên client phải đăng nhập lại.
 
 ---
 

@@ -6,6 +6,7 @@ using PetSpa.Modules.Booking.Application.Dtos;
 using PetSpa.Modules.Booking.Domain.Entities;
 using PetSpa.Modules.Booking.Domain.Enums;
 using PetSpa.Modules.Booking.Domain.Exceptions;
+using PetSpa.SharedKernel.Domain;
 using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Repositories;
@@ -42,7 +43,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
         var bookings = db.Bookings.AsNoTracking();
         if (filters.Date is { } day)
         {
-            var midnight = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var midnight = BusinessTime.ToUtc(day, TimeOnly.MinValue);
             bookings = bookings.Where(b => b.BookingTime >= midnight && b.BookingTime < midnight.AddDays(1));
         }
         if (filters.Status is { } status)

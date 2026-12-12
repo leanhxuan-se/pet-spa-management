@@ -16,6 +16,15 @@ internal static class CustomerContact
     public static string? NormalizeEmail(string? email)
         => string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
 
+    // Đổi từ khóa chỉ gồm chữ số và dấu ngăn cách thành dãy số để tìm, +84 thành 0; trả null nếu không phải số điện thoại.
+    public static string? PhoneSearchDigits(string keyword)
+    {
+        var compact = string.Concat(keyword.Where(character => character is not (' ' or '.' or '-')));
+        if (compact.StartsWith("+84", StringComparison.Ordinal))
+            compact = "0" + compact[3..];
+        return compact.Length > 0 && compact.All(char.IsAsciiDigit) ? compact : null;
+    }
+
     // Kiểm tra số di động Việt Nam sau khi chuẩn hóa.
     public static bool IsValidPhone(string? phone)
         => phone is not null && AccountPhone.IsVietnameseMobile(phone);

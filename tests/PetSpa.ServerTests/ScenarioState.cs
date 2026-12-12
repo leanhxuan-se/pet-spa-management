@@ -35,6 +35,7 @@ internal sealed class ScenarioState
     public long RoomId { get; set; }
     public long ReserveRoomId { get; set; }
     public long ReserveStaffId { get; set; }
+    public long ReserveAfternoonShift { get; set; }
     public string FirstSession { get; set; } = "";
     public string SecondSession { get; set; } = "";
     public long AssignmentId { get; set; }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using PetSpa.Modules.Operation.Application.Abstractions;
+using PetSpa.SharedKernel.Domain;
 using static System.Net.Http.HttpMethod;
 using static System.Net.HttpStatusCode;
 using static PetSpa.ServerTests.ApiAssert;
@@ -15,7 +16,7 @@ public sealed partial class ServerScenarioTests
     private static readonly TimeOnly ShiftEnd = new(12, 0);
 
     // Ca sáng của nhân viên mẫu vào ngày của booking chính.
-    private ShiftRequest MorningShift => new(S.StaffId, DateOnly.FromDateTime(S.Start), ShiftStart, ShiftEnd);
+    private ShiftRequest MorningShift => new(S.StaffId, BusinessTime.DateOf(S.Start), ShiftStart, ShiftEnd);
 
     [Fact(Timeout = StepTimeout), Step(60)]
     public Task Operations_rooms_and_role_matrix() => StepAsync(TestContext.Current.CancellationToken, async () =>
@@ -116,6 +117,34 @@ public sealed partial class ServerScenarioTests
         Require(clearedNote.GetProperty("note").ValueKind == System.Text.Json.JsonValueKind.Null,
             "Sending note: null clears the staff note.");
         Console.WriteLine("PASS PATCH rooms/staff: empty body returns 400; staff note is kept when omitted and cleared by null.");
+        var reservePath = $"/api/staff/{reserveStaffId}";
+        var beforeInvalid = (await ExpectAsync(Get, reservePath, OK, manager)).GetRawText();
+        foreach (var (field, body) in new (string, object)[]
+        {
+            ("FullName", new { fullName = "" }), ("FullName", new { fullName = new string('x', 151) }),
+            ("Email", new { email = "not-an-email" }), ("Phone", new { phone = "abc" }), ("Position", new { position = "   " })
+        })
+        {
+            var rejected = await SendAsync(Patch, reservePath, manager, body);
+            Require(rejected.Status == BadRequest && JsonSerializer.Deserialize<JsonElement>(rejected.Text)
+                .GetProperty("errors").TryGetProperty(field, out _), $"Invalid staff {field} returns 400 on that field: {rejected.Text}");
+        }
+        await ExpectAsync(Post, "/api/staff", BadRequest, manager, new { gender = "OTHER", role = "STAFF", status = "ACTIVE" });
+        Require((await ExpectAsync(Get, reservePath, OK, manager)).GetRawText() == beforeInvalid,
+            "Rejected staff updates leave the profile unchanged.");
+        Require(await SqlAsync("SELECT updated_at > created_at FROM operation.staff WHERE id = $1", reserveStaffId) is true,
+            "Updating staff moves updated_at.");
+        // D-17: số đăng nhập của nhân viên đổi theo hồ sơ; số của tài khoản khác bị từ chối.
+        var staffPath = $"/api/staff/{staffId}";
+        const string staffLogin = "SELECT login_phone FROM petspa_auth.accounts WHERE staff_id = $1";
+        await ExpectAsync(Patch, staffPath, Conflict, manager, new { phone = CustomerPhone });
+        Require(await SqlAsync("SELECT phone FROM operation.staff WHERE id = $1", staffId) is "0900000004" &&
+            await SqlAsync(staffLogin, staffId) is "0900000004", "A refused phone change is rolled back in both modules.");
+        await ExpectAsync(Patch, staffPath, OK, manager, new { phone = "0900000022" });
+        Require(await SqlAsync(staffLogin, staffId) is "0900000022", "The staff login phone follows the profile.");
+        await ExpectAsync(Get, "/api/me/staff-shifts", OK, staff);
+        await ExpectAsync(Patch, staffPath, OK, manager, new { phone = "0900000004" });
+        Console.WriteLine("PASS OPS-02 staff: fields are validated and the login phone follows the profile.");
         var shiftRequest = MorningShift;
         var shiftDate = shiftRequest.ShiftDate;
         var shiftSubmissions = await SubmitConcurrentlyAsync("LOCK TABLE operation.staff_shift IN SHARE MODE", [],
@@ -128,7 +157,14 @@ public sealed partial class ServerScenarioTests
         Require(shift.GetProperty("staffId").GetInt64() == staffId && shift.GetProperty("status").GetString() == "SCHEDULED",
             "The shift endpoint returns the assigned staff and initial status.");
         var reserveShift = await ExpectAsync(Post, StaffShifts, Created, manager,
-            shiftRequest with { StaffId = reserveStaffId, ShiftDate = DateOnly.FromDateTime(DateTime.UtcNow) });
+            shiftRequest with { StaffId = reserveStaffId, ShiftDate = BusinessTime.Today });
+        // BR-OPS-03 (D-22): chỉ role STAFF được xếp ca; admin, quản lý, lễ tân bị từ chối.
+        foreach (var nonStaffRole in new[] { "RECEPTIONIST", "MANAGER", "ADMIN" })
+        {
+            var nonStaffId = (long)(await SqlAsync($"SELECT id FROM operation.staff WHERE role = '{nonStaffRole}' ORDER BY id LIMIT 1"))!;
+            await ExpectAsync(Post, StaffShifts, Conflict, manager,
+                shiftRequest with { StaffId = nonStaffId, ShiftDate = shiftDate.AddDays(20) });
+        }
         var spareShift = await ExpectAsync(Post, StaffShifts, Created, manager,
             shiftRequest with { ShiftDate = shiftDate.AddDays(1) });
         var sparePath = $"{StaffShifts}/{Id(spareShift)}";
@@ -158,14 +194,19 @@ public sealed partial class ServerScenarioTests
         Require(Id(shiftsPage.GetProperty("items")[0]) != Id(nextShiftsPage.GetProperty("items")[0]),
             "Shift listing resumes after the first page.");
         var reserveShiftPath = $"{StaffShifts}/{Id(reserveShift)}";
+        // BR-OPS-10 (D-22): chỉ chính chủ ca ghi giờ vào/ra; quản lý và nhân viên khác bị từ chối.
         await ExpectAsync(Patch, reserveShiftPath, Forbidden, staff, new { status = "WORKING" });
-        Require((await ExpectAsync(Patch, reserveShiftPath, OK, manager, new { status = "WORKING" })).GetProperty("status").GetString() == "WORKING" &&
+        await ExpectAsync(Patch, reserveShiftPath, Forbidden, manager, new { status = "WORKING" });
+        await ExpectAsync(Post, "/api/auth/staff-accounts", Created, manager, new { staffId = reserveStaffId, password = Password });
+        var (reserveToken, _) = await LoginAsync("0900000016", "staff");
+        Require((await ExpectAsync(Patch, reserveShiftPath, OK, reserveToken, new { status = "WORKING" })).GetProperty("status").GetString() == "WORKING" &&
             ContainsId(await ExpectAsync(Get, "/api/staff/available", OK, desk), reserveStaffId),
             "Starting a shift makes its unassigned employee available now.");
-        Require((await ExpectAsync(Patch, reserveShiftPath, OK, manager, new { status = "COMPLETED" })).GetProperty("status").GetString() == "COMPLETED",
+        await ExpectAsync(Patch, reserveShiftPath, Forbidden, manager, new { status = "COMPLETED" });
+        Require((await ExpectAsync(Patch, reserveShiftPath, OK, reserveToken, new { status = "COMPLETED" })).GetProperty("status").GetString() == "COMPLETED",
             "Finishing a working shift records completion.");
-        await ExpectAsync(Post, StaffShifts, Created, manager,
-            shiftRequest with { StaffId = reserveStaffId, StartTime = ShiftEnd, EndTime = ShiftEnd.AddHours(2) });
+        S.ReserveAfternoonShift = Id(await ExpectAsync(Post, StaffShifts, Created, manager,
+            shiftRequest with { StaffId = reserveStaffId, StartTime = ShiftEnd, EndTime = ShiftEnd.AddHours(2) }));
         var shifts = Integrations.GetRequiredService<IStaffShiftRepository>();
         Require(await shifts.HasOverlappingShiftAsync(staffId, shiftDate, ShiftStart, ShiftStart.AddHours(1), null, server.Token) &&
             !await shifts.HasOverlappingShiftAsync(staffId, shiftDate, ShiftEnd, ShiftEnd.AddHours(1), null, server.Token),
@@ -208,6 +249,8 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Patch, bookingPath, Conflict, desk, new { serviceOptionIds = new[] { firstOption } });
         await ExpectAsync(Delete, bookingPath, Conflict, desk);
         await ExpectAsync(Patch, firstSession, Forbidden, staff, new { status = "IN_PROGRESS" });
+        // BR-OPS-06 (D-22): chỉ role STAFF nhận phân công.
+        await ExpectAsync(Post, firstSession + "/assignments", Conflict, manager, new { staffId = S.AdminId });
         var firstAssignment = await ExpectAsync(Post, firstSession + "/assignments", Created, manager, new { staffId });
         var assignmentId = S.AssignmentId = Id(firstAssignment);
         Require(Id(await ExpectAsync(Post, firstSession + "/assignments", OK, manager, new { staffId })) == assignmentId &&
@@ -228,10 +271,23 @@ public sealed partial class ServerScenarioTests
         var revokePath = $"{secondSession}/assignments/{Id(reassigned)}";
         await ExpectAsync(Delete, revokePath, NoContent, desk);
         await ExpectAsync(Delete, revokePath, NoContent, desk);
+        const string assignmentActors = "SELECT concat(assigned_by_account_id, '/', revoked_by_account_id) = concat({0}, '/', {1}) " +
+            "FROM operation.staff_assignment WHERE id = $1";
+        Require(await SqlAsync(string.Format(assignmentActors, ManagerAccount, DeskAccount), secondAssignment) is true,
+            "Reassignment records who assigned the old assignee and who replaced them.");
+        Require(await SqlAsync(string.Format(assignmentActors, DeskAccount, DeskAccount), Id(reassigned)) is true,
+            "Revocation records who assigned and who revoked.");
+        // D-13: còn ca đã lên lịch thì chưa vô hiệu hóa được; hủy ca xong mới được.
+        await ExpectAsync(Delete, $"/api/staff/{reserveStaffId}", Conflict, manager);
+        await ExpectAsync(Patch, $"/api/staff/{reserveStaffId}", Conflict, manager, new { status = "INACTIVE" });
+        await ExpectAsync(Delete, $"{StaffShifts}/{S.ReserveAfternoonShift}", NoContent, manager);
         await ExpectAsync(Delete, $"/api/staff/{reserveStaffId}", NoContent, manager);
         Require((await ExpectAsync(Get, $"/api/staff/{reserveStaffId}", OK, manager)).GetProperty("status").GetString() == "INACTIVE",
             "Deactivation preserves the staff profile.");
         var reminderPath = firstSession + "/notifications";
+        // BR-OPS-12 (D-22): chỉ quầy nhắc việc; nhân viên được giao và admin bị từ chối.
+        await ExpectAsync(Post, reminderPath, Forbidden, staff, new { assignmentId }, "reminder-by-staff");
+        await ExpectAsync(Post, reminderPath, Forbidden, S.Admin, new { assignmentId }, "reminder-by-admin");
         var reminder = await ExpectAsync(Post, reminderPath, Created, desk, new { assignmentId }, "reminder-for-e2e");
         var reminderId = S.ReminderId = Id(reminder);
         Require(Id(await ExpectAsync(Post, reminderPath, OK, desk, new { assignmentId }, "reminder-for-e2e")) == reminderId,
@@ -243,7 +299,87 @@ public sealed partial class ServerScenarioTests
         Require(notifications.GetProperty("items").EnumerateArray().Any(item =>
             item.GetProperty("type").GetString() == "ASSIGNED" && item.GetProperty("staffAssignmentId").GetInt64() == assignmentId) &&
             ContainsId(notifications.GetProperty("items"), reminderId), "The assigned staff sees the assignment and reminder.");
-        await ExpectAsync(Get, firstSession, OK, staff);
+        Require(reminder.GetProperty("message").GetString()!.Contains($"{BusinessTime.ToLocal(start):HH:mm}") &&
+            !reminder.GetProperty("message").GetString()!.Contains("UTC"), "The reminder shows the start time in Vietnam time.");
+        var detail = await ExpectAsync(Get, firstSession, OK, staff);
+        // BR-OPS-17 (D-22): nhân viên được giao thấy thú cưng, dịch vụ và ghi chú chăm sóc, nhưng không thấy thông tin khách.
+        var care = detail.GetProperty("care");
+        Require(!string.IsNullOrEmpty(care.GetProperty("petName").GetString()) &&
+            !string.IsNullOrEmpty(care.GetProperty("serviceName").GetString()) && care.TryGetProperty("specialNote", out _) &&
+            !care.TryGetProperty("customerPhone", out _), "The assigned staff sees the care context of the session.");
+        Require((await ExpectAsync(Get, "/api/me/service-sessions", OK, staff)).EnumerateArray()
+            .Single(session => firstSession == $"{Sessions}/{session.GetProperty("serviceSessionId").GetInt64()}")
+            .GetProperty("care").GetProperty("petName").GetString() == care.GetProperty("petName").GetString(),
+            "The personal session list carries the same care context.");
+    });
+
+    // D-18: danh sách cá nhân không trả toàn bộ lịch sử. Chạy sau khi phiên mẫu đã hoàn tất.
+    [Fact(Timeout = StepTimeout), Step(155)]
+    public Task Operations_personal_lists_are_bounded() => StepAsync(TestContext.Current.CancellationToken, async () =>
+    {
+        const string notifications = "/api/me/notifications";
+        const string mySessions = "/api/me/service-sessions";
+        const string myShifts = "/api/me/staff-shifts";
+        var staff = S.Staff;
+
+        var unreadBefore = (await ExpectAsync(Get, notifications, OK, staff)).GetProperty("unreadCount").GetInt32();
+        await SqlAsync("""
+            INSERT INTO operation.staff_notification (staff_assignment_id, type, title, message)
+            SELECT $1, 'REMINDER', 'Bulk', 'Bulk ' || n FROM generate_series(1, 120) n
+            """, S.AssignmentId);
+        var total = (long)(await SqlAsync("""
+            SELECT count(*) FROM operation.staff_notification n
+            JOIN operation.staff_assignment a ON a.id = n.staff_assignment_id WHERE a.staff_id = $1
+            """, S.StaffId))!;
+        var seen = new List<long>();
+        long? cursor = null;
+        do
+        {
+            var page = await ExpectAsync(Get, cursor is null ? notifications : $"{notifications}?cursor={cursor}", OK, staff);
+            Require(page.GetProperty("items").GetArrayLength() <= 50 &&
+                page.GetProperty("unreadCount").GetInt32() == unreadBefore + 120,
+                "Every page is bounded and reports the unread count of all notifications.");
+            seen.AddRange(page.GetProperty("items").EnumerateArray().Select(Id));
+            cursor = page.GetProperty("nextCursor") is { ValueKind: JsonValueKind.Number } next ? next.GetInt64() : null;
+        } while (cursor is not null);
+        Require(seen.Count == total && seen.SequenceEqual(seen.Distinct().OrderDescending()),
+            "Paging returns every notification once, newest first.");
+        foreach (var query in new[] { "?pageSize=0", "?pageSize=101", "?cursor=0" })
+            await ExpectAsync(Get, notifications + query, BadRequest, staff);
+
+        // Phiên hoàn tất cách đây 60 ngày chỉ có mặt khi hỏi đúng khoảng ngày.
+        var sessionId = long.Parse(S.FirstSession.Split('/')[^1]);
+        Require(await HasSessionAsync(mySessions), "A recently completed session is listed by default.");
+        await SqlAsync("""
+            UPDATE operation.service_session
+            SET started_at = now() - interval '60 days', finished_at = now() - interval '60 days' WHERE id = $1
+            """, sessionId);
+        var past = $"?from={BusinessTime.Today.AddDays(-61):yyyy-MM-dd}&to={BusinessTime.Today.AddDays(-59):yyyy-MM-dd}";
+        Require(!await HasSessionAsync(mySessions) && await HasSessionAsync(mySessions + past),
+            "An old completed session is listed only for its own date range.");
+        await SqlAsync("UPDATE operation.service_session SET status = 'WAITING', started_at = NULL, finished_at = NULL WHERE id = $1", sessionId);
+        Require(await HasSessionAsync(mySessions + past), "An unfinished session is always listed.");
+        await SqlAsync("UPDATE operation.service_session SET status = 'COMPLETED', started_at = now(), finished_at = now() WHERE id = $1", sessionId);
+
+        const string insertShift = """
+            INSERT INTO operation.staff_shift (staff_id, shift_date, start_time, end_time, status)
+            VALUES ($1, $2, '09:00', '12:00', $3) RETURNING id
+            """;
+        var oldShift = (long)(await SqlAsync(insertShift, S.StaffId, BusinessTime.Today.AddDays(-60), "COMPLETED"))!;
+        var openShift = (long)(await SqlAsync(insertShift, S.StaffId, BusinessTime.Today.AddDays(-40), "WORKING"))!;
+        var defaultShifts = await ExpectAsync(Get, myShifts, OK, staff);
+        Require(!ContainsId(defaultShifts, oldShift) && ContainsId(defaultShifts, openShift) &&
+            ContainsId(await ExpectAsync(Get, myShifts + past, OK, staff), oldShift),
+            "Old shifts need a date range, but a shift still in progress is always listed.");
+        foreach (var path in new[] { mySessions, myShifts })
+        {
+            await ExpectAsync(Get, path + "?from=2026-01-02&to=2026-01-01", BadRequest, staff);
+            await ExpectAsync(Get, path + "?from=2026-01-01&to=2026-12-31", BadRequest, staff);
+        }
+        Console.WriteLine("PASS OPS-21: personal notifications, sessions and shifts are bounded.");
+
+        async Task<bool> HasSessionAsync(string path) => (await ExpectAsync(Get, path, OK, staff)).EnumerateArray()
+            .Any(session => session.GetProperty("serviceSessionId").GetInt64() == sessionId);
     });
 
     // Polling có điều kiện: cùng ETag thì 304 không body; thông báo đổi thì 200 với ETag mới.
@@ -291,7 +427,12 @@ public sealed partial class ServerScenarioTests
         Require(ContainsId(await ExpectAsync(Get, "/api/staff/unavailable", OK, desk), staffId),
             "The assigned employee performing a session is busy now.");
         await ExpectAsync(Patch, firstSession, OK, staff, new { status = "COMPLETED" });
+        var cancelledAssignment = (long)(await SqlAsync(
+            "INSERT INTO operation.staff_assignment (service_session_id, staff_id) VALUES ($1, $2) RETURNING id",
+            long.Parse(secondSession.Split('/')[^1]), staffId))!;
         await ExpectAsync(Delete, secondSession, NoContent, manager);
+        Require(await SqlAsync($"SELECT revoked_by_account_id = {ManagerAccount} FROM operation.staff_assignment WHERE id = $1",
+            cancelledAssignment) is true, "Cancelling a session records who released its assignments.");
         var readyToComplete = await ExpectAsync(Get, CurrentSessions, OK, desk);
         Require(readyToComplete.GetProperty("items").EnumerateArray().Any(group =>
             group.GetProperty("bookingId").GetInt64() == bookingId && group.GetProperty("canCompleteBooking").GetBoolean()),

@@ -25,14 +25,15 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(n => n.IdempotencyKey == idempotencyKey, ct);
         }
 
-        // Truy vấn toàn bộ thông báo của nhân viên, mới nhất hiển thị trước.
-        public async Task<IReadOnlyList<StaffNotificationResponse>> GetByStaffIdAsync(long staffId, CancellationToken ct)
+        // Truy vấn một trang thông báo của nhân viên; mã tăng theo thời điểm tạo nên dùng làm khóa phân trang.
+        public async Task<IReadOnlyList<StaffNotificationResponse>> GetPageByStaffIdAsync(
+            long staffId, long? beforeId, int limit, CancellationToken ct)
         {
             return await db.StaffNotifications
                 .AsNoTracking()
-                .Where(n => n.StaffAssignment.StaffId == staffId)
-                .OrderByDescending(n => n.CreatedAt)
-                .ThenByDescending(n => n.Id)
+                .Where(n => n.StaffAssignment.StaffId == staffId && (beforeId == null || n.Id < beforeId))
+                .OrderByDescending(n => n.Id)
+                .Take(limit)
                 .Select(n => new StaffNotificationResponse(
                     n.Id,
                     n.StaffAssignment.StaffId,
@@ -46,6 +47,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     n.CreatedAt))
                 .ToListAsync(ct);
         }
+
+        // Đếm mọi thông báo chưa đọc của nhân viên.
+        public Task<int> CountUnreadAsync(long staffId, CancellationToken ct)
+            => db.StaffNotifications.CountAsync(n => n.StaffAssignment.StaffId == staffId && !n.IsRead, ct);
 
         // Đọc thông tin phiên kèm phòng và các phân công để kiểm tra quyền và xác định người nhận nhắc việc.
         public async Task<ServiceSession?> GetSessionWithAssignmentsAsync(long serviceSessionId, CancellationToken ct)

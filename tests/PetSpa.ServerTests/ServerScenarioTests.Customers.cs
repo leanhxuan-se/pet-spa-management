@@ -29,6 +29,23 @@ public sealed partial class ServerScenarioTests
         Console.WriteLine("PASS API errors: validation, not found and unauthorized responses share the ProblemDetails format.");
         var customerId = S.CustomerId = Id(await ExpectAsync(Post, Customers, Created, desk, new { fullName = "Pet owner", phone = CustomerPhone }));
         var otherId = S.OtherId = Id(await ExpectAsync(Post, Customers, Created, desk, new { fullName = "Other owner", phone = "0900000012" }));
+        // Tìm theo một phần tên (không phân biệt hoa thường) hoặc một phần số điện thoại; ký tự đại diện được hiểu theo nghĩa đen.
+        foreach (var (keyword, ids) in new (string, long[])[]
+        {
+            ("pet OWN", [customerId]), ("owner", [customerId, otherId]), ("0900000011", [customerId]),
+            ("+84 900.000.012", [otherId]), ("00001", [customerId, otherId]), ("%", []), ("Pet_owner", []), ("nobody", [])
+        })
+        {
+            var found = await ExpectAsync(Get, $"{Customers}?keyword={Uri.EscapeDataString(keyword)}", OK, desk);
+            Require(found.GetProperty("items").EnumerateArray().Select(Id).SequenceEqual(ids),
+                $"Customer search for '{keyword}' returned {found}.");
+        }
+        var searchPage = await ExpectAsync(Get, $"{Customers}?keyword=owner&pageSize=1", OK, desk);
+        var searchCursor = Uri.EscapeDataString(searchPage.GetProperty("nextCursor").GetString()!);
+        Require(Id((await ExpectAsync(Get, $"{Customers}?keyword=owner&pageSize=1&cursor={searchCursor}", OK, desk))
+            .GetProperty("items").EnumerateArray().Single()) == otherId, "Customer search pages through the matches.");
+        await ExpectAsync(Get, $"{Customers}?keyword={new string('x', 151)}", BadRequest, desk);
+        Console.WriteLine("PASS CUS-01: the front desk finds customers by name or phone.");
         var petId = S.PetId = Id(await ExpectAsync(Post, $"{Customers}/{customerId}/pets", Created, desk,
             new { name = "Pixel", species = "DOG", weight = 4, height = 25 }));
         var activation = await ExpectAsync(Post, $"/api/auth/customers/{customerId}/activation", OK, desk);
@@ -64,21 +81,39 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Patch, profilePath, Forbidden, customer, new { status = "INACTIVE" });
         Require((await ExpectAsync(Patch, profilePath, OK, customer, new { fullName = "Pet owner updated" }))
             .GetProperty("fullName").GetString() == "Pet owner updated", "The customer can update their own profile.");
+        // D-17: đổi số hồ sơ thì số đăng nhập đổi theo, phiên đang dùng vẫn hợp lệ; số của tài khoản khác bị từ chối.
+        const string newPhone = "0900000021";
+        await ExpectAsync(Patch, profilePath, Conflict, customer, new { phone = "0900000004" });
+        Require((await ExpectAsync(Get, profilePath, OK, customer)).GetProperty("phone").GetString() == CustomerPhone,
+            "A phone used by another account leaves the profile unchanged.");
+        await ExpectAsync(Patch, profilePath, OK, customer, new { phone = "+84900000021" });
+        await ExpectAsync(Post, "/api/auth/login", Unauthorized, body: new { phone = CustomerPhone, password = Password });
+        Require((await LoginAsync(newPhone, "customer")).Id == customerId, "The customer signs in with the new phone.");
+        await ExpectAsync(Patch, profilePath, OK, desk, new { phone = CustomerPhone });
+        Require(await SqlAsync("SELECT login_phone FROM petspa_auth.accounts WHERE customer_id = $1", customerId) is CustomerPhone,
+            "A phone change by the front desk also updates the login phone.");
+        // Khách chưa có tài khoản đổi số bình thường.
+        await ExpectAsync(Patch, $"{Customers}/{otherId}", OK, desk, new { phone = newPhone });
+        await ExpectAsync(Patch, $"{Customers}/{otherId}", OK, desk, new { phone = "0900000012" });
+        Console.WriteLine("PASS D-17: profile phone and login phone change together.");
         var petPath = $"/api/pets/{petId}";
         await ExpectAsync(Patch, petPath, Forbidden, customer, new { name = "Forbidden change", specialNote = (string?)null });
         Require((await ExpectAsync(Patch, petPath, OK, desk, new { name = "Pixel updated" }))
             .GetProperty("name").GetString() == "Pixel updated", "The receptionist can edit the pet profile.");
         await ExpectAsync(Patch, petPath, Forbidden, customer, new { specialNote = "Forbidden note" });
-        // BR-CUS-08, BR-OPS-11: chỉ lễ tân ghi specialNote; quản lý vẫn sửa được các trường khác của thú cưng.
+        // BR-CUS-08, BR-OPS-11 (D-22): lễ tân và quản lý ghi specialNote; nhân viên và admin vẫn bị từ chối.
         await ExpectAsync(Patch, petPath, Forbidden, staff, new { specialNote = "Staff role probe" });
-        await ExpectAsync(Patch, petPath, Forbidden, manager, new { specialNote = "Manager note" });
-        await ExpectAsync(Patch, petPath, Forbidden, manager, new { name = "Manager edit", specialNote = (string?)null });
+        await ExpectAsync(Patch, petPath, Forbidden, S.Admin, new { specialNote = "Admin probe" });
+        Require((await ExpectAsync(Patch, petPath, OK, manager, new { specialNote = "Manager note" }))
+            .GetProperty("specialNote").GetString() == "Manager note", "The manager can write the care note.");
         Require((await ExpectAsync(Patch, petPath, OK, manager, new { name = "Pixel updated" }))
-            .GetProperty("name").GetString() == "Pixel updated", "The manager can edit pet fields other than the care note.");
-        await ExpectAsync(Post, $"{Customers}/{otherId}/pets", Forbidden, manager,
+            .GetProperty("name").GetString() == "Pixel updated", "The manager can edit other pet fields.");
+        await ExpectAsync(Post, $"{Customers}/{otherId}/pets", Forbidden, staff,
+            new { name = "Noted pet", species = "CAT", specialNote = (string?)null });
+        await ExpectAsync(Post, $"{Customers}/{otherId}/pets", Forbidden, S.Admin,
             new { name = "Noted pet", species = "CAT", specialNote = (string?)null });
         Require(await SqlAsync("SELECT count(*) FROM customer.pet WHERE name = 'Noted pet'") is 0L,
-            "A forbidden care note stops pet creation before anything is saved.");
+            "A forbidden caller stops pet creation before anything is saved.");
         Require((await ExpectAsync(Patch, petPath, OK, desk, new { specialNote = "Sensitive skin" }))
             .GetProperty("specialNote").GetString() == "Sensitive skin" &&
             (await ExpectAsync(Get, petPath, OK, customer)).GetProperty("specialNote").GetString() == "Sensitive skin",

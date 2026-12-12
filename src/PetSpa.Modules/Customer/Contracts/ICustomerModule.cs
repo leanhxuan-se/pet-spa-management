@@ -11,4 +11,7 @@ public interface ICustomerModule
 
     // Lấy tên và số điện thoại của khách hàng đang hoạt động để điền liên hệ lịch hẹn.
     Task<BookingContactDto?> GetBookingContactAsync(long customerId, CancellationToken ct = default);
+
+    // Lấy tên, loài, cân nặng và ghi chú đặc biệt của thú cưng, kể cả thú cưng đã ngừng hoạt động (lịch cũ vẫn cần hiển thị).
+    Task<IReadOnlyList<PetCareInfoDto>> GetPetCareInfosAsync(IReadOnlyCollection<long> petIds, CancellationToken ct = default);
 }

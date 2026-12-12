@@ -21,6 +21,8 @@ public sealed partial class ServerScenarioTests(ServerFixture server)
     private const string Bookings = "/api/bookings";
     private const string Sessions = "/api/service-sessions";
     private const string Invoices = "/api/invoices";
+    private const string ManagerAccount = "(SELECT id FROM petspa_auth.accounts WHERE login_phone = '0900000002')";
+    private const string DeskAccount = "(SELECT id FROM petspa_auth.accounts WHERE login_phone = '0900000003')";
 
     private ScenarioState S => server.State;
     private IServiceProvider Integrations => server.Integrations;

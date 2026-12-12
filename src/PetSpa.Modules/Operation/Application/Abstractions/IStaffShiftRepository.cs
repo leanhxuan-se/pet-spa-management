@@ -8,13 +8,14 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
 {
     internal sealed record StaffShiftCursor(DateOnly ShiftDate, TimeOnly StartTime, long Id);
 
-    internal sealed record StaffShiftStaffInfo(long Id, string FullName, StaffStatus Status);
+    internal sealed record StaffShiftStaffInfo(long Id, string FullName, StaffStatus Status, StaffRole Role);
 
     internal interface IStaffShiftRepository
     {
         Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct);
 
-        Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, CancellationToken ct);
+        // Đọc ca của nhân viên có ngày làm trong khoảng, kèm mọi ca đang WORKING.
+        Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct);
 
         // Đọc một trang ca làm theo bộ lọc và cursor.
         Task<IReadOnlyList<StaffShiftResponse>> GetPageAsync(

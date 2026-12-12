@@ -1,4 +1,5 @@
 // Xử lý dữ liệu hồ sơ xác thực, hợp đồng tra cứu và quy tắc quản trị tài khoản nhân viên.
+using System.Data.Common;
 using System.Security.Claims;
 
 namespace PetSpa.SharedKernel.Application.Authentication;
@@ -27,6 +28,16 @@ public interface IStaffAccountGuard
     Task<bool> CanActAsync(ClaimsPrincipal actor, CancellationToken ct);
     // Kiểm tra có thể vô hiệu hóa quản trị viên mà vẫn giữ quyền quản trị.
     Task<bool> CanDeactivateAdminAsync(long staffId, CancellationToken ct);
+}
+
+// Giữ số đăng nhập khớp số điện thoại hồ sơ. Bên gọi truyền giao dịch đang sửa hồ sơ và chịu trách nhiệm commit;
+// trả false khi số đang là số đăng nhập của tài khoản khác, khi đó bên gọi phải hoàn tác giao dịch.
+public interface IAccountLoginPhones
+{
+    // Đổi số đăng nhập của tài khoản gắn với khách hàng, nếu có tài khoản.
+    Task<bool> TryChangeForCustomerAsync(long customerId, string phone, DbTransaction transaction, CancellationToken ct);
+    // Đổi số đăng nhập của tài khoản gắn với nhân viên, nếu có tài khoản.
+    Task<bool> TryChangeForStaffAsync(long staffId, string phone, DbTransaction transaction, CancellationToken ct);
 }
 
 public static class StaffAccountAdministration

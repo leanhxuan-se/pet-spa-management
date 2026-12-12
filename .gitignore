@@ -1,5 +1,6 @@
 # Loại trừ tệp cục bộ, dữ liệu bí mật và đầu ra có thể tạo lại khỏi Git.
 
+backup/
 # Tài liệu tham khảo cục bộ và thiết lập trình soạn thảo
 /docs/Base/
 /.vscode/*
@@ -59,3 +60,4 @@ publish/
 *.PublishSettings
 *.pubxml
 *.pubxml.user
+

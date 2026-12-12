@@ -2,6 +2,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using PetSpa.Modules.Auth.Infrastructure.Persistence;
 using PetSpa.Modules.Auth.Infrastructure.Tokens;
@@ -15,7 +16,9 @@ internal sealed class AccountService(
     ICustomerAuthProfiles customers,
     IStaffAuthProfiles staff,
     ActivationTokens activation,
-    LoginService sessions) : IStaffAccountGuard
+    PasswordResetTokens passwordResets,
+    LoginService sessions,
+    ILogger<AccountService> logger) : IStaffAccountGuard
 {
     // Phát hành mã kích hoạt cho hồ sơ khách hàng đang hoạt động.
     public async Task<string?> IssueActivationAsync(long customerId, CancellationToken ct)
@@ -36,6 +39,88 @@ internal sealed class AccountService(
             return new(AccountChangeStatus.Invalid);
 
         return await InsertAsync(new Account { LoginPhone = phone, CustomerId = profile.Id }, password, ct);
+    }
+
+    // Phát hành mã đặt lại mật khẩu cho khách đã có tài khoản đang bật; trả null nếu không đủ điều kiện.
+    public async Task<string?> IssuePasswordResetAsync(long customerId, ClaimsPrincipal actor, CancellationToken ct)
+    {
+        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
+        if (account is not { IsEnabled: true } ||
+            await customers.GetCustomerForAuthAsync(customerId, ct) is not { IsActive: true })
+            return null;
+
+        // Người cấp mã có thể tự đặt mật khẩu mới, nên ghi lại ai đã cấp.
+        logger.LogInformation("Password reset code for account {AccountId} issued by account {ActorAccountId}.",
+            account.Id, actor.GetAccountId());
+        return passwordResets.Issue(account.Id, account.LoginPhone, account.TokenVersion);
+    }
+
+    // Đặt mật khẩu mới bằng mã còn hiệu lực, gỡ khóa tạm và thu hồi mọi phiên cũ của khách.
+    public async Task<AccountChangeStatus> ResetCustomerPasswordAsync(string phone, string password, string token, CancellationToken ct)
+    {
+        var account = await db.Accounts.SingleOrDefaultAsync(x => x.LoginPhone == phone && x.CustomerId != null, ct);
+        if (account is not { IsEnabled: true, CustomerId: { } customerId } ||
+            !passwordResets.Matches(token, account.Id, phone, account.TokenVersion) ||
+            await customers.GetCustomerForAuthAsync(customerId, ct) is not { IsActive: true })
+            return AccountChangeStatus.Invalid;
+
+        account.PasswordHash = passwords.HashPassword(account, password);
+        account.LockedUntilUtc = null;
+        account.FailedLoginCount = 0;
+        account.TokenVersion++;
+        account.UpdatedAt = DateTimeOffset.UtcNow;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Mã đã được dùng hoặc phiên bản token vừa đổi ở yêu cầu khác.
+            return AccountChangeStatus.Invalid;
+        }
+
+        logger.LogInformation("Account {AccountId} reset its password with a front-desk code.", account.Id);
+        return AccountChangeStatus.Success;
+    }
+
+    // Tài khoản đang đăng nhập tự đổi mật khẩu: phải nhập đúng mật khẩu hiện tại, thành công thì thu hồi mọi token cũ.
+    // Forbidden = phiên không còn hợp lệ; Invalid = mật khẩu hiện tại sai hoặc mật khẩu mới trùng mật khẩu cũ.
+    public async Task<AccountChangeStatus> ChangeOwnPasswordAsync(
+        ClaimsPrincipal actor, string currentPassword, string newPassword, CancellationToken ct)
+    {
+        if (actor.GetAccountId() is not { } accountId || !await sessions.ValidateAsync(actor, ct))
+            return AccountChangeStatus.Forbidden;
+
+        var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId && x.IsEnabled, ct);
+        if (account is null)
+            return AccountChangeStatus.Forbidden;
+
+        // Sai mật khẩu hiện tại tính vào bộ đếm sai để token bị lộ không dùng được để dò mật khẩu.
+        var verified = passwords.VerifyHashedPassword(account, account.PasswordHash, currentPassword);
+        if (verified == PasswordVerificationResult.Failed)
+        {
+            await sessions.RecordFailedLoginAsync(account, ct);
+            return AccountChangeStatus.Invalid;
+        }
+        if (currentPassword == newPassword)
+            return AccountChangeStatus.Invalid;
+
+        account.PasswordHash = passwords.HashPassword(account, newPassword);
+        account.FailedLoginCount = 0;
+        account.TokenVersion++;
+        account.UpdatedAt = DateTimeOffset.UtcNow;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Phiên bản token vừa đổi ở yêu cầu khác (đăng xuất, đổi mật khẩu song song).
+            return AccountChangeStatus.Forbidden;
+        }
+
+        logger.LogInformation("Account {AccountId} changed its own password.", account.Id);
+        return AccountChangeStatus.Success;
     }
 
     // Tạo tài khoản đăng nhập cho nhân viên thuộc phạm vi quản lý.

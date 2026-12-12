@@ -30,8 +30,10 @@ namespace PetSpa.Modules.Operation.Endpoints
             management.MapGet("", GetStaffsAsync).WithName("GetStaffs")
                 .Produces<CursorPage<StaffResponse>>().ProducesValidationProblem();
             management.MapGet("/{id:long}", GetStaffByIdAsync).WithName("GetStaffById");
-            management.MapPost("", CreateStaffAsync).WithName("CreateStaff");
-            management.MapPatch("/{id:long}", UpdateStaffAsync).WithName("UpdateStaff");
+            management.MapPost("", CreateStaffAsync).WithName("CreateStaff")
+                .WithValidation<CreateStaffRequest>();
+            management.MapPatch("/{id:long}", UpdateStaffAsync).WithName("UpdateStaff")
+                .WithValidation<UpdateStaffRequest>();
             management.MapDelete("/{id:long}", DeleteStaffAsync).WithName("DeactivateStaff")
                 .Produces(StatusCodes.Status204NoContent);
 

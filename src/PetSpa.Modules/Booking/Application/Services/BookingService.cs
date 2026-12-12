@@ -328,6 +328,7 @@ public sealed class BookingService(
             booking.Status = BookingStatus.CANCELLED;
             var now = BookingEntity.UtcNow();
             booking.CancelledAt ??= now;
+            booking.CancelledByAccountId ??= actor.AccountId;
             return await SaveAsync(booking, now, token);
         }, ct);
 

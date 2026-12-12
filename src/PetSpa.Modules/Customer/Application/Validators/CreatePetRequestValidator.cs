@@ -2,6 +2,7 @@
 using FluentValidation;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Validators;
 
@@ -19,7 +20,7 @@ public sealed class CreatePetRequestValidator : AbstractValidator<CreatePetReque
             .NotNull().WithMessage("Cần cung cấp loài thú cưng.")
             .IsInEnum().WithMessage("Loài thú cưng không hợp lệ.");
         RuleFor(x => x.Gender).IsInEnum().WithMessage("Giới tính không hợp lệ.");
-        RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow))
+        RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(_ => BusinessTime.Today)
             .WithMessage("Ngày sinh không thể lớn hơn ngày hiện tại.");
         RuleFor(x => x.Weight)
             .GreaterThan(0).WithMessage("Cân nặng phải là số dương.")

@@ -23,7 +23,6 @@ internal sealed class LoginService(
     internal const int MaxFailedLogins = 5;
     internal static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
-    internal const string AccountIdClaim = "account_id";
     internal const string TokenVersionClaim = "token_version";
     private const string ProfileAccessStampClaim = "profile_access_stamp";
 
@@ -68,7 +67,7 @@ internal sealed class LoginService(
             new(AuthClaimTypes.Role, profile.Role),
             new(AuthClaimTypes.AccountType, type),
             new(account.CustomerId.HasValue ? AuthClaimTypes.CustomerId : AuthClaimTypes.StaffId, id),
-            new(AccountIdClaim, account.Id.ToString(CultureInfo.InvariantCulture)),
+            new(AuthClaimTypes.AccountId, account.Id.ToString(CultureInfo.InvariantCulture)),
             new(TokenVersionClaim, account.TokenVersion.ToString(CultureInfo.InvariantCulture)),
             new(ProfileAccessStampClaim, profile.AccessStamp.ToString("D"))
         ]);
@@ -98,7 +97,7 @@ internal sealed class LoginService(
     }
 
     // Tăng số lần sai trong một câu UPDATE nguyên tử; đủ MaxFailedLogins thì khóa tạm và đếm lại từ 0.
-    private async Task RecordFailedLoginAsync(Account account, CancellationToken ct)
+    internal async Task RecordFailedLoginAsync(Account account, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         DateTimeOffset? lockedUntil = now + LockoutDuration;
@@ -181,7 +180,7 @@ internal sealed class LoginService(
             return claims.Length == 1 && long.TryParse(claims[0].Value, NumberStyles.None, CultureInfo.InvariantCulture, out value);
         }
 
-        var validId = Read(principal, AccountIdClaim, out id);
+        var validId = Read(principal, AuthClaimTypes.AccountId, out id);
         return Read(principal, TokenVersionClaim, out version) && validId && id > 0;
     }
 

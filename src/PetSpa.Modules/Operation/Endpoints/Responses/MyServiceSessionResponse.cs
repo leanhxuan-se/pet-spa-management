@@ -14,6 +14,7 @@ namespace PetSpa.Modules.Operation.Endpoints.Responses
         DateTime? ExpectedStartAt,
         DateTime? ExpectedFinishAt,
         DateTime? StartedAt,
-        DateTime? FinishedAt
+        DateTime? FinishedAt,
+        SessionCareResponse? Care = null
     );
 }

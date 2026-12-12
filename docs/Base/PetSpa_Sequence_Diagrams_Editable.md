@@ -93,7 +93,7 @@
 
 **Cập nhật một phần.** Mọi thao tác sửa dùng `PATCH` và chỉ gửi trường cần đổi (D-10). Body rỗng hoặc có trường ngoài hợp đồng trả 400. ID tài nguyên nằm trên URL.
 
-**Quyền hiện hành.** Mỗi route dùng một policy có tên: `FrontDesk`/`CustomerManagement` (receptionist, manager) cho khách hàng, thú cưng, booking, phiên, phân công, hóa đơn và tra phòng; `Manager` cho ghi danh mục, ghi phòng và giảm giá; `ManagerOrAdmin` cho nhân viên, ca làm và tài khoản nhân viên; `StaffOnly` cho `/api/me/...`, vào/kết thúc ca và bắt đầu/hoàn tất phiên. Khách chỉ đọc và sửa hồ sơ của chính mình (trừ trạng thái), đọc thú cưng và booking của mình. Admin không dùng nghiệp vụ quầy (D-06).
+**Quyền hiện hành.** Mỗi route dùng một policy có tên: `FrontDesk`/`CustomerManagement` (receptionist, manager) cho khách hàng, thú cưng, booking, phiên, phân công, hóa đơn (gồm giảm giá) và tra phòng; `Manager` cho ghi danh mục và ghi phòng; `ManagerOrAdmin` cho nhân viên, ca làm và tài khoản nhân viên; `StaffOnly` cho `/api/me/...`, vào/kết thúc ca và bắt đầu/hoàn tất phiên. Khách chỉ đọc và sửa hồ sơ của chính mình (trừ trạng thái), đọc thú cưng và booking của mình. Admin không dùng nghiệp vụ quầy (D-06).
 
 **Quyết định thiết kế.** PENDING là chờ tiếp nhận. CONFIRMED ghi nhận khách đã đến. COMPLETED là booking đã hoàn tất dịch vụ và đủ điều kiện lập hóa đơn. PAID là booking đã được thanh toán xong sau BILL-03. Quầy hủy qua BOOK-04. BOOK-06 chỉ tiếp nhận và chốt dịch vụ. Quầy tải các nhóm phiên dịch vụ mỗi 15 giây, nhân viên thăm dò thông báo mỗi 30 giây. Hai chu kỳ là mặc định đề xuất, có thể cấu hình. Tạm dừng khi rời màn hình tương ứng hoặc đăng xuất, bỏ nhịp nếu lệnh trước chưa xong.
 
@@ -1772,23 +1772,23 @@ Gọi cùng BOOK-06. Khi chốt nhóm, quầy gọi PATCH completed thành công
 ### BILL-02 — Áp dụng giảm giá
 
 **Phân loại / API:** Mở rộng / API đã có  
-**Người tham gia:** Quản lý  
+**Người tham gia:** Lễ tân, quản lý  
 **Trang PDF gốc:** 42/46
 
-Quản lý áp dụng số tiền giảm trên hóa đơn UNPAID trước lúc thu tiền. Mức giảm mặc định bằng 0.
+Lễ tân hoặc quản lý áp dụng số tiền giảm trên hóa đơn UNPAID trước lúc thu tiền. Mức giảm mặc định bằng 0.
 
 **Sơ đồ trình tự (Mermaid, có thể chỉnh sửa):**
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant P1 as Quản lý
+    participant P1 as Lễ tân / quản lý
     participant P2 as Client WPF
     participant P3 as Server PetSpa
     participant P4 as PostgreSQL
     P1->>P2: Mở hóa đơn và nhập số tiền giảm
     P2->>P3: PATCH /api/invoices/{id}<br/>{"discountAmount":...}
-    P3->>P3: Kiểm tra quyền quản lý
+    P3->>P3: Kiểm tra quyền lễ tân hoặc quản lý
     P3->>P4: Đọc trạng thái và subtotal hiện tại
     alt UNPAID và mức giảm từ 0 đến subtotal
     P3->>P4: Ghi mức giảm và tính lại totalAmount
@@ -1802,7 +1802,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Route riêng `PUT /api/invoices/{id}/discount` đã gộp vào `PATCH /api/invoices/{id}` (D-10), chỉ dành cho quản lý (policy Manager). Server tính totalAmount = subtotal - discountAmount. Chọn giảm theo số tiền, đúng trường DiscountAmount của model. Đặt lại cùng mức giảm không làm giảm thêm lần nữa.
+Route riêng `PUT /api/invoices/{id}/discount` đã gộp vào `PATCH /api/invoices/{id}` (D-10), dành cho lễ tân và quản lý (policy FrontDesk, D-21). Server tính totalAmount = subtotal - discountAmount. Chọn giảm theo số tiền, đúng trường DiscountAmount của model. Đặt lại cùng mức giảm không làm giảm thêm lần nữa.
 
 ---
 

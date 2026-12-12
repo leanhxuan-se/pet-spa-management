@@ -42,6 +42,10 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancelled_at");
 
+                    b.Property<long?>("CancelledByAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cancelled_by_account_id");
+
                     b.Property<DateTime?>("CheckIn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("check_in");

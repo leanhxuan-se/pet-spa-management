@@ -48,6 +48,7 @@ public static class CustomerEndpoints
 
     // Đọc danh sách hồ sơ khách hàng và chuyển kết quả sang phản hồi HTTP.
     public static async Task<IResult> GetCustomersAsync(
+        string? keyword,
         string? cursor,
         int? pageSize,
         ICustomerService customerService,
@@ -57,7 +58,7 @@ public static class CustomerEndpoints
         if (!CursorPaging.TryReadWindow(cursor, pageSize, out var window, out var errors))
             return ApiProblems.Validation(errors);
 
-        return (await customerService.GetAsync(window, ct)).ToHttpResult();
+        return (await customerService.GetAsync(keyword, window, ct)).ToHttpResult();
     }
 
     // Kiểm tra quyền quản lý hoặc quyền xem hồ sơ của chính mình trước khi đọc khách hàng.

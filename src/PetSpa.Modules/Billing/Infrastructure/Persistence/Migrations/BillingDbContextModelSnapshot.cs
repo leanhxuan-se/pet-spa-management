@@ -154,6 +154,10 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
+                    b.Property<long?>("CollectedByAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("collected_by_account_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");

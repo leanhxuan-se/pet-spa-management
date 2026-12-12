@@ -104,6 +104,29 @@ paths:
         "204": { description: "Đã thu hồi các JWT trước đó của tài khoản." }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/AuthUnavailable" }
+  /api/auth/change-password:
+    post:
+      tags: ["Auth"]
+      summary: "Tự đổi mật khẩu"
+      operationId: ChangeOwnPassword
+      description: "Mọi tài khoản đang đăng nhập (D-22, BR-AUTH-11). Thành công thì thu hồi mọi JWT của tài khoản, kể cả token đang dùng: client phải đăng nhập lại. Sai mật khẩu hiện tại tính vào bộ đếm khóa tạm."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password, maxLength: 128 }
+                newPassword: { type: string, format: password, minLength: 12, maxLength: 128, description: "Phải khác mật khẩu hiện tại." }
+      responses:
+        "204": { description: "Đã đổi mật khẩu." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { description: "Quá giới hạn số lần đổi mật khẩu (10 lần/phút/IP)." }
+        "503": { $ref: "#/components/responses/AuthUnavailable" }
   /api/auth/customers/{customerId}/activation:
     post:
       tags: ["Auth"]
@@ -128,6 +151,55 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/AuthUnavailable" }
+  /api/auth/customers/{customerId}/password-reset:
+    post:
+      tags: ["Auth"]
+      summary: "Cấp mã đặt lại mật khẩu cho khách hàng đã xác minh tại quầy"
+      operationId: IssueCustomerPasswordReset
+      description: "Dành cho receptionist và manager. Khách phải ACTIVE và có tài khoản đang bật. Khách dùng mã qua POST /api/auth/password-reset."
+      parameters:
+        - { name: customerId, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: "Mã dùng một lần, có thời hạn 15 phút."
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [resetToken]
+                properties:
+                  resetToken: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/AuthUnavailable" }
+  /api/auth/password-reset:
+    post:
+      tags: ["Auth"]
+      summary: "Khách đặt mật khẩu mới bằng mã của quầy"
+      operationId: ResetCustomerPassword
+      security: []
+      description: "Thành công thì gỡ khóa tạm và thu hồi mọi JWT cũ của khách. Mọi lý do từ chối mã trả cùng một lỗi 400."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [phone, password, resetToken]
+              properties:
+                phone: { type: string, maxLength: 30 }
+                password: { type: string, format: password, minLength: 12, maxLength: 128 }
+                resetToken: { type: string, minLength: 1, maxLength: 1024 }
+      responses:
+        "204": { description: "Đã đổi mật khẩu." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { description: "Quá giới hạn số lần đặt lại mật khẩu." }
         "503": { $ref: "#/components/responses/AuthUnavailable" }
   /api/auth/staff-accounts:
     post:
@@ -212,7 +284,7 @@ paths:
       tags: ["Khách hàng"]
       summary: "Cập nhật một phần hồ sơ khách hàng"
       operationId: UpdateCustomer
-      description: "Dành cho chủ hồ sơ, receptionist hoặc manager. Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, email null để xóa. Chỉ receptionist và manager được gửi status."
+      description: "Dành cho chủ hồ sơ, receptionist hoặc manager. Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, email null để xóa. Chỉ receptionist và manager được gửi status. Đổi phone cũng đổi số đăng nhập."
       requestBody:
         required: true
         content:
@@ -237,6 +309,7 @@ paths:
       operationId: GetCustomers
       description: "Dành cho receptionist và manager. Khách ACTIVE theo mã tăng dần; trang rỗng trả 200 với items rỗng."
       parameters:
+        - { name: keyword, in: query, schema: { type: string, maxLength: 150 }, description: "Một phần họ tên (không phân biệt hoa thường, có phân biệt dấu) hoặc một phần số điện thoại." }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
       responses:
@@ -297,7 +370,7 @@ paths:
       tags: ["Thú cưng"]
       summary: "Tạo hồ sơ thú cưng"
       operationId: CreatePet
-      description: "Dành cho receptionist và manager. Chỉ receptionist được gửi trường specialNote (kể cả null); manager gửi trường này nhận 403. Chủ lấy từ customerId trên URL và phải ACTIVE; body không nhận customerId."
+      description: "Dành cho receptionist và manager. Trường specialNote (kể cả null) do receptionist và manager ghi (D-22); admin nhận 403 từ route. Chủ lấy từ customerId trên URL và phải ACTIVE; body không nhận customerId."
       requestBody:
         required: true
         content:
@@ -340,7 +413,7 @@ paths:
       tags: ["Thú cưng"]
       summary: "Cập nhật một phần hồ sơ thú cưng và ghi chú chăm sóc"
       operationId: UpdatePet
-      description: "Dành cho receptionist và manager. Chỉ gửi trường cần sửa; trường không gửi giữ nguyên. Ghi chú chăm sóc (BR-CUS-08, OPS-19) sửa qua trường specialNote: chỉ receptionist được gửi trường này (kể cả null); manager gửi trường này nhận 403. Gửi specialNote khi thú cưng đang ACTIVE và vẫn ACTIVE sau khi cập nhật. Gửi null để xóa ghi chú hoặc bỏ qua trường này để giữ nguyên."
+      description: "Dành cho receptionist và manager. Chỉ gửi trường cần sửa; trường không gửi giữ nguyên. Ghi chú chăm sóc (BR-CUS-08, OPS-19) sửa qua trường specialNote: receptionist và manager đều được gửi trường này (kể cả null; D-22); admin, nhân viên, khách nhận 403 từ route. Gửi specialNote khi thú cưng đang ACTIVE và vẫn ACTIVE sau khi cập nhật. Gửi null để xóa ghi chú hoặc bỏ qua trường này để giữ nguyên."
       requestBody:
         required: true
         content:
@@ -801,7 +874,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Invoice" }
         "201":
-          description: "Hóa đơn UNPAID đã tạo."
+          description: "Hóa đơn đã tạo: UNPAID, hoặc PAID nếu tổng phải thu bằng 0."
           headers:
             Location: { schema: { type: string } }
           content:
@@ -833,7 +906,7 @@ paths:
       tags: ["Billing"]
       summary: "Cập nhật hóa đơn (đặt mức giảm giá)"
       operationId: UpdateInvoice
-      description: "Dành cho manager. Hiện chỉ nhận discountAmount. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân."
+      description: "Dành cho receptionist và manager. Hiện chỉ nhận discountAmount. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân. Giảm hết tạm tính thì hóa đơn và lịch hẹn chuyển sang PAID ngay, không có khoản thu."
       requestBody:
         required: true
         content:
@@ -1069,7 +1142,7 @@ paths:
       tags: ["Nhân viên"]
       summary: "Cập nhật một phần hồ sơ nhân viên"
       operationId: UpdateStaff
-      description: "Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, note null để xóa; body rỗng trả 400. Manager quản lý vai trò STAFF và RECEPTIONIST. Admin quản lý mọi vai trò nhân viên. Thay đổi vai trò hoặc trạng thái phải giữ ít nhất một admin có thể đăng nhập."
+      description: "Chỉ gửi trường cần sửa; trường không gửi giữ nguyên, note null để xóa; body rỗng trả 400. Manager quản lý vai trò STAFF và RECEPTIONIST. Admin quản lý mọi vai trò nhân viên. Thay đổi vai trò hoặc trạng thái phải giữ ít nhất một admin có thể đăng nhập. Đổi phone cũng đổi số đăng nhập."
       requestBody:
         required: true
         content:
@@ -1099,7 +1172,7 @@ paths:
       tags: ["Nhân viên"]
       summary: "Tra nhân viên rảnh"
       operationId: GetAvailableStaffs
-      description: "Dành cho receptionist và manager. Xét nhân viên ACTIVE có ca WORKING khi tra hiện tại, hoặc ca SCHEDULED/WORKING bao phủ toàn bộ khoảng yêu cầu, và không giao phân công còn hiệu lực. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
+      description: "Dành cho receptionist và manager. Chỉ liệt kê nhân viên role STAFF (D-22). Xét nhân viên ACTIVE có ca WORKING khi tra hiện tại, hoặc ca SCHEDULED/WORKING bao phủ toàn bộ khoảng yêu cầu, và không giao phân công còn hiệu lực. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
       parameters:
         - $ref: "#/components/parameters/RoomStartTime"
         - $ref: "#/components/parameters/RoomEndTime"
@@ -1113,7 +1186,7 @@ paths:
       tags: ["Nhân viên"]
       summary: "Tra nhân viên bận"
       operationId: GetUnavailableStaffs
-      description: "Dành cho receptionist và manager. Chỉ xét phân công còn hiệu lực của nhân viên ACTIVE trên phiên đang chờ hoặc đang thực hiện. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
+      description: "Dành cho receptionist và manager. Chỉ liệt kê role STAFF (D-22); chỉ xét phân công còn hiệu lực của nhân viên ACTIVE trên phiên đang chờ hoặc đang thực hiện. Bỏ cả hai mốc để tra hiện tại. Danh sách có thể rỗng."
       parameters:
         - $ref: "#/components/parameters/RoomStartTime"
         - $ref: "#/components/parameters/RoomEndTime"
@@ -1159,7 +1232,7 @@ paths:
       tags: ["Ca làm"]
       summary: "Tạo ca làm"
       operationId: CreateStaffShift
-      description: "Dành cho manager và admin. Ca mới là SCHEDULED, nhân viên phải ACTIVE và khung giờ trong ngày phải hợp lệ, không trùng ca."
+      description: "Dành cho manager và admin. Ca mới là SCHEDULED, nhân viên phải ACTIVE và có role STAFF (role khác nhận 409, D-22), khung giờ trong ngày phải hợp lệ, không trùng ca."
       requestBody:
         required: true
         content:
@@ -1183,7 +1256,7 @@ paths:
       tags: ["Ca làm"]
       summary: "Điều chỉnh lịch ca hoặc vào ca/kết thúc ca"
       operationId: UpdateStaffShift
-      description: "Chỉ gửi trường cần sửa. Nhóm lịch ca (shiftDate, startTime, endTime) dành cho manager và admin: chỉ sửa ca SCHEDULED, khoảng giờ mới phải bao phủ các phiên còn hiệu lực được giao dựa vào ca. Nhóm status dành cho nhân viên của ca, manager và admin: WORKING chuyển SCHEDULED sang WORKING (gọi lại giữ mốc bắt đầu); COMPLETED chuyển WORKING sang COMPLETED khi các phiên đang thực hiện đã kết thúc (gọi lại giữ mốc kết thúc). Không gửi hai nhóm trong cùng request (400). Hủy ca dùng DELETE."
+      description: "Chỉ gửi trường cần sửa. Nhóm lịch ca (shiftDate, startTime, endTime) dành cho manager và admin: chỉ sửa ca SCHEDULED, khoảng giờ mới phải bao phủ các phiên còn hiệu lực được giao dựa vào ca. Nhóm status chỉ dành cho nhân viên sở hữu ca (manager, admin và nhân viên khác nhận 403, D-22): WORKING chuyển SCHEDULED sang WORKING (gọi lại giữ mốc bắt đầu); COMPLETED chuyển WORKING sang COMPLETED khi các phiên đang thực hiện đã kết thúc (gọi lại giữ mốc kết thúc). Không gửi hai nhóm trong cùng request (400). Hủy ca dùng DELETE."
       requestBody:
         required: true
         content:
@@ -1270,7 +1343,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Xem chi tiết phiên dịch vụ"
       operationId: GetServiceSessionById
-      description: "Dành cho receptionist, manager hoặc nhân viên có phân công còn hiệu lực trên phiên."
+      description: "Dành cho receptionist, manager hoặc nhân viên có phân công còn hiệu lực trên phiên. Phản hồi có thêm care (tên thú cưng, loài, cân nặng, tên dịch vụ, specialNote), không có tên hay số điện thoại khách (D-22, BR-OPS-17)."
       responses:
         "200": { $ref: "#/components/responses/ServiceSessionDetails" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
@@ -1317,7 +1390,7 @@ paths:
       tags: ["Phân công"]
       summary: "Phân công nhân viên"
       operationId: AssignStaffToSession
-      description: "Dành cho receptionist và manager. Tạo phân công cho phiên WAITING và gửi thông báo ASSIGNED. Nếu nhân viên đã có phân công còn hiệu lực trên phiên, trả phân công hiện tại."
+      description: "Dành cho receptionist và manager. Nhân viên được giao phải ACTIVE và có role STAFF (role khác nhận 409, D-22). Tạo phân công cho phiên WAITING và gửi thông báo ASSIGNED. Nếu nhân viên đã có phân công còn hiệu lực trên phiên, trả phân công hiện tại."
       requestBody:
         required: true
         content:
@@ -1375,7 +1448,7 @@ paths:
       tags: ["Thông báo"]
       summary: "Gửi thông báo nhắc việc"
       operationId: SendAssignmentReminder
-      description: "Dành cho receptionist, manager hoặc nhân viên có phân công còn hiệu lực trên phiên WAITING. Chọn phân công còn hiệu lực để gửi nhắc việc."
+      description: "Dành cho receptionist và manager (D-22); nhân viên, kể cả người được giao, nhận 403. Phiên phải WAITING. Chọn phân công còn hiệu lực để gửi nhắc việc."
       parameters:
         - name: Idempotency-Key
           in: header
@@ -1408,7 +1481,10 @@ paths:
       tags: ["Ca làm"]
       summary: "Xem ca làm của tôi"
       operationId: GetMyStaffShifts
-      description: "Lấy toàn bộ ca làm theo staff_id của tài khoản đang đăng nhập, gồm cả ca đã hủy. Kết quả sắp xếp theo ngày giảm dần, giờ bắt đầu và mã ca tăng dần."
+      description: "Lấy ca làm trong khoảng ngày theo staff_id của tài khoản đang đăng nhập, gồm cả ca đã hủy; ca WORKING luôn có mặt. Kết quả sắp xếp theo ngày giảm dần, giờ bắt đầu và mã ca tăng dần."
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: "Ngày đầu theo giờ Việt Nam. Mặc định 7 ngày trước hôm nay, hoặc 37 ngày trước to." }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "Ngày cuối theo giờ Việt Nam. Mặc định 30 ngày sau hôm nay, hoặc 37 ngày sau from. Khoảng tối đa 92 ngày." }
       responses:
         "200":
           description: "Danh sách ca làm, trả về mảng rỗng nếu chưa có ca."
@@ -1417,6 +1493,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/StaffShift" }
+        "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
   /api/me/service-sessions:
@@ -1424,7 +1501,10 @@ paths:
       tags: ["Công việc cá nhân"]
       summary: "Xem phiên dịch vụ được giao"
       operationId: GetMyServiceSessions
-      description: "Lấy các phiên có phân công còn hiệu lực theo staff_id của tài khoản đang đăng nhập."
+      description: "Lấy các phiên có phân công còn hiệu lực theo staff_id của tài khoản đang đăng nhập, mỗi phiên kèm care chỉ đọc (D-22): mọi phiên WAITING, IN_PROGRESS và phiên COMPLETED có finishedAt trong khoảng ngày."
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date }, description: "Ngày đầu theo giờ Việt Nam. Mặc định 7 ngày trước hôm nay, hoặc 37 ngày trước to." }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "Ngày cuối theo giờ Việt Nam. Mặc định 30 ngày sau hôm nay, hoặc 37 ngày sau from. Khoảng tối đa 92 ngày." }
       responses:
         "200":
           description: "Danh sách phiên được giao."
@@ -1433,15 +1513,64 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/MyServiceSession" }
+        "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
+  /api/me/profile:
+    get:
+      tags: ["Công việc cá nhân"]
+      summary: "Xem hồ sơ của tôi"
+      operationId: GetMyProfile
+      description: "Dành cho nhân viên mọi role (D-22, BR-AUTH-12), theo staff_id của JWT."
+      responses:
+        "200":
+          description: "Hồ sơ của tài khoản đang đăng nhập."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Staff" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/OperationForbidden" }
+        "404": { $ref: "#/components/responses/OperationNotFound" }
+    patch:
+      tags: ["Công việc cá nhân"]
+      summary: "Sửa hồ sơ của tôi"
+      operationId: UpdateMyProfile
+      description: "Chỉ gửi trường cần sửa. Không nhận role, status, position, hiredDate, note (400). Đổi phone đồng bộ số đăng nhập; trùng số nhận 409. Hồ sơ phải ACTIVE."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                fullName: { type: string, minLength: 1, maxLength: 150 }
+                gender: { type: string, enum: [MALE, FEMALE, OTHER, null], nullable: true }
+                dateOfBirth: { type: string, format: date, nullable: true }
+                email: { type: string, format: email, minLength: 1, maxLength: 255 }
+                phone: { type: string, pattern: '^(0|\+84)[35789][0-9]{8}$', example: "0900000001" }
+                avatarUrl: { type: string, nullable: true }
+      responses:
+        "200":
+          description: "Hồ sơ sau khi lưu."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Staff" }
+        "400": { $ref: "#/components/responses/OperationBadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/OperationForbidden" }
+        "404": { $ref: "#/components/responses/OperationNotFound" }
+        "409": { $ref: "#/components/responses/OperationConflict" }
   /api/me/notifications:
     get:
       tags: ["Thông báo"]
       summary: "Xem thông báo của tôi"
       operationId: GetMyNotifications
-      description: "Lấy thông báo và số chưa đọc theo staff_id của tài khoản đang đăng nhập. Nhân viên hỏi lại mỗi 30 giây (OPS-17/21): gửi ETag của lần trước trong If-None-Match để nhận 304 khi không có thay đổi, kể cả trạng thái đã đọc."
+      description: "Lấy một trang thông báo mới nhất và tổng số chưa đọc theo staff_id của tài khoản đang đăng nhập. Nhân viên hỏi lại mỗi 30 giây (OPS-17/21): gửi ETag của lần trước trong If-None-Match để nhận 304 khi không có thay đổi, kể cả trạng thái đã đọc."
       parameters:
+        - { name: cursor, in: query, schema: { type: integer, format: int64, minimum: 1 }, description: "nextCursor của trang trước." }
+        - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "200":
@@ -1453,6 +1582,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/MyNotificationList" }
         "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
   /api/me/notifications/{id}:
@@ -2089,12 +2219,12 @@ components:
       type: object
       required: [fullName, email, phone, position]
       properties:
-        fullName: { type: string, minLength: 1 }
+        fullName: { type: string, minLength: 1, maxLength: 150 }
         gender: { type: string, enum: [MALE, FEMALE, OTHER], default: MALE }
         dateOfBirth: { type: string, format: date, nullable: true }
-        email: { type: string, minLength: 1 }
-        phone: { type: string, minLength: 1, maxLength: 30 }
-        position: { type: string, minLength: 1 }
+        email: { type: string, format: email, minLength: 1, maxLength: 255 }
+        phone: { type: string, pattern: '^(0|\+84)[35789][0-9]{8}$', example: "0900000001" }
+        position: { type: string, minLength: 1, maxLength: 100 }
         role:
           allOf:
             - $ref: "#/components/schemas/StaffRole"
@@ -2109,12 +2239,12 @@ components:
     UpdateStaffRequest:
       type: object
       properties:
-        fullName: { type: string, nullable: true }
+        fullName: { type: string, minLength: 1, maxLength: 150, nullable: true }
         gender: { type: string, enum: [MALE, FEMALE, OTHER, null], nullable: true }
         dateOfBirth: { type: string, format: date, nullable: true }
-        email: { type: string, nullable: true }
-        phone: { type: string, minLength: 1, maxLength: 30, nullable: true }
-        position: { type: string, nullable: true }
+        email: { type: string, format: email, minLength: 1, maxLength: 255, nullable: true }
+        phone: { type: string, pattern: '^(0|\+84)[35789][0-9]{8}$', example: "0900000001", nullable: true }
+        position: { type: string, minLength: 1, maxLength: 100, nullable: true }
         role: { type: string, enum: [STAFF, RECEPTIONIST, MANAGER, ADMIN, null], nullable: true }
         hiredDate: { type: string, format: date, nullable: true }
         avatarUrl: { type: string, nullable: true }
@@ -2203,6 +2333,7 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         assignedStaffIds: { type: array, items: { type: integer, format: int64 } }
+        care: { $ref: "#/components/schemas/SessionCare" }
     CreateServiceSessionGroupRequest:
       type: object
       required: [bookingId, items]
@@ -2262,6 +2393,18 @@ components:
         expectedFinishAt: { type: string, format: date-time, nullable: true }
         startedAt: { type: string, format: date-time, nullable: true }
         finishedAt: { type: string, format: date-time, nullable: true }
+        care: { $ref: "#/components/schemas/SessionCare" }
+    SessionCare:
+      type: object
+      nullable: true
+      description: "Thông tin chăm sóc chỉ đọc cho nhân viên được giao và quầy; không chứa dữ liệu khách hàng. Null ở danh sách quầy và khi không tải được. Quy tắc BR-OPS-17."
+      required: [petName, species, weightKg, serviceName, specialNote]
+      properties:
+        petName: { type: string }
+        species: { type: string }
+        weightKg: { type: number, nullable: true }
+        serviceName: { type: string }
+        specialNote: { type: string, nullable: true }
     AssignStaffRequest:
       type: object
       required: [staffId]
@@ -2301,10 +2444,11 @@ components:
         createdAt: { type: string, format: date-time }
     MyNotificationList:
       type: object
-      required: [unreadCount, items]
+      required: [unreadCount, items, nextCursor]
       properties:
-        unreadCount: { type: integer, format: int32, minimum: 0 }
+        unreadCount: { type: integer, format: int32, minimum: 0, description: "Số chưa đọc trên mọi thông báo, không chỉ trang này." }
         items: { type: array, items: { $ref: "#/components/schemas/StaffNotification" } }
+        nextCursor: { type: integer, format: int64, nullable: true, description: "null khi hết dữ liệu." }
     ValidationProblem:
       description: "Problem kèm lỗi theo từng trường."
       allOf:

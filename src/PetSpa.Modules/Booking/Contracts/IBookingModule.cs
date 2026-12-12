@@ -24,6 +24,10 @@ public interface IBookingModule
     Task<IReadOnlyList<BookingSessionGroup>> GetCurrentSessionGroupsAsync(long afterBookingId, int limit,
         CancellationToken ct);
 
+    // Đọc thú cưng, dịch vụ và ghi chú đặc biệt của các dòng dịch vụ; Operation chỉ trả cho người được phép xem phiên.
+    Task<IReadOnlyList<BookingDetailCareContext>> GetDetailCareContextsAsync(
+        IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct = default);
+
     // Đọc lịch COMPLETED và trả các chi tiết đủ điều kiện tính tiền.
     Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(long bookingId, CancellationToken ct = default);
 

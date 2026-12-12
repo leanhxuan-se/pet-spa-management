@@ -94,32 +94,17 @@ public static class PetEndpoints
     private static async Task<IResult> CreatePetAsync(
         long customerId,
         CreatePetRequest req,
-        ClaimsPrincipal currentUser,
         IPetServices petServices,
         CancellationToken ct)
-    {
-        if (req.HasSpecialNote && !currentUser.IsReceptionist())
-            return SpecialNoteForbidden();
-
-        return (await petServices.CreateAsync(customerId, req, ct)).ToHttpResult(onSuccess: pet =>
+        // Route đã giới hạn cho quầy (lễ tân, quản lý); cả hai đều được ghi specialNote (BR-CUS-08).
+        => (await petServices.CreateAsync(customerId, req, ct)).ToHttpResult(onSuccess: pet =>
             Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
-    }
 
     // Chuyển yêu cầu cập nhật thú cưng sang nghiệp vụ và trả kết quả HTTP.
     private static async Task<IResult> UpdatePetAsync(
         long id,
         UpdatePetRequest req,
-        ClaimsPrincipal currentUser,
         IPetServices petServices,
         CancellationToken ct)
-    {
-        if (req.HasSpecialNote && !currentUser.IsReceptionist())
-            return SpecialNoteForbidden();
-
-        return (await petServices.UpdateAsync(id, req, ct)).ToHttpResult();
-    }
-
-    // Chỉ lễ tân được ghi specialNote trên mọi đường tạo hoặc sửa; từ chối trước khi lưu bất kỳ trường nào (BR-CUS-08).
-    private static IResult SpecialNoteForbidden()
-        => ApiProblems.Forbidden("Chỉ lễ tân được ghi ghi chú đặc biệt của thú cưng.");
+        => (await petServices.UpdateAsync(id, req, ct)).ToHttpResult();
 }

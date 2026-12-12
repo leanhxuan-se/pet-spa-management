@@ -1,6 +1,7 @@
 ﻿// Triển khai các thao tác truy vấn và ghi dữ liệu phiên dịch vụ qua EF Core.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using PetSpa.Modules.Operation.Application;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Domain.Enums;
@@ -55,12 +56,16 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(s => s.Id == id, ct);
         }
 
-        // Truy vấn toàn bộ phiên dịch vụ đang gắn với phân công còn hiệu lực của nhân viên (OPS-11).
-        public async Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(long staffId, CancellationToken ct)
+        // Truy vấn phiên gắn với phân công còn hiệu lực của nhân viên: phiên chưa xong và phiên hoàn tất trong khoảng (OPS-11).
+        public async Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct)
         {
+            var (startUtc, endUtc) = (window.StartUtc, window.EndUtc);
             return await db.StaffAssignments
                 .AsNoTracking()
-                .Where(sa => sa.StaffId == staffId && sa.IsActive)
+                .Where(sa => sa.StaffId == staffId && sa.IsActive
+                    && (sa.ServiceSession.Status == ServiceSessionStatus.WAITING
+                        || sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS
+                        || (sa.ServiceSession.FinishedAt >= startUtc && sa.ServiceSession.FinishedAt < endUtc)))
                 .OrderBy(sa => sa.ServiceSession.ExpectedStartAt == null)
                 .ThenBy(sa => sa.ServiceSession.ExpectedStartAt)
                 .ThenBy(sa => sa.ServiceSessionId)
@@ -75,7 +80,8 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     sa.ServiceSession.ExpectedStartAt,
                     sa.ServiceSession.ExpectedFinishAt,
                     sa.ServiceSession.StartedAt,
-                    sa.ServiceSession.FinishedAt))
+                    sa.ServiceSession.FinishedAt,
+                    null))
                 .ToListAsync(ct);
         }
 

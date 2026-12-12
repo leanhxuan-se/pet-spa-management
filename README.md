@@ -6,7 +6,7 @@ Backend quản lý spa thú cưng, xây dựng bằng ASP.NET Core Minimal APIs,
 
 | Module | Phạm vi | Schema PostgreSQL |
 | --- | --- | --- |
-| Auth | Đăng nhập bằng số điện thoại, JWT, kích hoạt tài khoản khách và quản trị tài khoản nhân viên | `petspa_auth` |
+| Auth | Đăng nhập bằng số điện thoại, JWT, kích hoạt tài khoản và đặt lại mật khẩu cho khách, quản trị tài khoản nhân viên | `petspa_auth` |
 | Customer | Hồ sơ khách hàng, thú cưng và ghi chú chăm sóc | `customer` |
 | Resource | Danh mục, dịch vụ và tùy chọn dịch vụ | `resource` |
 | Booking | Tạo, tra cứu, cập nhật và theo dõi trạng thái lịch hẹn | `booking` |
@@ -153,7 +153,7 @@ Về validation ở server:
 ## Hóa đơn và thanh toán
 
 - Lễ tân hoặc quản lý chốt lịch sang `COMPLETED` rồi gọi `POST /api/invoices` với `bookingId`. Gửi lại yêu cầu trả hóa đơn đang hiệu lực.
-- Quản lý đặt số tiền giảm qua `PATCH /api/invoices/{id}` với `{ "discountAmount": ... }` khi hóa đơn còn `UNPAID`.
+- Lễ tân hoặc quản lý đặt số tiền giảm qua `PATCH /api/invoices/{id}` với `{ "discountAmount": ... }` khi hóa đơn còn `UNPAID`. Hóa đơn có tổng bằng 0 chuyển sang `PAID` ngay mà không cần ghi nhận thanh toán.
 - Lễ tân hoặc quản lý ghi nhận số tiền đã nhận qua `POST /api/invoices/{id}/payments`. Gửi cùng `Idempotency-Key` và nội dung khi cần thử lại. Giao dịch ghi thanh toán đồng thời chuyển hóa đơn và lịch sang `PAID`.
 - Tra cứu theo lịch, trạng thái và thời gian qua `GET /api/invoices`. Chi tiết dòng dịch vụ và khoản thu có tại `GET /api/invoices/{id}`.
 

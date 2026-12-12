@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore PetSpa.slnx
+
+      - name: Build
+        run: dotnet build PetSpa.slnx --configuration Release --no-restore
+
+      - name: Unit tests
+        run: dotnet test --project tests/PetSpa.UnitTests --configuration Release --no-build
+
+      - name: Architecture tests
+        run: dotnet test --project tests/PetSpa.ArchitectureTests --configuration Release --no-build
+  server-tests:
+    needs: quick-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: petspa_test
+          POSTGRES_PASSWORD: petspa_test
+          POSTGRES_DB: petspa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U petspa_test -d petspa_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PETSPA_TEST_CONNECTION: Host=127.0.0.1;Port=5432;Database=petspa_test;Username=petspa_test;Password=petspa_test
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Server tests
+        run: dotnet test --project tests/PetSpa.ServerTests --configuration Release --fail-skips on
