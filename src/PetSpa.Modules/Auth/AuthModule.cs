@@ -17,6 +17,7 @@ using PetSpa.Modules.Auth.Application.Services;
 using PetSpa.Modules.Auth.Endpoints;
 using PetSpa.Modules.Auth.Infrastructure.Configuration;
 using PetSpa.Modules.Auth.Infrastructure.Persistence;
+using PetSpa.Modules.Auth.Infrastructure.Services;
 using PetSpa.Modules.Auth.Infrastructure.Tokens;
 using PetSpa.SharedKernel.Application.Authentication;
 
@@ -35,8 +36,10 @@ public static class AuthModule
         services.AddScoped<LoginService>();
         services.AddScoped<AccountService>();
         services.AddScoped<IStaffAccountGuard>(sp => sp.GetRequiredService<AccountService>());
+        services.AddSingleton<IAccountLoginPhones, AccountLoginPhones>();
         services.AddSingleton<JwtTokenService>();
         services.AddSingleton<ActivationTokens>();
+        services.AddSingleton<PasswordResetTokens>();
         services.AddDataProtection().SetApplicationName("PetSpa");
 
         // Đọc và kiểm tra cấu hình JWT ngay khi ứng dụng khởi động.
@@ -107,6 +110,8 @@ public static class AuthModule
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddPolicy("auth-login", context => LimitByIp(context, 30));
             options.AddPolicy("auth-register", context => LimitByIp(context, 10));
+            // Đổi mật khẩu có hạn mức riêng để không tiêu hao hạn mức đăng nhập của cùng địa chỉ IP.
+            options.AddPolicy("auth-password", context => LimitByIp(context, 10));
         });
 
         return services.AddAuthPolicies();

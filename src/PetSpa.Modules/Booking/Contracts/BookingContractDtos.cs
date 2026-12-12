@@ -25,6 +25,11 @@ public sealed record BookingSessionGroup(long BookingId, BookingStatus Status,
 
 public sealed record BookingSessionDetail(long BookingDetailId, long ServiceOptionId, BookingDetailStatus Status);
 
+// Thông tin chăm sóc của một dòng dịch vụ để nhân viên được giao biết thực hiện việc gì cho thú cưng nào.
+// Không chứa tên hay số điện thoại khách.
+public sealed record BookingDetailCareContext(long BookingDetailId, string PetName, string Species,
+    decimal? WeightKg, string ServiceName, string? SpecialNote);
+
 public sealed record BillableBooking(long BookingId, long CustomerId, BookingStatus Status,
     IReadOnlyList<BillableBookingDetail> Details);
 

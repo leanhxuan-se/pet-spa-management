@@ -18,6 +18,9 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
             {
                 table.HasCheckConstraint("ck_pet_weight_positive", "weight > 0");
                 table.HasCheckConstraint("ck_pet_height_positive", "height > 0");
+                table.HasCheckConstraint("ck_pet_status", "status IN ('ACTIVE', 'INACTIVE')");
+                table.HasCheckConstraint("ck_pet_species", "species IN ('DOG', 'CAT', 'CHICKEN', 'FISH', 'OTHER')");
+                table.HasCheckConstraint("ck_pet_gender", "gender IN ('MALE', 'FEMALE', 'OTHER')");
             });
 
             // 2. Cấu hình khóa chính.

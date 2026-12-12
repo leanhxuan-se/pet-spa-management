@@ -1,3 +1,4 @@
+using PetSpa.Modules.Customer.Application;
 using PetSpa.Modules.Customer.Application.Validators;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
@@ -31,6 +32,16 @@ public sealed class CustomerValidationTests
         Assert.True(validator.Validate(new UpdatePetRequest { SpecialNote = null }).IsValid);
         Assert.False(validator.Validate(new UpdatePetRequest { SpecialNote = new string('x', 1025) }).IsValid);
     }
+
+    [Theory]
+    [InlineData("0901 234.567", "0901234567")]
+    [InlineData("+84 901-234", "0901234")]
+    [InlineData("4567", "4567")]
+    [InlineData("Lan", null)]
+    [InlineData("Lan 2", null)]
+    [InlineData("-", null)]
+    public void Search_keyword_is_a_phone_only_when_it_has_digits_and_separators(string keyword, string? digits)
+        => Assert.Equal(digits, CustomerContact.PhoneSearchDigits(keyword));
 
     [Fact]
     public void Pet_patch_requires_at_least_one_field()

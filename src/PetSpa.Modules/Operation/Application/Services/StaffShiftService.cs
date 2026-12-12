@@ -10,6 +10,7 @@ using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Application.Services
 {
@@ -26,14 +27,20 @@ namespace PetSpa.Modules.Operation.Application.Services
             [nameof(StaffShiftStatus.CANCELLED)] = StaffShiftStatus.CANCELLED,
         };
 
+        // OPS-21: ca của nhân viên đang đăng nhập trong khoảng ngày; ca đang làm luôn có mặt để kết thúc được.
         public async Task<Result<IReadOnlyList<StaffShiftResponse>>> GetMyStaffShiftsAsync(
+            DateOnly? from,
+            DateOnly? to,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
             if (currentUser.GetStaffId() is not { } staffId)
                 return Result<IReadOnlyList<StaffShiftResponse>>.Forbidden("Chỉ tài khoản nhân viên mới có quyền xem ca làm của mình.");
 
-            var shifts = await staffShiftRepository.GetByStaffIdAsync(staffId, ct);
+            if (!PersonalDateWindow.TryRead(from, to, BusinessTime.Today, out var window, out var errors))
+                return Result<IReadOnlyList<StaffShiftResponse>>.ValidationFailed(errors);
+
+            var shifts = await staffShiftRepository.GetByStaffIdAsync(staffId, window, ct);
             return Result<IReadOnlyList<StaffShiftResponse>>.Success(shifts);
         }
 
@@ -133,6 +140,10 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             if (staffInfo.Status != StaffStatus.ACTIVE)
                 return Result<StaffShiftResponse>.UnActive("staffId", "Chỉ có thể tạo ca làm cho nhân viên đang hoạt động (ACTIVE).");
+
+            // Chỉ nhân viên thực hiện dịch vụ (STAFF) mới có ca làm.
+            if (staffInfo.Role != StaffRole.STAFF)
+                return Result<StaffShiftResponse>.Conflict("staffId", "Chỉ nhân viên có vai trò STAFF mới được xếp ca làm.");
 
             // Kiểm tra ca mới không trùng với ca hiện có.
             var hasOverlap = await staffShiftRepository.HasOverlappingShiftAsync(
@@ -253,10 +264,10 @@ namespace PetSpa.Modules.Operation.Application.Services
                 return Result<StaffShiftResponse>.Conflict("Nhân viên đã có ca làm khác trùng khung giờ trong ngày này.");
 
             // Kiểm tra khung giờ mới vẫn bao phủ các phiên đã được giao trong ca cũ.
-            var oldStartUtc = shift.ShiftDate.ToDateTime(shift.StartTime, DateTimeKind.Utc);
-            var oldEndUtc = shift.ShiftDate.ToDateTime(shift.EndTime, DateTimeKind.Utc);
-            var newStartUtc = shiftDate.ToDateTime(startTime, DateTimeKind.Utc);
-            var newEndUtc = shiftDate.ToDateTime(endTime, DateTimeKind.Utc);
+            var oldStartUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.StartTime);
+            var oldEndUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.EndTime);
+            var newStartUtc = BusinessTime.ToUtc(shiftDate, startTime);
+            var newEndUtc = BusinessTime.ToUtc(shiftDate, endTime);
 
             var conflictingSessionIds = await staffShiftRepository.GetConflictingSessionIdsForShiftUpdateAsync(
                 shift.StaffId,
@@ -315,8 +326,8 @@ namespace PetSpa.Modules.Operation.Application.Services
                 return Result<bool>.Conflict("Ca làm đã hoàn tất (COMPLETED), không thể hủy.");
 
             // Kiểm tra ca không còn phiên được phân công trong khung giờ.
-            var shiftStartUtc = shift.ShiftDate.ToDateTime(shift.StartTime, DateTimeKind.Utc);
-            var shiftEndUtc = shift.ShiftDate.ToDateTime(shift.EndTime, DateTimeKind.Utc);
+            var shiftStartUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.StartTime);
+            var shiftEndUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.EndTime);
 
             var hasActiveAssignments = await staffShiftRepository.HasActiveAssignedSessionsInWindowAsync(
                 shift.StaffId,

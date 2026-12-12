@@ -1,0 +1,59 @@
+name: petspa
+
+x-app-env: &app-env
+  ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=petspa;Username=petspa;Password=${POSTGRES_PASSWORD}
+  Jwt__Issuer: PetSpa.Api
+  Jwt__Audience: PetSpa.Client
+  Jwt__SigningKey: ${JWT_SIGNING_KEY:?Thiếu JWT_SIGNING_KEY trong .env}
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: petspa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env}
+      POSTGRES_DB: petspa
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backup:/backup
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U petspa -d petspa"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      target: final
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      # Bật Swagger; đổi thành Production khi triển khai.
+      ASPNETCORE_ENVIRONMENT: Development
+      Logging__LogLevel__Microsoft.AspNetCore: Warning
+    ports:
+      - "127.0.0.1:5052:8080"
+    volumes:
+      - dpkeys:/home/app/.aspnet/DataProtection-Keys
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  dpkeys:

@@ -25,11 +25,19 @@ internal static class AuthEndpoints
             .RequireRateLimiting("auth-register").Produces<CustomerAccountResponse>(201).Produces(400).Produces(409).Produces(429);
         group.MapPost("/login", LoginAsync).WithName("Login").AllowAnonymous()
             .RequireRateLimiting("auth-login").Produces<LoginResponse>().Produces(400).Produces(401).Produces(429);
+        group.MapPost("/password-reset", ResetPasswordAsync).WithName("ResetCustomerPassword").AllowAnonymous()
+            .RequireRateLimiting("auth-register").Produces(204).Produces(400).Produces(429);
         group.MapPost("/logout", LogoutAsync).WithName("Logout").RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount).Produces(204).Produces(401);
+        // Mọi tài khoản đăng nhập tự đổi mật khẩu của mình; thành công thì token hiện tại cũng hết hiệu lực.
+        group.MapPost("/change-password", ChangePasswordAsync).WithName("ChangeOwnPassword")
+            .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount)
+            .RequireRateLimiting("auth-password").Produces(204).Produces(400).Produces(401).Produces(429);
 
         // Đăng ký các tuyến cấp mã kích hoạt và quản trị tài khoản theo quyền.
         group.MapPost("/customers/{customerId:long}/activation", IssueActivationAsync).WithName("IssueCustomerActivation")
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement).Produces<ActivationResponse>().Produces(404);
+        group.MapPost("/customers/{customerId:long}/password-reset", IssuePasswordResetAsync).WithName("IssueCustomerPasswordReset")
+            .RequireAuthorization(AuthorizationPolicies.CustomerManagement).Produces<PasswordResetResponse>().Produces(404);
         group.MapPost("/staff-accounts", CreateStaffAsync).WithName("CreateStaffAccount")
             .RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin).Produces<StaffAccountResponse>(201)
             .Produces(400).Produces(404).Produces(409);
@@ -77,6 +85,29 @@ internal static class AuthEndpoints
     private static async Task<IResult> LogoutAsync(ClaimsPrincipal user, LoginService login, CancellationToken ct) =>
         await login.LogoutAsync(user, ct) ? Results.NoContent() : ApiProblems.Unauthorized("Phiên đăng nhập không còn hiệu lực.");
 
+    // Kiểm tra dữ liệu rồi yêu cầu tài khoản đang đăng nhập đổi mật khẩu của chính mình.
+    private static async Task<IResult> ChangePasswordAsync(
+        ChangePasswordRequest request, HttpContext context, ClaimsPrincipal user, AccountService accounts, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(request.CurrentPassword) || request.CurrentPassword.Length > 4096 ||
+            !ValidNewPassword(request.NewPassword))
+            return ApiProblems.Validation(new Dictionary<string, string[]>
+            {
+                ["newPassword"] = ["Cần mật khẩu hiện tại và mật khẩu mới từ 12 đến 128 ký tự."]
+            });
+
+        context.Response.Headers.CacheControl = "no-store";
+        return await accounts.ChangeOwnPasswordAsync(user, request.CurrentPassword, request.NewPassword!, ct) switch
+        {
+            AccountChangeStatus.Success => Results.NoContent(),
+            AccountChangeStatus.Forbidden => ApiProblems.Unauthorized("Phiên đăng nhập không còn hiệu lực."),
+            _ => ApiProblems.Validation(new Dictionary<string, string[]>
+            {
+                ["currentPassword"] = ["Mật khẩu hiện tại không đúng hoặc mật khẩu mới trùng mật khẩu cũ."]
+            })
+        };
+    }
+
     // Cấp mã kích hoạt theo mã khách hàng và trả mã 404 nếu hồ sơ không đủ điều kiện.
     private static async Task<IResult> IssueActivationAsync(long customerId, HttpContext context, AccountService accounts, CancellationToken ct)
     {
@@ -87,6 +118,38 @@ internal static class AuthEndpoints
         // Trả mã kích hoạt với chỉ thị không lưu bộ nhớ đệm.
         context.Response.Headers.CacheControl = "no-store";
         return Results.Ok(new ActivationResponse(token));
+    }
+
+    // Cấp mã đặt lại mật khẩu cho khách đã được xác minh tại quầy.
+    private static async Task<IResult> IssuePasswordResetAsync(
+        long customerId, HttpContext context, ClaimsPrincipal actor, AccountService accounts, CancellationToken ct)
+    {
+        var token = await accounts.IssuePasswordResetAsync(customerId, actor, ct);
+        if (token is null)
+            return ApiProblems.NotFound("Không tìm thấy tài khoản khách hàng đủ điều kiện đặt lại mật khẩu.");
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(new PasswordResetResponse(token));
+    }
+
+    // Đặt mật khẩu mới bằng mã quầy cấp; mọi lý do từ chối trả cùng một lỗi để không lộ tài khoản có tồn tại hay không.
+    private static async Task<IResult> ResetPasswordAsync(PasswordResetRequest request, AccountService accounts, CancellationToken ct)
+    {
+        if (!ValidNewPassword(request.Password))
+            return ApiProblems.Validation(new Dictionary<string, string[]>
+            {
+                ["password"] = ["Mật khẩu mới phải có từ 12 đến 128 ký tự."]
+            });
+
+        var valid = request.Phone is { Length: <= 30 } && AccountPhone.IsVietnameseMobile(request.Phone) &&
+            request.ResetToken is { Length: > 0 and <= 1024 } &&
+            await accounts.ResetCustomerPasswordAsync(
+                AccountPhone.Normalize(request.Phone), request.Password!, request.ResetToken, ct) == AccountChangeStatus.Success;
+        return valid
+            ? Results.NoContent()
+            : ApiProblems.Validation(new Dictionary<string, string[]>
+            {
+                ["resetToken"] = ["Không thể đặt lại mật khẩu với thông tin đã cung cấp."]
+            });
     }
 
     // Kiểm tra mã và mật khẩu rồi gửi yêu cầu tạo tài khoản nhân viên.
@@ -148,7 +211,14 @@ internal static class AuthEndpoints
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record UpdateStaffAccountRequest(string? Password, bool? IsEnabled);
 
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record ChangePasswordRequest(string? CurrentPassword, string? NewPassword);
+
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record PasswordResetRequest(string? Phone, string? Password, string? ResetToken);
+
     private sealed record ActivationResponse(string ActivationToken);
+    private sealed record PasswordResetResponse(string ResetToken);
     private sealed record CustomerAccountResponse(long CustomerId);
     private sealed record StaffAccountResponse(long StaffId);
 }

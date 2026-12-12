@@ -1,6 +1,7 @@
 // Xử lý tra cứu và cập nhật hồ sơ khách hàng.
 using Mapster;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using PetSpa.Modules.Customer.Application.Abstractions;
 using PetSpa.Modules.Customer.Domain.Enums;
@@ -9,6 +10,7 @@ using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.Modules.Customer.Infrastructure.Persistence;
 using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
 using PetSpa.SharedKernel.Application.Abstractions;
+using PetSpa.SharedKernel.Application.Authentication;
 using CustomerTable = PetSpa.Modules.Customer.Domain.Entities.Customer;
 using PetSpa.SharedKernel.Domain;
 using PetSpa.SharedKernel.Http;
@@ -16,13 +18,26 @@ using PetSpa.SharedKernel.Http;
 namespace PetSpa.Modules.Customer.Application.Services;
 
 internal sealed class CustomerService(
-    CustomerDbContext db) : ICustomerService
+    CustomerDbContext db, IAccountLoginPhones loginPhones) : ICustomerService
 {
-    // Đọc danh sách hồ sơ khách hàng và chuyển sang dữ liệu phản hồi.
-    public async Task<Result<CursorPage<CustomerResponse>>> GetAsync(PageWindow window, CancellationToken ct)
+    // Đọc khách hàng ACTIVE; keyword khớp một phần họ tên (không phân biệt hoa thường) hoặc một phần số điện thoại.
+    public async Task<Result<CursorPage<CustomerResponse>>> GetAsync(string? keyword, PageWindow window, CancellationToken ct)
     {
-        var customers = await db.Customers.AsNoTracking()
-            .Where(x => x.Status == CustomerStatus.ACTIVE)
+        var query = db.Customers.AsNoTracking().Where(x => x.Status == CustomerStatus.ACTIVE);
+        if (!string.IsNullOrWhiteSpace(keyword))
+        {
+            var name = keyword.Trim().Normalize();
+            if (name.Length > CustomerContact.FullNameMaxLength || name.Contains('\0'))
+                return Result<CursorPage<CustomerResponse>>.BadRequest("keyword",
+                    $"Từ khóa phải là văn bản hợp lệ tối đa {CustomerContact.FullNameMaxLength} ký tự.");
+
+            var namePattern = $"%{name.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+            query = CustomerContact.PhoneSearchDigits(name) is { } digits
+                ? query.Where(x => x.Phone.Contains(digits) || EF.Functions.ILike(x.FullName, namePattern, "\\"))
+                : query.Where(x => EF.Functions.ILike(x.FullName, namePattern, "\\"));
+        }
+
+        var customers = await query
             .OrderBy(x => x.Id)
             .Skip(window.Skip).Take(window.Take)
             .ProjectToType<CustomerResponse>()
@@ -66,6 +81,8 @@ internal sealed class CustomerService(
     // Cập nhật các trường được gửi và làm mới dấu quyền nếu trạng thái đổi.
     public async Task<Result<CustomerResponse>> UpdateAsync(long id, UpdateCustomerRequest req, CancellationToken ct)
     {
+        // Hồ sơ và số đăng nhập được ghi trong cùng một giao dịch.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Đọc hồ sơ khách hàng cùng danh sách thú cưng.
         var customer = await db.Customers.Include(x => x.Pets).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (customer is null)
@@ -89,7 +106,16 @@ internal sealed class CustomerService(
         // Ghi thời điểm sửa rồi lưu hồ sơ.
         customer.UpdatedAt = DateTime.UtcNow;
 
-        return await SaveAsync(customer, ct);
+        var saved = await SaveAsync(customer, ct);
+        if (saved.Status != ResultStatus.Success)
+            return saved;
+        // D-17: khách đăng nhập bằng số điện thoại hồ sơ nên số đăng nhập phải đổi theo.
+        if (req.Phone is not null &&
+            !await loginPhones.TryChangeForCustomerAsync(id, customer.Phone, transaction.GetDbTransaction(), ct))
+            return Result<CustomerResponse>.Duplicate("phone", "Số điện thoại đang là số đăng nhập của tài khoản khác.");
+
+        await transaction.CommitAsync(ct);
+        return saved;
     }
 
     // Lưu hồ sơ, ánh xạ phản hồi và xử lý lỗi trùng thông tin liên hệ.

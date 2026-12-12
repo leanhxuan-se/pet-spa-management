@@ -71,6 +71,12 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .HasColumnName("revoked_at")
                 .HasColumnType("timestamp with time zone");
 
+            Builder.Property(x => x.AssignedByAccountId)
+                .HasColumnName("assigned_by_account_id");
+
+            Builder.Property(x => x.RevokedByAccountId)
+                .HasColumnName("revoked_by_account_id");
+
             Builder.Property(x => x.ReplacedByAssignmentId)
                 .HasColumnName("replaced_by_assignment_id")
                 .HasColumnType("bigint");

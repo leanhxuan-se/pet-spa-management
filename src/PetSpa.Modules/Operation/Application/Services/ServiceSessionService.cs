@@ -10,6 +10,7 @@ using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Application.Services
 {
@@ -45,8 +46,24 @@ namespace PetSpa.Modules.Operation.Application.Services
                     return Result<ServiceSessionResponse>.Forbidden("Đã thu hồi phân công hoặc bạn không có quyền truy cập phiên dịch vụ này.");
             }
 
+            // 4. Kèm thông tin chăm sóc (thú cưng, dịch vụ, ghi chú) cho người đã qua kiểm tra quyền ở trên.
+            var care = await LoadCareAsync([session.BookingDetailId], ct);
             var activeStaffIds = GetActiveStaffIds(session);
-            return Result<ServiceSessionResponse>.Success(ToResponse(session, session.Room?.RoomName ?? string.Empty, activeStaffIds));
+            return Result<ServiceSessionResponse>.Success(
+                ToResponse(session, session.Room?.RoomName ?? string.Empty, activeStaffIds) with
+                {
+                    Care = care.GetValueOrDefault(session.BookingDetailId)
+                });
+        }
+
+        // Đọc thông tin chăm sóc theo mã dòng dịch vụ; dòng không đọc được thì bỏ qua thay vì làm hỏng phiên.
+        private async Task<Dictionary<long, SessionCareResponse>> LoadCareAsync(
+            IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct)
+        {
+            var contexts = await booking.GetDetailCareContextsAsync(bookingDetailIds, ct);
+            return contexts.ToDictionary(
+                c => c.BookingDetailId,
+                c => new SessionCareResponse(c.PetName, c.Species, c.WeightKg, c.ServiceName, c.SpecialNote));
         }
 
         // PATCH phiên: điều phối phòng/giờ (OPS-06A) hoặc chuyển trạng thái bắt đầu/hoàn tất (OPS-08).
@@ -159,8 +176,8 @@ namespace PetSpa.Modules.Operation.Application.Services
                         $"Nhân viên đã phân công không còn hoạt động: {string.Join(", ", inactiveStaff.Select(st => st.FullName))}.");
                 }
 
-                var startDate = DateOnly.FromDateTime(startUtc);
-                var endDate = DateOnly.FromDateTime(endUtc);
+                var startDate = BusinessTime.DateOf(startUtc);
+                var endDate = BusinessTime.DateOf(endUtc);
                 if (startDate != endDate)
                 {
                     return Result<ServiceSessionResponse>.Conflict(
@@ -170,8 +187,8 @@ namespace PetSpa.Modules.Operation.Application.Services
                 var coveringStaffIds = await serviceSessionRepository.GetStaffIdsWithCoveringShiftAsync(
                     assignedStaffIds,
                     startDate,
-                    TimeOnly.FromDateTime(startUtc),
-                    TimeOnly.FromDateTime(endUtc),
+                    BusinessTime.TimeOf(startUtc),
+                    BusinessTime.TimeOf(endUtc),
                     ct);
                 var missingShiftStaff = assignedStaff.Where(st => !coveringStaffIds.Contains(st.Id)).ToList();
                 if (missingShiftStaff.Count > 0)
@@ -264,6 +281,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     {
                         assignment.IsActive = false;
                         assignment.RevokedAt = now;
+                        assignment.RevokedByAccountId = currentUser.GetAccountId();
                     }
                 }
 
@@ -289,15 +307,28 @@ namespace PetSpa.Modules.Operation.Application.Services
         }
 
         // OPS-11: Lấy danh sách các phiên dịch vụ có phân công còn hiệu lực của nhân viên đang đăng nhập.
+        // Phiên chưa xong luôn có mặt; phiên đã hoàn tất chỉ lấy trong khoảng ngày.
         public async Task<Result<IReadOnlyList<MyServiceSessionResponse>>> GetMyAssignedSessionsAsync(
+            DateOnly? from,
+            DateOnly? to,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
             if (!currentUser.HasStaffRole() || currentUser.GetStaffId() is not { } staffId)
                 return Result<IReadOnlyList<MyServiceSessionResponse>>.Forbidden("Chỉ tài khoản nhân viên mới có quyền xem danh sách công việc được giao.");
 
-            var sessions = await serviceSessionRepository.GetActiveAssignedSessionsByStaffIdAsync(staffId, ct);
-            return Result<IReadOnlyList<MyServiceSessionResponse>>.Success(sessions);
+            if (!PersonalDateWindow.TryRead(from, to, BusinessTime.Today, out var window, out var errors))
+                return Result<IReadOnlyList<MyServiceSessionResponse>>.ValidationFailed(errors);
+
+            var sessions = await serviceSessionRepository.GetActiveAssignedSessionsByStaffIdAsync(staffId, window, ct);
+            if (sessions.Count == 0)
+                return Result<IReadOnlyList<MyServiceSessionResponse>>.Success(sessions);
+
+            // Chỉ phiên của chính nhân viên (đã lọc theo phân công hiệu lực) mới được kèm thông tin chăm sóc.
+            var care = await LoadCareAsync(sessions.Select(s => s.BookingDetailId).Distinct().ToArray(), ct);
+            IReadOnlyList<MyServiceSessionResponse> enriched = sessions
+                .Select(s => s with { Care = care.GetValueOrDefault(s.BookingDetailId) }).ToArray();
+            return Result<IReadOnlyList<MyServiceSessionResponse>>.Success(enriched);
         }
 
         // Lấy và sắp xếp mã nhân viên của các phân công còn hiệu lực.

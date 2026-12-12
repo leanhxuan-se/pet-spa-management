@@ -7,6 +7,7 @@ using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Application.Services
 {
@@ -62,7 +63,8 @@ namespace PetSpa.Modules.Operation.Application.Services
                     ServiceSessionId = session.Id,
                     StaffId = staff!.Id,
                     IsActive = true,
-                    AssignedAt = DateTime.UtcNow
+                    AssignedAt = DateTime.UtcNow,
+                    AssignedByAccountId = currentUser.GetAccountId()
                 };
 
                 await assignmentRepository.AddAsync(assignment, token);
@@ -144,7 +146,8 @@ namespace PetSpa.Modules.Operation.Application.Services
                     ServiceSessionId = session.Id,
                     StaffId = newStaff!.Id,
                     IsActive = true,
-                    AssignedAt = now
+                    AssignedAt = now,
+                    AssignedByAccountId = currentUser.GetAccountId()
                 };
 
                 await assignmentRepository.AddAsync(newAssignment, token);
@@ -152,6 +155,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 
                 oldAssignment.IsActive = false;
                 oldAssignment.RevokedAt = now;
+                oldAssignment.RevokedByAccountId = currentUser.GetAccountId();
                 oldAssignment.ReplacedByAssignmentId = newAssignment.Id;
                 await assignmentRepository.SaveChangesAsync(token);
 
@@ -208,6 +212,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 // 6. Vô hiệu hóa phân công (soft cancel) để giữ lịch sử ai từng được giao và giải phóng nhân viên.
                 assignment.IsActive = false;
                 assignment.RevokedAt = DateTime.UtcNow;
+                assignment.RevokedByAccountId = currentUser.GetAccountId();
                 await assignmentRepository.SaveChangesAsync(ct);
 
                 return Result<bool>.NoContent();
@@ -249,9 +254,16 @@ namespace PetSpa.Modules.Operation.Application.Services
                     $"Nhân viên '{staff.FullName}' hiện không ở trạng thái hoạt động ({staff.Status})."));
             }
 
-            // Yêu cầu khung giờ nằm trong cùng một ngày UTC.
-            var startDate = DateOnly.FromDateTime(startUtc);
-            var endDate = DateOnly.FromDateTime(endUtc);
+            // Chỉ nhân viên thực hiện dịch vụ (STAFF) mới nhận phân công.
+            if (staff.Role != StaffRole.STAFF)
+            {
+                return (null, Result<StaffAssignmentResponse>.Conflict(
+                    $"'{staff.FullName}' không có vai trò STAFF nên không thể nhận phân công."));
+            }
+
+            // Yêu cầu khung giờ nằm trong cùng một ngày nghiệp vụ (giờ Việt Nam).
+            var startDate = BusinessTime.DateOf(startUtc);
+            var endDate = BusinessTime.DateOf(endUtc);
             if (startDate != endDate)
             {
                 return (null, Result<StaffAssignmentResponse>.Conflict(
@@ -262,8 +274,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             var hasShift = await assignmentRepository.HasCoveringShiftAsync(
                 staff.Id,
                 startDate,
-                TimeOnly.FromDateTime(startUtc),
-                TimeOnly.FromDateTime(endUtc),
+                BusinessTime.TimeOf(startUtc),
+                BusinessTime.TimeOf(endUtc),
                 ct);
             if (!hasShift)
             {

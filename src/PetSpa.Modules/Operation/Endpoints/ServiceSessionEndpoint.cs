@@ -42,7 +42,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization(AuthorizationPolicies.FrontDesk);
 
             // Đăng ký tuyến gửi nhắc việc cho nhân viên.
-            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization(AuthorizationPolicies.FrontDesk);
 
             return app;
         }

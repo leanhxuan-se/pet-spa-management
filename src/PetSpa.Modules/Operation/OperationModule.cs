@@ -1,4 +1,5 @@
 // Đăng ký cơ sở dữ liệu và các thành phần của module vận hành.
+using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Operation.Infrastructure.Persistence;
@@ -8,6 +9,7 @@ using PetSpa.Modules.Operation.Endpoints;
 using PetSpa.Modules.Operation.Application.Abstractions;
 
 using PetSpa.Modules.Operation.Application.Services;
+using PetSpa.Modules.Operation.Application.Validators;
 using PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories;
 using PetSpa.Modules.Operation.Infrastructure.Services;
 using PetSpa.SharedKernel.Application.Authentication;
@@ -30,6 +32,7 @@ public static class OperationModule
             });
         });
 
+        services.AddValidatorsFromAssemblyContaining<CreateStaffRequestValidator>(includeInternalTypes: true);
         // Đăng ký repository, dịch vụ hoặc hợp đồng nghiệp vụ vào bộ chứa phụ thuộc.
         services.AddScoped<IStaffRepository, StaffRepository>();
         services.AddScoped<IStaffShiftRepository, StaffShiftRepository>();

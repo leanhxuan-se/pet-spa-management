@@ -109,7 +109,7 @@ Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các b
 | RES-01–02, BOOK-01–07 | Quản lý và lọc danh mục, giữ đơn giá lúc đặt, đổi dịch vụ, sửa lịch, hủy, chốt, tìm và phân trang. |
 | OPS-01–22 | Phòng, nhân viên, ca làm, khả dụng, bàn giao phiên, phân công, thông báo, thực hiện dịch vụ và theo dõi nhóm. Ca OPS-19 báo chênh lệch nếu tài khoản STAFF ghi được ghi chú chăm sóc. |
 | BILL-01 | Dòng hoàn thành theo giá đã lưu, snapshot sau khi đổi danh mục, từ chối lịch thiếu dữ liệu, một hóa đơn hiệu lực khi tạo đồng thời, tạo lại sau khi hóa đơn cũ bị hủy. |
-| BILL-02 | Quyền quản lý, biên số tiền, tổng sau giảm, gọi lại và hóa đơn đã đóng. |
+| BILL-02 | Quyền lễ tân và quản lý, biên số tiền, tổng sau giảm, gọi lại và hóa đơn đã đóng. |
 | BILL-03 | Ghi tiền mặt và chuyển khoản, xác thực số tiền, khóa chống lặp, mã giao dịch trùng, rollback khi Booking từ chối hoặc lỗi tạm thời, rồi thử lại. |
 | BILL-04 | Quyền tra cứu, bộ lọc thời gian/trạng thái/booking, phân trang, kết quả rỗng và chi tiết có dữ liệu in. |
 | E2E-01 | Từ tiếp nhận lịch và phân công nhân viên đến biên nhận với cả hóa đơn và lịch ở trạng thái PAID. |

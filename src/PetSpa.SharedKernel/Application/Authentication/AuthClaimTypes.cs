@@ -8,4 +8,5 @@ public static class AuthClaimTypes
     public const string AccountType = "account_type";
     public const string CustomerId = "customer_id";
     public const string StaffId = "staff_id";
+    public const string AccountId = "account_id";
 }

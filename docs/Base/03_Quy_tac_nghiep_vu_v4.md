@@ -5,8 +5,8 @@
 | **Mã tài liệu** | PETSPA-BR-03 |
 | **Phiên bản** | 4.0 (thay bản 3.0 ngày 19/11/2026) |
 | **Ngày cập nhật** | 09/12/2026 |
-| **Phạm vi** | 6 module (Auth + 5 module nghiệp vụ), 47 luồng trong `UseCase_v4.md` |
-| **Nguồn đối chiếu** | Service/endpoint trên nhánh `fixing`, `openapi.yaml`, `docs/decisions.md` (D-01 → D-10) |
+| **Phạm vi** | 6 module (Auth + 5 module nghiệp vụ), 48 luồng trong `UseCase_v4.md` |
+| **Nguồn đối chiếu** | Service/endpoint trên nhánh `fixing`, `openapi.yaml`, `docs/decisions.md` (D-01 → D-10, D-22) |
 | **Nhóm thực hiện** | Lê Anh Xuân · Đỗ Hoàng Huy · Bùi Phạm Hồng Kha |
 
 > Bản này mô tả quy tắc **server đang thực thi**. Mã quy tắc giữ nguyên bản 3.0 để tra ngược; quy tắc đổi nội dung gắn **[Đổi]**, quy tắc mới gắn **[Mới]**. Quy tắc bắt buộc luôn thực thi ở server; ẩn nút trên WPF chỉ hỗ trợ trải nghiệm.
@@ -39,6 +39,9 @@
 | BR-AUTH-07 **[Mới, D-03]** | Quầy cấp mã kích hoạt cho khách (`POST /api/auth/customers/{customerId}/activation`), mã gắn với mã khách và số điện thoại, hiệu lực 15 phút. Khách tự đặt mật khẩu qua `POST /api/auth/register`. Quầy không biết mật khẩu khách. | Auth |
 | BR-AUTH-08 **[Mới]** | Tài khoản nhân sự do quản lý/admin cấp (`POST /api/auth/staff-accounts`) và đổi mật khẩu/bật/tắt (`PATCH /api/auth/staff-accounts/{staffId}`). Quản lý chỉ quản lý được role STAFF và RECEPTIONIST; admin quản lý mọi role. Luôn giữ ít nhất một admin ACTIVE có thể đăng nhập. | Auth + Operation |
 | BR-AUTH-09 | WPF gửi Bearer; 401 → quay lại đăng nhập; 403 → báo thiếu quyền. | WPF |
+| BR-AUTH-10 **[Mới, D-20]** | Khách quên mật khẩu: quầy xác minh rồi cấp mã (`POST /api/auth/customers/{customerId}/password-reset`), hiệu lực 15 phút, dùng một lần. Khách tự đặt mật khẩu mới qua `POST /api/auth/password-reset` (10 lần/phút/IP); thành công thì gỡ khóa tạm và thu hồi mọi phiên cũ. | Auth |
+| BR-AUTH-11 **[Mới, D-22]** | Mọi tài khoản đang đăng nhập (khách và nhân sự) tự đổi mật khẩu của mình qua `POST /api/auth/change-password` `{ currentPassword, newPassword }` (mật khẩu mới 12–128 ký tự, khác mật khẩu cũ; 10 lần/phút/IP, hạn mức riêng với đăng nhập). Sai mật khẩu hiện tại → 400 và tính vào bộ đếm sai đăng nhập. Thành công → 204 và mọi token cũ, kể cả token đang dùng, hết hiệu lực nên client đăng nhập lại. Quản lý/admin không cần đặt hộ mật khẩu khi người dùng còn nhớ mật khẩu cũ. | Auth |
+| BR-AUTH-12 **[Mới, D-22]** | Mọi tài khoản nhân sự xem hồ sơ của mình qua `GET /api/me/profile` và sửa qua `PATCH /api/me/profile` với `fullName`, `gender`, `dateOfBirth`, `email`, `phone`, `avatarUrl`. Không sửa được `role`, `status`, `position`, `hiredDate`, `note` (trường ngoài hợp đồng → 400); các trường này chỉ quản lý/admin đổi qua `PATCH /api/staff/{id}`. Đổi `phone` thì số đăng nhập đổi theo (D-17); số của tài khoản khác → 409. | Operation |
 
 ## 3. CUSTOMER — Khách hàng và thú cưng
 
@@ -46,12 +49,12 @@
 |---|---|---|
 | BR-CUS-01 **[Đổi, D-03]** | Tạo khách cần họ tên và số điện thoại hợp lệ (chuẩn hóa trước khi so trùng). **Không** nhập mật khẩu khi tạo hồ sơ; tài khoản đăng nhập tạo qua BR-AUTH-07. Số trùng trả 409. | Customer + DB UNIQUE |
 | BR-CUS-02 | Email nếu có phải hợp lệ và không trùng; PATCH gửi `email: null` để xóa. | Validation + DB |
-| BR-CUS-03 | Khách mới ACTIVE. Chuyển ACTIVE/INACTIVE qua `PATCH /api/customers/{id}` (chỉ quầy); không xóa hồ sơ. Đổi trạng thái làm mới `access_stamp`. | Customer |
+| BR-CUS-03 | Khách mới ACTIVE. Chuyển ACTIVE/INACTIVE qua `PATCH /api/customers/{id}` (chỉ quầy); không xóa hồ sơ. Đổi trạng thái làm mới `access_stamp`. Đổi `phone` thì số đăng nhập đổi theo trong cùng giao dịch; số của tài khoản khác → 409 (D-17). | Customer |
 | BR-CUS-04 | Thú cưng tạo dưới `/api/customers/{customerId}/pets`; khách phải tồn tại và ACTIVE (khóa hồ sơ chủ khi ghi). Không đổi chủ của thú cưng. | Customer |
 | BR-CUS-05 | Thú cưng cần `name`, `species` (DOG, CAT, CHICKEN, FISH, OTHER); weight/height > 0 nếu có; ngày sinh không ở tương lai. | Validator + DB CHECK |
-| BR-CUS-06 **[Đổi]** | Khách chỉ đọc và sửa hồ sơ của chính mình, **không** sửa `status`; chỉ đọc thú cưng của mình, không tạo/sửa thú cưng. Quầy (lễ tân, quản lý) xem, tạo, sửa khách và thú cưng. | Endpoint + policy |
+| BR-CUS-06 **[Đổi]** | Khách chỉ đọc và sửa hồ sơ của chính mình, **không** sửa `status`; chỉ đọc thú cưng của mình, không tạo/sửa thú cưng. Quầy (lễ tân, quản lý) xem, tạo, sửa khách và thú cưng. Quầy tìm khách ACTIVE bằng `GET /api/customers?keyword=` theo một phần tên hoặc số điện thoại (D-19). | Endpoint + policy |
 | BR-CUS-07 | Khách hoặc thú cưng INACTIVE không được dùng cho booking mới. | Customer contract |
-| BR-CUS-08 **[Đổi, D-06]** | Chỉ **lễ tân** ghi `specialNote`, trên mọi đường (tạo và PATCH thú cưng). Body có trường này mà người gọi không phải lễ tân → 403 trước khi ghi bất kỳ trường nào, kể cả giá trị `null`. Quản lý vẫn sửa các trường khác. Không ghi `specialNote` cho thú cưng INACTIVE. | Pet endpoint + service |
+| BR-CUS-08 **[Đổi, D-06, D-22]** | **Lễ tân và quản lý** (quầy) ghi `specialNote`, trên mọi đường (tạo và PATCH thú cưng). Nhân viên, khách và admin không gọi được route ghi thú cưng → 403 trước khi ghi bất kỳ trường nào. Không ghi `specialNote` cho thú cưng INACTIVE. Nhân viên được giao phiên chỉ **đọc** ghi chú qua phiên của mình (BR-OPS-17). | Pet endpoint + service |
 
 ## 4. RESOURCE — Danh mục, dịch vụ, tùy chọn
 
@@ -88,20 +91,21 @@
 |---|---|---|
 | BR-OPS-01 | Tra phòng (`/api/rooms/available`, `/unavailable`) theo thời điểm server hoặc theo khoảng `startTime`–`endTime` (phải gửi đủ cả hai, start < end). Phòng khả dụng: AVAILABLE và không có phiên WAITING/IN_PROGRESS giao nhau; hai khoảng chỉ chạm điểm cuối không tính trùng. | Operation query |
 | BR-OPS-02 | Tra nhân viên rảnh/bận: tra hiện tại xét ca WORKING; tra khoảng xét ca SCHEDULED hoặc WORKING bao phủ trọn khoảng. Phân công còn hiệu lực giao nhau làm nhân viên bận. | Operation query |
-| BR-OPS-03 **[Đổi]** | Ca thuộc một ngày, `end_time > start_time`, chỉ lập cho nhân viên ACTIVE, không trùng ca khác cùng ngày. Sửa lịch ca chỉ khi SCHEDULED và lịch mới vẫn phải bao phủ các phiên đã phân công. Hủy chỉ ca SCHEDULED không còn phân công trong khung giờ; ca WORKING/COMPLETED không hủy được. | Operation (OPS-05/06/07) |
+| BR-OPS-03 **[Đổi, D-22]** | Ca thuộc một ngày, `end_time > start_time`, chỉ lập cho nhân viên ACTIVE **có role STAFF** (lễ tân, quản lý, admin không có ca → 409), không trùng ca khác cùng ngày. Sửa lịch ca chỉ khi SCHEDULED và lịch mới vẫn phải bao phủ các phiên đã phân công. Hủy chỉ ca SCHEDULED không còn phân công trong khung giờ; ca WORKING/COMPLETED không hủy được. | Operation (OPS-05/06/07) |
 | BR-OPS-04 **[Đổi]** | OPS-11 gửi `bookingId` + `items[]` (`bookingDetailId`, `roomId`, `expectedStartAt`, `expectedFinishAt`), không trùng dòng, start < finish. Booking contract khóa booking CONFIRMED và trả tập dòng; tập gửi lên phải **đúng và đủ**. Phòng phải AVAILABLE, không trùng giờ (kể cả giữa các dòng trong cùng nhóm). Ghi phiên WAITING + `sessions_created_at` + `handed_off_detail_ids` trong một giao dịch. Gửi lại đúng nhóm đã bàn giao → trả nhóm cũ. | Operation + Booking contract |
 | BR-OPS-05 **[Đổi, D-10]** | `PATCH /api/service-sessions/{id}` với `roomId`/`expectedStartAt`/`expectedFinishAt` (quầy): chỉ khi WAITING; kiểm tra lại phòng và mọi nhân viên đang được giao (ca bao phủ, không trùng). `DELETE` (quầy): chỉ phiên WAITING; thu hồi mọi phân công, đồng bộ dòng booking CANCELLED cùng giao dịch. Không gửi chung trường lịch với `status` (400). | Operation + Booking contract |
-| BR-OPS-06 **[Đổi]** | Phân công (quầy): phiên WAITING, có đủ giờ dự kiến **nằm trong cùng một ngày UTC**; nhân viên ACTIVE, có ca SCHEDULED/WORKING bao phủ trọn khoảng, không có phân công hiệu lực trùng giờ. Ghi phân công + thông báo ASSIGNED trong một giao dịch. Giao lại đúng người đang giữ → 200, không tạo thông báo mới. | Operation |
+| BR-OPS-06 **[Đổi, D-22]** | Phân công (quầy): phiên WAITING, có đủ giờ dự kiến **nằm trong cùng một ngày UTC**; nhân viên ACTIVE **role STAFF** (role khác → 409), có ca SCHEDULED/WORKING bao phủ trọn khoảng, không có phân công hiệu lực trùng giờ. Ghi phân công + thông báo ASSIGNED trong một giao dịch. Giao lại đúng người đang giữ → 200, không tạo thông báo mới. | Operation |
 | BR-OPS-07 **[Đổi]** | Đổi người (`PATCH .../assignments/{assignmentId}` với `staffId`): phiên WAITING, phân công cũ còn hiệu lực, người mới đủ điều kiện như BR-OPS-06 và chưa có phân công khác trên phiên. Thu hồi bản cũ (`is_active=false`, `revoked_at`, `replaced_by_assignment_id`), tạo bản mới + thông báo REASSIGNED. Chọn đúng người hiện tại → 200 không ghi. Thu hồi (`DELETE`): phiên WAITING; đã thu hồi → 204. | Operation |
 | BR-OPS-08 **[Đổi, D-10]** | Bắt đầu: `PATCH` `status=IN_PROGRESS` bởi nhân viên có phân công hiệu lực; phiên WAITING; phòng AVAILABLE và không có phiên khác đang chạy trong phòng. Ghi `started_at` một lần, dòng booking → WORKING. Lặp lại → 200 trả mốc đã ghi. | Operation + Booking contract |
 | BR-OPS-09 | Hoàn tất: `status=COMPLETED` bởi nhân viên có phân công hiệu lực; phiên IN_PROGRESS. Ghi `finished_at`, đồng bộ dòng COMPLETED cùng giao dịch; đồng bộ thất bại → hoàn tác. Booking vẫn CONFIRMED. | Operation + Booking contract |
-| BR-OPS-10 **[Đổi, D-10]** | Vào/kết thúc ca: `PATCH /api/staff-shifts/{id}` với `status=WORKING` (từ SCHEDULED) hoặc `COMPLETED` (từ WORKING), bởi chính nhân viên của ca hoặc quản lý/admin. Ghi mốc thực tế một lần; lặp lại → 200. Không kết thúc ca khi còn phiên IN_PROGRESS được giao. | Operation |
-| BR-OPS-11 | Chỉ lễ tân ghi `specialNote` qua Customer (`PATCH /api/pets/{id}`). Nhân viên phòng báo nội dung cho lễ tân. | Customer |
-| BR-OPS-12 **[Đổi]** | Nhắc việc (`POST /api/service-sessions/{id}/notifications`): quầy hoặc nhân viên có phân công hiệu lực trên phiên; phiên WAITING; phân công đích còn hiệu lực. `Idempotency-Key` tùy chọn (≤ 150 ký tự) chống ghi trùng khi thử lại. Nhân viên chỉ đọc thông báo của mình (staff_id từ JWT) và đánh dấu đã đọc bằng `PATCH /api/me/notifications/{id}` `{ "isRead": true }` (lặp lại → 204). | Operation |
+| BR-OPS-10 **[Đổi, D-10, D-22]** | Vào/kết thúc ca: `PATCH /api/staff-shifts/{id}` với `status=WORKING` (từ SCHEDULED) hoặc `COMPLETED` (từ WORKING), **chỉ bởi chính nhân viên của ca** để giờ thực tế không bị ghi hộ (quản lý/admin → 403). Ghi mốc thực tế một lần; lặp lại → 200. Không kết thúc ca khi còn phiên IN_PROGRESS được giao. | Operation |
+| BR-OPS-11 **[Đổi, D-22]** | Lễ tân và quản lý ghi `specialNote` qua Customer (`PATCH /api/pets/{id}`). Nhân viên phòng đọc ghi chú trong phiên của mình và báo nội dung cần cập nhật cho quầy. | Customer |
+| BR-OPS-12 **[Đổi, D-22]** | Nhắc việc (`POST /api/service-sessions/{id}/notifications`): **chỉ quầy** (nhân viên và admin → 403); phiên WAITING; phân công đích còn hiệu lực. `Idempotency-Key` tùy chọn (≤ 150 ký tự) chống ghi trùng khi thử lại. Nhân viên chỉ đọc thông báo của mình (staff_id từ JWT) và đánh dấu đã đọc bằng `PATCH /api/me/notifications/{id}` `{ "isRead": true }` (lặp lại → 204). | Operation |
 | BR-OPS-13 | OPS-22 trả nhóm theo `bookingId`, gồm cả phiên đã kết thúc, đối chiếu đủ tập bàn giao và loại nhóm đã có hóa đơn hiệu lực (Billing contract). | Operation + Billing |
-| BR-OPS-14 **[Đổi]** | WPF tải OPS-22 mỗi 15 giây, thông báo mỗi 30 giây (mặc định, cấu hình được), tạm dừng khi rời màn hình, bỏ nhịp nếu request trước chưa xong. Hai route trả `ETag`; gửi `If-None-Match` để nhận 304 khi không đổi. | WPF + API |
+| BR-OPS-14 **[Đổi]** | WPF tải OPS-22 mỗi 15 giây, thông báo mỗi 30 giây (mặc định, cấu hình được), tạm dừng khi rời màn hình, bỏ nhịp nếu request trước chưa xong. Hai route trả `ETag`; gửi `If-None-Match` để nhận 304 khi không đổi. Thông báo trả từng trang (mặc định 50); phiên và ca cá nhân lọc theo `from`/`to`, mặc định 7 ngày trước đến 30 ngày sau, việc chưa xong luôn có mặt (D-18). | WPF + API |
 | BR-OPS-15 **[Mới, D-06]** | Ghi phòng (tạo, sửa) chỉ quản lý. Tên phòng và loại phòng bắt buộc, trim, tối đa 100/50 ký tự; trùng tên → 409. Đổi `status` bị chặn (409) khi phòng còn phiên IN_PROGRESS hoặc WAITING chưa hết giờ dự kiến. | Operation |
-| BR-OPS-16 **[Đổi]** | Hồ sơ nhân viên do quản lý/admin quản lý (quản lý chỉ với STAFF/RECEPTIONIST). `DELETE /api/staff/{id}` chuyển INACTIVE (204, lặp lại vẫn 204) và thu hồi token; **hiện không** chặn khi nhân viên còn ca/phân công — quầy phải tự bố trí lại. | Operation |
+| BR-OPS-16 **[Đổi]** | Hồ sơ nhân viên do quản lý/admin quản lý (quản lý chỉ với STAFF/RECEPTIONIST). `DELETE /api/staff/{id}` chuyển INACTIVE (204, lặp lại vẫn 204) và thu hồi token; **hiện không** chặn khi nhân viên còn ca/phân công — quầy phải tự bố trí lại. Họ tên, email, số di động Việt Nam và chức vụ phải hợp lệ khi tạo và khi sửa (400). Đổi `phone` thì số đăng nhập đổi theo (D-17). | Operation |
+| BR-OPS-17 **[Mới, D-22]** | Phiên của nhân viên được giao (`GET /api/me/service-sessions`, `GET /api/service-sessions/{id}`) kèm `care`: `petName`, `species`, `weightKg`, `serviceName`, `specialNote` (chỉ đọc). Nhân viên không được giao hoặc đã bị thu hồi phân công → 403, không thấy `care`. `care` không có tên hay số điện thoại khách. Operation lấy dữ liệu qua `IBookingModule.GetDetailCareContextsAsync` (Booking ghép Customer và Resource), không gọi thẳng Customer. | Operation + Booking contract |
 
 ## 7. BILLING — Hóa đơn và thanh toán
 
@@ -111,8 +115,8 @@
 | BR-BILL-02 | Lấy các dòng COMPLETED, snapshot `description` (tên dịch vụ), `quantity` = 1, `unit_price`, `amount`. Bỏ dòng CANCELLED. | Billing + Booking/Resource contract |
 | BR-BILL-03 | `quantity > 0`, `unit_price ≥ 0`, `amount = quantity × unit_price` (DB CHECK). | Billing + DB |
 | BR-BILL-04 | `subtotal` = tổng amount; `0 ≤ discount_amount ≤ subtotal`; `total_amount = subtotal − discount_amount` (DB CHECK). | Billing + DB |
-| BR-BILL-05 **[Đổi, D-10]** | Giảm giá qua `PATCH /api/invoices/{id}` `{ discountAmount }`, chỉ quản lý, chỉ hóa đơn UNPAID. Đặt lại cùng mức → kết quả cũ, không ghi. Mức sai → 422. | Billing |
-| BR-BILL-06 | Hóa đơn mới UNPAID. Không thu tiền cho hóa đơn không còn UNPAID hoặc đã có lần thu SUCCESS (409). | Billing |
+| BR-BILL-05 **[Đổi, D-10, D-21]** | Giảm giá qua `PATCH /api/invoices/{id}` `{ discountAmount }`, lễ tân hoặc quản lý, chỉ hóa đơn UNPAID. Đặt lại cùng mức → kết quả cũ, không ghi. Mức sai → 422. Giảm hết tạm tính thì hóa đơn và booking chuyển PAID ngay, không ghi Payment (D-16). | Billing |
+| BR-BILL-06 | Hóa đơn mới UNPAID. Không thu tiền cho hóa đơn không còn UNPAID hoặc đã có lần thu SUCCESS (409). Hóa đơn có tổng bằng 0 được đóng PAID ngay khi lập (D-16). | Billing |
 | BR-BILL-07 | `amount > 0` và **bằng đúng** `total_amount`; `paymentMethod` chỉ CASH hoặc BANK_TRANSFER; `transactionReference` ≤ 255 ký tự. Sai → 422. | Billing |
 | BR-BILL-08 | Ghi Payment SUCCESS, Invoice PAID (`paid_at`) và Booking PAID trong một giao dịch, dưới khóa hóa đơn. Booking từ chối → hoàn tác cả lần thu, trả 409; lỗi ghi tạm thời → 503. | Billing + Booking contract |
 | BR-BILL-09 | `Idempotency-Key` **bắt buộc** (1–255 ký tự ASCII hiển thị, không có dấu phẩy). Cùng khóa + cùng nội dung đã commit → trả biên nhận cũ; cùng khóa khác nội dung → 409. `transactionReference` duy nhất khi có giá trị. | Billing + DB |
@@ -123,9 +127,9 @@
 | Contract | Thao tác chính | Bên gọi |
 |---|---|---|
 | `ICustomerAuthProfiles`, `IStaffAuthProfiles` | Đọc hồ sơ, trạng thái và `access_stamp` cho đăng nhập/xác thực token | Auth |
-| `ICustomerModule` | `GetBookingCustomerAsync` (chủ–thú cưng, ACTIVE, loài, cân nặng), `GetBookingContactAsync` | Booking |
+| `ICustomerModule` | `GetBookingCustomerAsync` (chủ–thú cưng, ACTIVE, loài, cân nặng), `GetBookingContactAsync`, `GetPetCareInfosAsync` (tên, loài, cân nặng, `specialNote`, không lọc trạng thái) | Booking |
 | `IResourceModule` | `GetActiveServiceOptionsAsync` (giá, loài, khoảng cân), `GetServiceOptionDescriptionsAsync` | Booking, Billing |
-| `IBookingModule` | `GetHandoffCandidateAsync`, `MarkSessionsCreatedAsync`, `SyncDetailStatusAsync`, `GetBillableBookingAsync`, `MarkPaidAsync` (nhận transaction của bên gọi) | Operation, Billing |
+| `IBookingModule` | `GetHandoffCandidateAsync`, `MarkSessionsCreatedAsync`, `SyncDetailStatusAsync`, `GetBillableBookingAsync`, `MarkPaidAsync` (nhận transaction của bên gọi), `GetDetailCareContextsAsync` (thú cưng, dịch vụ, ghi chú của dòng dịch vụ) | Operation, Billing |
 | Operation | Nhóm phiên theo booking, khả dụng phòng/nhân viên | Quầy (HTTP) |
 | Billing | Tra hóa đơn hiệu lực theo booking | Operation (OPS-22) |
 
@@ -136,21 +140,22 @@ Contract trả DTO tối thiểu, không trả entity/DbSet/IQueryable.
 | Policy | Role | Dùng cho |
 |---|---|---|
 | (ẩn danh) | — | Đăng nhập, kích hoạt (register), đọc danh mục/dịch vụ/tùy chọn |
-| `AuthenticatedAccount` | mọi tài khoản | Đăng xuất; đọc/sửa hồ sơ khách (service kiểm tra chủ sở hữu); đọc thú cưng; đọc một booking |
-| `FrontDesk` / `CustomerManagement` | RECEPTIONIST, MANAGER | Khách hàng, thú cưng, cấp mã kích hoạt, booking, bàn giao/điều phối/hủy phiên, phân công, nhắc việc, tra phòng/nhân viên, hóa đơn, thu tiền |
-| `Manager` | MANAGER | Ghi danh mục/dịch vụ/tùy chọn, ghi phòng, giảm giá |
+| `AuthenticatedAccount` | mọi tài khoản | Đăng xuất, tự đổi mật khẩu; đọc/sửa hồ sơ khách (service kiểm tra chủ sở hữu); đọc thú cưng; đọc một booking |
+| `FrontDesk` / `CustomerManagement` | RECEPTIONIST, MANAGER | Khách hàng, thú cưng, cấp mã kích hoạt, booking, bàn giao/điều phối/hủy phiên, phân công, nhắc việc, tra phòng/nhân viên, hóa đơn, giảm giá, thu tiền |
+| `Manager` | MANAGER | Ghi danh mục/dịch vụ/tùy chọn, ghi phòng |
 | `ManagerOrAdmin` | MANAGER, ADMIN | Nhân viên, tài khoản nhân viên, xem/tạo/hủy ca |
-| `StaffOnly` | mọi tài khoản nhân sự | `/api/me/...`, PATCH ca (service phân quyền theo nhóm trường), xem/PATCH phiên (service kiểm tra phân công) |
+| `StaffOnly` | mọi tài khoản nhân sự | `/api/me/...` (ca, phiên, thông báo, hồ sơ của mình), PATCH ca (service chỉ cho chính nhân viên của ca), xem/PATCH phiên (service kiểm tra phân công) |
 
 | Nhóm dữ liệu | Manager | Receptionist | Staff | Customer | Admin |
 |---|---|---|---|---|---|
-| Khách/thú cưng | Xem, tạo, sửa (không ghi specialNote) | Xem, tạo, sửa, ghi specialNote | — | Hồ sơ mình (trừ status), xem thú cưng mình | — |
+| Khách/thú cưng | Xem, tạo, sửa, ghi specialNote | Xem, tạo, sửa, ghi specialNote | Đọc `care` (kể cả specialNote) của phiên được giao | Hồ sơ mình (trừ status), xem thú cưng mình | — |
 | Danh mục/dịch vụ | Quản lý | Xem | Xem | Xem | Xem |
 | Booking | Toàn quyền quầy | Toàn quyền quầy | — | Xem booking của mình | — |
 | Phòng | Quản lý + tra cứu | Xem, tra cứu | — | — | — |
-| Nhân viên, ca | Quản lý (STAFF/RECEPTIONIST) | Tra rảnh/bận | Vào/kết thúc ca của mình, xem ca mình | — | Quản lý mọi role |
-| Phiên, phân công | Toàn quyền điều phối | Toàn quyền điều phối | Xem, bắt đầu, hoàn tất phiên được giao; nhắc việc | — | — |
-| Hóa đơn | Tạo, giảm giá, thu, tra | Tạo, thu, tra | — | — | — |
+| Nhân viên, ca | Quản lý (STAFF/RECEPTIONIST); xếp ca cho STAFF; xem/sửa hồ sơ mình | Tra rảnh/bận (chỉ STAFF); xem/sửa hồ sơ mình | Vào/kết thúc ca của mình (chỉ chính chủ), xem ca mình, xem/sửa hồ sơ mình | — | Quản lý mọi role; xếp ca cho STAFF; xem/sửa hồ sơ mình |
+| Phiên, phân công | Toàn quyền điều phối, nhắc việc; chỉ phân công STAFF | Toàn quyền điều phối, nhắc việc; chỉ phân công STAFF | Xem, bắt đầu, hoàn tất phiên được giao; nhận thông báo (không gửi nhắc việc) | — | — |
+| Mật khẩu | Tự đổi mật khẩu mình; đặt hộ STAFF/RECEPTIONIST | Tự đổi mật khẩu mình; cấp mã đặt lại cho khách | Tự đổi mật khẩu mình | Tự đổi mật khẩu mình | Tự đổi mật khẩu mình; đặt hộ mọi role |
+| Hóa đơn | Tạo, giảm giá, thu, tra | Tạo, giảm giá, thu, tra | — | — | — |
 
 ## 10. Máy trạng thái
 
@@ -252,6 +257,8 @@ Lỗi trả ProblemDetails, không lộ stack trace, SQL, password, token, conne
 | Ca và phiên so theo ngày UTC | Ca lưu `date` + `time` không múi giờ, phân công so theo ngày/giờ UTC của phiên | Thống nhất múi giờ ca (VN, UTC+7) hoặc ghi rõ ca nhập theo UTC |
 | `check_out` | Có cột và CHECK, chưa có luồng ghi | Bổ sung khi cần |
 | Hóa đơn CANCELLED, PARTIALLY_PAID, Payment FAILED/REFUNDED | Có trong enum, chưa có luồng | Giữ cho mở rộng |
+| Ca và phân công cũ của role không phải STAFF (D-22) | Không tự xóa; ca đã có vẫn xem được, phân công cũ vẫn chạy đến hết phiên | Rà soát và hủy tay nếu còn dữ liệu cũ |
+| Quên kết thúc ca (D-22) | Chỉ chính chủ ghi được giờ ra ca; chưa có luồng quản lý đóng ca hộ | Thêm luồng đóng ca có ghi người đóng nếu thực tế cần |
 
 ## 14. Checklist trước khi merge
 
@@ -274,4 +281,4 @@ Lỗi trả ProblemDetails, không lộ stack trace, SQL, password, token, conne
 | 4 | OPS-14, OPS-17, OPS-18/20 | Phân công có thông báo; nhân viên bắt đầu, hoàn tất; dòng đồng bộ; booking vẫn CONFIRMED. |
 | 5 | OPS-22, BOOK-06, BILL-01 | Nhóm kết thúc → chốt COMPLETED → lập hóa đơn UNPAID (thử lại chỉ gửi BILL-01). |
 | 6 | OPS-13, BOOK-04 | Nếu cả nhóm bị hủy, quầy hủy booking. |
-| 7 | BILL-02/03/04 | Quản lý giảm giá nếu có; thu đủ tiền với `Idempotency-Key`; Payment SUCCESS, Invoice PAID, Booking PAID cùng giao dịch; in biên nhận. |
+| 7 | BILL-02/03/04 | Lễ tân hoặc quản lý giảm giá nếu có; thu đủ tiền với `Idempotency-Key`; Payment SUCCESS, Invoice PAID, Booking PAID cùng giao dịch; in biên nhận. |

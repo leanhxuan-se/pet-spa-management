@@ -1,6 +1,7 @@
 // Khai báo quy tắc kiểm tra dữ liệu khi cập nhật hồ sơ khách hàng.
 using FluentValidation;
 using PetSpa.Modules.Customer.Endpoints.Requests;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Validators;
 
@@ -24,7 +25,7 @@ public sealed class UpdateCustomerRequestValidator : AbstractValidator<UpdateCus
             .MaximumLength(CustomerContact.EmailMaxLength).WithMessage("Email tối đa 255 ký tự.")
             .OverridePropertyName(nameof(UpdateCustomerRequest.Email));
         RuleFor(x => x.Gender).IsInEnum().WithMessage("Giới tính không hợp lệ.");
-        RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow))
+        RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(_ => BusinessTime.Today)
             .WithMessage("Ngày sinh không thể lớn hơn ngày hiện tại.");
         RuleFor(x => x.AvatarUrl).MaximumLength(2048).WithMessage("Đường dẫn ảnh đại diện tối đa 2048 ký tự.");
         RuleFor(x => x.Note).MaximumLength(1024).WithMessage("Ghi chú tối đa 1024 ký tự.");

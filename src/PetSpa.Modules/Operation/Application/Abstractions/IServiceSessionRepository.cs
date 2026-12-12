@@ -25,8 +25,8 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
         // Đọc chi tiết phiên dịch vụ theo Id kèm phòng và phân công (không tracking phục vụ xem chi tiết).
         Task<ServiceSession?> GetByIdReadOnlyAsync(long id, CancellationToken ct);
 
-        // Lấy danh sách phiên dịch vụ có phân công còn hiệu lực của nhân viên đang đăng nhập.
-        Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(long staffId, CancellationToken ct);
+        // Lấy phiên có phân công còn hiệu lực của nhân viên: mọi phiên chưa xong và phiên hoàn tất trong khoảng ngày.
+        Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct);
 
         // Lấy thông tin phòng theo Id để kiểm tra khả dụng khi điều chỉnh phiên.
         Task<Room?> GetRoomByIdAsync(long roomId, CancellationToken ct);

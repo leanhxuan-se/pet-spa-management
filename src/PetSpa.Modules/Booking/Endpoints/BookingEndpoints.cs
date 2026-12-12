@@ -87,7 +87,7 @@ public static class BookingEndpoints
 
     // Tạo thông tin người gọi từ vai trò và mã khách hàng trong tài khoản.
     private static BookingActor Actor(ClaimsPrincipal user)
-        => new(user.HasFrontDeskRole(), user.GetCustomerId());
+        => new(user.HasFrontDeskRole(), user.GetCustomerId(), user.GetAccountId());
 
     // Chuyển trạng thái nghiệp vụ và dữ liệu đi kèm thành phản hồi HTTP.
     private static IResult ToHttpResult<T>(BookingResult<T> result, Func<T, IResult> onSuccess)

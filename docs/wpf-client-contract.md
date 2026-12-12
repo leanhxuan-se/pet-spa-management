@@ -9,7 +9,11 @@ Tài liệu tóm tắt cách WPF gọi PetSpa API. Chi tiết từng route nằm
 - Gửi `Authorization: Bearer <token>` cho mọi request.
 - **401**: token hết hạn, bị thu hồi hoặc tài khoản bị tắt → quay về màn hình đăng nhập. Đăng nhập sai 5 lần liên tiếp bị chặn 15 phút nhưng vẫn trả 401 như sai mật khẩu; hãy hiển thị một thông báo chung.
 - **403**: thiếu quyền → hiển thị "không đủ quyền", giữ nguyên màn hình.
+- Đổi `phone` của khách hàng hoặc nhân viên cũng đổi số đăng nhập; phiên đang dùng không bị ngắt. Số đang thuộc tài khoản khác trả 409 `Duplicate`.
+- Khách quên mật khẩu: quầy lấy mã qua `POST /api/auth/customers/{id}/password-reset` (`resetToken`, 15 phút, dùng một lần), khách đặt mật khẩu mới qua `POST /api/auth/password-reset` `{ phone, password, resetToken }` (204). Mọi phiên cũ của khách bị ngắt.
 - Đăng xuất: `POST /api/auth/logout`, rồi xóa token phía client.
+- Tự đổi mật khẩu (mọi role, D-22): `POST /api/auth/change-password` `{ currentPassword, newPassword }` (204). Server thu hồi mọi token kể cả token đang dùng, nên WPF xóa token và chuyển về màn hình đăng nhập ngay sau 204. Sai mật khẩu hiện tại hoặc mật khẩu mới trùng mật khẩu cũ → 400; quá 10 lần/phút/IP → 429.
+- Hồ sơ của mình (nhân viên mọi role): `GET /api/me/profile`, `PATCH /api/me/profile` (chỉ `fullName`, `gender`, `dateOfBirth`, `email`, `phone`, `avatarUrl`; `role`, `status`, `position`, `hiredDate`, `note` gửi vào bị 400). Đổi `phone` đổi luôn số đăng nhập; trùng số → 409. Admin dùng cùng màn hình này; khách sửa hồ sơ qua `/api/customers/{id}`.
 
 ## 2. Lỗi
 
@@ -47,9 +51,14 @@ Thu tiền (`POST /api/invoices/{id}/payments`) và nhắc việc (`POST /api/se
 | customers, staff, rooms, categories, services, categories/{id}/services | `{ items, nextCursor }` | `cursor`, `pageSize` (1–100) |
 | bookings, staff-shifts | `{ items, nextCursor }` | `cursor`, `pageSize` |
 | invoices | `{ items, nextCursor }` (số) | `cursor`, `pageSize` |
+| me/notifications | `{ unreadCount, items, nextCursor }` (số) | `cursor`, `pageSize` (mặc định 50) |
 | service-sessions/current | `{ items, nextAfterBookingId }` | `afterBookingId`, `pageSize` |
 
 Cursor là chuỗi mờ: chỉ gửi lại giá trị server đã trả, không tự tạo. `nextCursor` null nghĩa là hết dữ liệu. Đổi bộ lọc thì bắt đầu lại từ trang đầu.
+
+- Tìm khách: `GET /api/customers?keyword=` theo một phần tên hoặc số điện thoại.
+- Nhân viên: chỉ hỏi lại định kỳ trang thông báo đầu tiên; `unreadCount` đếm cả thông báo ngoài trang.
+- `GET /api/me/service-sessions` và `GET /api/me/staff-shifts` vẫn trả mảng nhưng mặc định chỉ gồm 7 ngày trước đến 30 ngày sau hôm nay, cùng mọi phiên chưa xong và ca đang làm. Màn hình lịch sử gửi `from`, `to` (`yyyy-MM-dd`, tối đa 92 ngày).
 
 ## 6. Luồng quầy E2E-01
 
@@ -64,15 +73,19 @@ Cursor là chuỗi mờ: chỉ gửi lại giá trị server đã trả, không 
 | 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` |
 | 8 | Hủy lịch cả nhóm hủy | `DELETE /api/bookings/{id}` | Nhóm có `canCancelBooking = true` |
 | 9 | Lập hóa đơn | `POST /api/invoices` | Nhóm có `canCreateInvoice = true`; lỗi thì chỉ thử lại bước này |
-| 10 | Giảm giá (manager) | `PATCH /api/invoices/{id}` `{ discountAmount }` | Hóa đơn UNPAID |
+| 10 | Giảm giá (receptionist, manager) | `PATCH /api/invoices/{id}` `{ discountAmount }` | Hóa đơn UNPAID; giảm hết tạm tính thì hóa đơn chuyển PAID ngay và bỏ qua bước 11, nên hỏi xác nhận trước |
 | 11 | Thu tiền | `POST /api/invoices/{id}/payments` + `Idempotency-Key` | Hóa đơn UNPAID |
 
 Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
 
 ## 7. Quyền theo vai trò trên giao diện
 
-- Chỉ receptionist thấy ô ghi chú đặc biệt (`specialNote`) và được gửi trường này trong `PATCH /api/pets/{id}`. Manager sửa thú cưng nhưng không gửi trường này (gửi sẽ bị 403).
-- Chỉ manager thấy thao tác thêm/sửa phòng, ghi danh mục dịch vụ và giảm giá.
+- Receptionist và manager thấy ô ghi chú đặc biệt (`specialNote`) và được gửi trường này trong `PATCH /api/pets/{id}` (D-22). Admin, nhân viên và khách không có quyền (403).
+- Nhân viên xem phiên được giao kèm `care` (`petName`, `species`, `weightKg`, `serviceName`, `specialNote`) trong `GET /api/me/service-sessions` và `GET /api/service-sessions/{id}`; chỉ đọc, không có tên hay số điện thoại khách. Phân công bị thu hồi thì phiên không còn xem được. `care` có thể `null` khi quầy xem danh sách phiên.
+- Chỉ nhân viên role STAFF được xếp ca và nhận phân công: danh sách chọn người (`/api/staff/available`, `/unavailable`) chỉ trả STAFF, xếp role khác trả 409.
+- Gửi nhắc việc (`POST /api/service-sessions/{id}/notifications`) chỉ dành cho quầy; nhân viên chỉ nhận. Nút vào/kết thúc ca (`PATCH /api/staff-shifts/{id}` với `status`) chỉ hiện cho chính nhân viên của ca; quản lý và admin nhận 403.
+- Chỉ manager thấy thao tác thêm/sửa phòng và ghi danh mục dịch vụ.
+- Receptionist và manager đều thấy thao tác giảm giá trên hóa đơn UNPAID (D-21).
 - Ẩn nút chỉ hỗ trợ trải nghiệm; server luôn tự kiểm tra quyền.
 
 ## 8. Thay đổi cần chuyển đổi

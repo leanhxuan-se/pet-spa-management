@@ -1,6 +1,7 @@
 // Triển khai các thao tác truy vấn và ghi dữ liệu ca làm của nhân viên qua EF Core.
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using PetSpa.Modules.Operation.Application;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Domain.Enums;
@@ -12,9 +13,11 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     {
         public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
 
-        public async Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, CancellationToken ct)
+        public async Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct)
         {
-            var query = db.StaffShifts.AsNoTracking().Where(x => x.StaffId == staffId);
+            var (from, to) = window;
+            var query = db.StaffShifts.AsNoTracking().Where(x => x.StaffId == staffId
+                && (x.Status == StaffShiftStatus.WORKING || (x.ShiftDate >= from && x.ShiftDate <= to)));
             return await ProjectShifts(query).ToListAsync(ct);
         }
 
@@ -73,7 +76,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             return await db.Staffs
                 .AsNoTracking()
                 .Where(s => s.Id == staffId)
-                .Select(s => new StaffShiftStaffInfo(s.Id, s.FullName, s.Status))
+                .Select(s => new StaffShiftStaffInfo(s.Id, s.FullName, s.Status, s.Role))
                 .FirstOrDefaultAsync(ct);
         }
 

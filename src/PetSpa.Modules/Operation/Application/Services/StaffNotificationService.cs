@@ -8,6 +8,7 @@ using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Application.Services
 {
@@ -15,6 +16,8 @@ namespace PetSpa.Modules.Operation.Application.Services
     internal class StaffNotificationService(IStaffNotificationRepository notificationRepository)
     {
         private const int MaxIdempotencyKeyLength = 100;
+        private const int DefaultPageSize = 50;
+        private const int MaxPageSize = 100;
 
         // Nghiệp vụ nội bộ tạo đúng 1 thông báo chưa đọc gắn khóa chống trùng; tham gia cùng transaction hiện tại nếu có.
         public async Task<StaffNotification> CreateAssignmentNotificationAsync(
@@ -56,9 +59,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // 1. Kiểm tra người gọi phải là tài khoản nhân viên hợp lệ trước khi tra dữ liệu.
-            if (!currentUser.HasStaffRole())
-                return Result<StaffNotificationResponse>.Forbidden("Bạn không có quyền gửi nhắc việc.");
+            // 1. Chỉ quầy (lễ tân, quản lý) được nhắc việc; nhân viên chỉ nhận thông báo.
+            if (!currentUser.CanManageOperations())
+                return Result<StaffNotificationResponse>.Forbidden("Chỉ lễ tân và quản lý mới có quyền gửi nhắc việc.");
 
             // 2. Validate tham số đầu vào và độ dài khóa chống lặp tùy chọn.
             if (serviceSessionId <= 0)
@@ -76,14 +79,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (session is null)
                 return Result<StaffNotificationResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
-            // 4. Phân quyền: Lễ tân/Quản lý/Admin hoặc nhân viên đang có phân công hiệu lực trên phiên này.
-            var callerStaffId = currentUser.GetStaffId();
-            var isAssignedOnSession = callerStaffId.HasValue
-                && session.StaffAssignments.Any(sa => sa.IsActive && sa.StaffId == callerStaffId.Value);
-
-            if (!currentUser.CanManageOperations() && !isAssignedOnSession)
-                return Result<StaffNotificationResponse>.Forbidden("Bạn không có quyền gửi nhắc việc cho phiên dịch vụ này.");
-
+            // 4. Quyền đã kiểm tra ở bước 1.
             // 5. Kiểm tra trạng thái phiên: chỉ cho phép nhắc việc khi phiên còn ở trạng thái WAITING.
             if (session.Status != ServiceSessionStatus.WAITING)
                 return Result<StaffNotificationResponse>.Conflict($"Chỉ có thể gửi nhắc việc khi phiên đang ở trạng thái WAITING (trạng thái hiện tại: {session.Status}).");
@@ -119,8 +115,10 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<StaffNotificationResponse>.Created(ToResponse(created, assignment.StaffId, session.Id));
         }
 
-        // OPS-07C & OPS-11: Lấy danh sách thông báo và số lượng chưa đọc của nhân viên đang đăng nhập.
+        // OPS-07C & OPS-11: Lấy một trang thông báo mới nhất và tổng số chưa đọc của nhân viên đang đăng nhập.
         public async Task<Result<MyNotificationListResponse>> GetMyNotificationsAsync(
+            long? cursor,
+            int? pageSize,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
@@ -128,10 +126,22 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!currentUser.HasStaffRole() || currentUser.GetStaffId() is not { } staffId)
                 return Result<MyNotificationListResponse>.Forbidden("Chỉ tài khoản nhân viên mới có quyền xem thông báo.");
 
-            var items = await notificationRepository.GetByStaffIdAsync(staffId, ct);
-            var unreadCount = items.Count(n => !n.IsRead);
+            var errors = new Dictionary<string, string[]>();
+            if (cursor is <= 0)
+                errors["cursor"] = ["Cursor phải lớn hơn 0."];
+            if (pageSize is < 1 or > MaxPageSize)
+                errors["pageSize"] = [$"Kích thước trang phải từ 1 đến {MaxPageSize}."];
+            if (errors.Count > 0)
+                return Result<MyNotificationListResponse>.ValidationFailed(errors);
 
-            return Result<MyNotificationListResponse>.Success(new MyNotificationListResponse(unreadCount, items));
+            // Đọc dư một dòng để biết còn trang sau; số chưa đọc tính trên mọi thông báo, không chỉ trang này.
+            var size = pageSize ?? DefaultPageSize;
+            var rows = await notificationRepository.GetPageByStaffIdAsync(staffId, cursor, size + 1, ct);
+            var items = rows.Take(size).ToArray();
+            var unreadCount = await notificationRepository.CountUnreadAsync(staffId, ct);
+
+            return Result<MyNotificationListResponse>.Success(new MyNotificationListResponse(
+                unreadCount, items, rows.Count > size ? items[^1].Id : null));
         }
 
         // OPS-07C: PATCH thông báo của nhân viên sở hữu; hiện chỉ hỗ trợ isRead = true (đánh dấu đã đọc).
@@ -171,14 +181,15 @@ namespace PetSpa.Modules.Operation.Application.Services
         }
 
         // Tạo tiêu đề và nội dung theo loại thông báo, mã phiên và tên phòng.
-        private static (string Title, string Message) BuildNotificationContent(
+        internal static (string Title, string Message) BuildNotificationContent(
             long serviceSessionId,
             string roomName,
             DateTime? expectedStartAt,
             StaffNotificationType type)
         {
+            // Nhân viên đọc trực tiếp nội dung này nên ghi giờ Việt Nam (D-12).
             var startTimeText = expectedStartAt.HasValue
-                ? expectedStartAt.Value.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture)
+                ? BusinessTime.ToLocal(expectedStartAt.Value).ToString("HH:mm 'ngày' dd/MM/yyyy", CultureInfo.InvariantCulture)
                 : "chưa xác định";
 
             return type switch

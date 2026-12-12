@@ -22,6 +22,9 @@ public class Payment
 
     public DateTime? PaidAt { get; set; }
 
+    // Tài khoản thu tiền (ID logic sang Auth, không FK).
+    public long? CollectedByAccountId { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }

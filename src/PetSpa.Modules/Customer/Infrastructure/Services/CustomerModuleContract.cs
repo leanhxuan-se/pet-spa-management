@@ -25,6 +25,20 @@ internal sealed class CustomerModuleContract(CustomerDbContext db) : ICustomerMo
             .Select(c => new BookingContactDto(c.Id, c.FullName, c.Phone))
             .SingleOrDefaultAsync(ct);
 
+    // Lấy thông tin chăm sóc của các thú cưng, không lọc theo trạng thái.
+    public async Task<IReadOnlyList<PetCareInfoDto>> GetPetCareInfosAsync(
+        IReadOnlyCollection<long> petIds, CancellationToken ct = default)
+    {
+        if (petIds.Count == 0)
+            return [];
+
+        var pets = await db.Pets.AsNoTracking()
+            .Where(p => petIds.Contains(p.Id))
+            .Select(p => new { p.Id, p.Name, p.Species, p.Weight, p.SpecialNote })
+            .ToListAsync(ct);
+        return pets.Select(p => new PetCareInfoDto(p.Id, p.Name, p.Species.ToString(), p.Weight, p.SpecialNote)).ToArray();
+    }
+
     // Tạo truy vấn xác minh thú cưng thuộc đúng khách hàng và cả hai còn hoạt động.
     private IQueryable<Pet> FindActivePair(long customerId, long petId)
         => db.Pets.AsNoTracking().Where(p => p.Id == petId && p.CustomerId == customerId &&

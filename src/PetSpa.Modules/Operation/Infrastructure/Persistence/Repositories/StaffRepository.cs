@@ -43,12 +43,12 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             // Chuẩn hóa dữ liệu yêu cầu và khởi tạo hồ sơ nhân viên.
             var staff = new Staff
             {
-                FullName = request.FullName,
+                FullName = request.FullName.Trim(),
                 Gender = request.Gender,
                 DateOfBirth = request.DateOfBirth,
-                Email = request.Email,
+                Email = request.Email.Trim(),
                 Phone = AccountPhone.Normalize(request.Phone),
-                Position = request.Position,
+                Position = request.Position.Trim(),
                 Role = request.Role,
                 HiredDate = request.HiredDate,
                 AvatarUrl = request.AvatarUrl,
@@ -69,16 +69,17 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             if (staff is null)
                 return null;
             // Áp dụng các trường được gửi và cập nhật dấu quyền khi cần.
-            staff.FullName = request.FullName ?? staff.FullName;
+            staff.FullName = request.FullName?.Trim() ?? staff.FullName;
             staff.Gender = request.Gender ?? staff.Gender;
             staff.DateOfBirth = request.DateOfBirth ?? staff.DateOfBirth;
-            staff.Email = request.Email ?? staff.Email;
+            staff.Email = request.Email?.Trim() ?? staff.Email;
             staff.Phone = request.Phone is null ? staff.Phone : AccountPhone.Normalize(request.Phone);
-            staff.Position = request.Position ?? staff.Position;
+            staff.Position = request.Position?.Trim() ?? staff.Position;
             staff.HiredDate = request.HiredDate ?? staff.HiredDate;
             staff.AvatarUrl = request.AvatarUrl ?? staff.AvatarUrl;
             staff.Note = request.HasNote ? request.Note : staff.Note;
             UpdateAccess(staff, request.Role ?? staff.Role, request.Status ?? staff.Status);
+            staff.UpdatedAt = DateTime.UtcNow;
             // Lưu hồ sơ đã cập nhật và tạo phản hồi.
             await db.SaveChangesAsync(ct);
             return staff.Adapt<StaffResponse>();
@@ -107,6 +108,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             staff.Role = role;
             staff.Status = status;
             staff.AccessStamp = Guid.NewGuid();
+            staff.UpdatedAt = DateTime.UtcNow;
         }
 
         // Tìm nhân viên bận theo phân công hoặc rảnh theo ca làm và phân công.
@@ -125,7 +127,9 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                         && assignment.ServiceSession.ExpectedFinishAt > startUtc)).Select(assignment => assignment.StaffId);
 
             // Trả danh sách bận hoặc tiếp tục kiểm tra ca làm cho danh sách rảnh.
-            var staff = db.Staffs.AsNoTracking().Where(person => person.Status == StaffStatus.ACTIVE);
+            // Chỉ nhân viên thực hiện dịch vụ (STAFF) mới nằm trong danh sách rảnh/bận.
+            var staff = db.Staffs.AsNoTracking()
+                .Where(person => person.Status == StaffStatus.ACTIVE && person.Role == StaffRole.STAFF);
             if (!available)
                 return staff.Where(person => busyIds.Contains(person.Id)).OrderBy(person => person.Id)
                     .ProjectToType<StaffResponse>().ToListAsync(ct);
@@ -134,12 +138,12 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             var shifts = db.StaffShifts.Where(shift => shift.Status == StaffShiftStatus.WORKING);
             if (endUtc is { } endOfRange)
             {
-                var date = DateOnly.FromDateTime(startUtc);
-                if (date != DateOnly.FromDateTime(endOfRange))
+                var date = BusinessTime.DateOf(startUtc);
+                if (date != BusinessTime.DateOf(endOfRange))
                     return Task.FromResult(new List<StaffResponse>());
 
-                var startTime = TimeOnly.FromDateTime(startUtc);
-                var endTime = TimeOnly.FromDateTime(endOfRange);
+                var startTime = BusinessTime.TimeOf(startUtc);
+                var endTime = BusinessTime.TimeOf(endOfRange);
                 shifts = db.StaffShifts.Where(shift =>
                     (shift.Status == StaffShiftStatus.SCHEDULED || shift.Status == StaffShiftStatus.WORKING)
                     && shift.ShiftDate == date && shift.StartTime <= startTime && shift.EndTime >= endTime);

@@ -63,6 +63,9 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasColumnName("paid_at")
             .HasColumnType("timestamp with time zone");
 
+        builder.Property(x => x.CollectedByAccountId)
+            .HasColumnName("collected_by_account_id");
+
         builder.Property(x => x.CreatedAt)
             .HasColumnName("created_at")
             .HasColumnType("timestamp with time zone")

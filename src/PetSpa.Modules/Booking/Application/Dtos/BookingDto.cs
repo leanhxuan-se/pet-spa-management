@@ -16,7 +16,7 @@ public sealed record BookingCursor(int StatusOrder, DateTime? BookingTime, long 
 public sealed record BookingDetailDto(
     long Id, long ServiceOptionId, decimal UnitPrice, BookingDetailStatus Status);
 
-public sealed record BookingActor(bool IsFrontDesk, long? CustomerId)
+public sealed record BookingActor(bool IsFrontDesk, long? CustomerId, long? AccountId = null)
 {
     // Kiểm tra người gọi thuộc nhóm lễ tân hoặc quản lý, hoặc là khách sở hữu lịch.
     public bool CanAccess(long customerId) => IsFrontDesk || CustomerId == customerId;

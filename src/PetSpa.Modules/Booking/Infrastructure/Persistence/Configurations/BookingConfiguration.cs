@@ -79,6 +79,9 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
                 .HasColumnName("cancelled_at")
                 .HasColumnType("timestamp with time zone");
 
+            Builder.Property(x => x.CancelledByAccountId)
+                .HasColumnName("cancelled_by_account_id");
+
             Builder.Property(x => x.LegacyHandoffNeedsReview)
                 .HasColumnName("legacy_handoff_needs_review")
                 .HasDefaultValue(false);

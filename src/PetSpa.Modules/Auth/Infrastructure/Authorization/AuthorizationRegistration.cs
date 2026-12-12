@@ -26,7 +26,6 @@ public static class AuthorizationRegistration
             AddClaimsPolicy(options, AuthorizationPolicies.StaffOnly, user => user.HasStaffRole());
             AddClaimsPolicy(options, AuthorizationPolicies.FrontDesk, user => user.HasFrontDeskRole());
             AddClaimsPolicy(options, AuthorizationPolicies.CustomerManagement, user => user.HasFrontDeskRole());
-            AddClaimsPolicy(options, AuthorizationPolicies.Receptionist, user => user.IsReceptionist());
             AddClaimsPolicy(options, AuthorizationPolicies.Manager, user => user.IsManager());
             AddClaimsPolicy(options, AuthorizationPolicies.ManagerOrAdmin, user => user.CanManageStaff());
         });

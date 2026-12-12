@@ -2,6 +2,7 @@
 using FluentValidation;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
+using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Validators;
 
@@ -22,7 +23,7 @@ internal sealed class CreateCustomerRequestValidator : AbstractValidator<CreateC
             .MaximumLength(CustomerContact.EmailMaxLength).WithMessage("Email tối đa 255 ký tự.")
             .OverridePropertyName(nameof(CreateCustomerRequest.Email));
         RuleFor(x => x.Gender).IsInEnum().WithMessage("Giới tính không hợp lệ.");
-        RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(DateOnly.FromDateTime(DateTime.UtcNow))
+        RuleFor(x => x.DateOfBirth).LessThanOrEqualTo(_ => BusinessTime.Today)
             .WithMessage("Ngày sinh không thể lớn hơn ngày hiện tại.");
         RuleFor(x => x.Status).Equal(CustomerStatus.ACTIVE).WithMessage("Khách hàng mới phải ở trạng thái ACTIVE.");
     }

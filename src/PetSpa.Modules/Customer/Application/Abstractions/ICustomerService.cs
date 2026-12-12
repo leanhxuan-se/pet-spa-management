@@ -8,9 +8,9 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
 {
     public interface ICustomerService
     {
-        // Đọc danh sách khách hàng.
+        // Đọc danh sách khách hàng ACTIVE, có thể tìm theo tên hoặc số điện thoại.
         Task<Result<CursorPage<CustomerResponse>>> GetAsync(
-            PageWindow window, CancellationToken ct);
+            string? keyword, PageWindow window, CancellationToken ct);
 
         // Đọc khách hàng theo mã và trả kết quả tìm thấy.
         Task<Result<CustomerResponse>> GetByIdAsync(

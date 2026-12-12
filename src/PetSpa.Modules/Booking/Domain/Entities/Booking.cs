@@ -18,6 +18,8 @@ namespace PetSpa.Modules.Booking.Domain.Entities
         public DateTime? SessionsCreatedAt { get; set; }
         public long[]? HandedOffDetailIds { get; set; }
         public DateTime? CancelledAt { get; set; }
+        // Tài khoản hủy lịch (ID logic sang Auth, không FK).
+        public long? CancelledByAccountId { get; set; }
         public bool LegacyHandoffNeedsReview { get; set; }
         public string? Note { get; set; }
         public BookingStatus Status { get; set; } = BookingStatus.PENDING;

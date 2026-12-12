@@ -1,8 +1,9 @@
-// Định nghĩa dữ liệu trả về cho danh sách thông báo của nhân viên và số thông báo chưa đọc.
+// Định nghĩa một trang thông báo của nhân viên; UnreadCount tính trên mọi thông báo, NextCursor null khi hết dữ liệu.
 namespace PetSpa.Modules.Operation.Endpoints.Responses
 {
     internal record MyNotificationListResponse(
         int UnreadCount,
-        IReadOnlyList<StaffNotificationResponse> Items
+        IReadOnlyList<StaffNotificationResponse> Items,
+        long? NextCursor
     );
 }

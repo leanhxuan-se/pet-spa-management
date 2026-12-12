@@ -13,8 +13,11 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
         // Kiểm tra thông báo đã được ghi trước đó theo khóa chống trùng lặp (không tracking).
         Task<StaffNotification?> GetByIdempotencyKeyAsync(string idempotencyKey, CancellationToken ct);
 
-        // Lấy danh sách thông báo của một nhân viên, sắp xếp mới nhất trước (không tracking).
-        Task<IReadOnlyList<StaffNotificationResponse>> GetByStaffIdAsync(long staffId, CancellationToken ct);
+        // Lấy tối đa limit thông báo của một nhân viên có mã nhỏ hơn beforeId, mới nhất trước (không tracking).
+        Task<IReadOnlyList<StaffNotificationResponse>> GetPageByStaffIdAsync(long staffId, long? beforeId, int limit, CancellationToken ct);
+
+        // Đếm mọi thông báo chưa đọc của một nhân viên.
+        Task<int> CountUnreadAsync(long staffId, CancellationToken ct);
 
         // Lấy thông tin phiên dịch vụ kèm phòng và danh sách phân công để kiểm tra quyền nhắc việc (không tracking).
         Task<ServiceSession?> GetSessionWithAssignmentsAsync(long serviceSessionId, CancellationToken ct);

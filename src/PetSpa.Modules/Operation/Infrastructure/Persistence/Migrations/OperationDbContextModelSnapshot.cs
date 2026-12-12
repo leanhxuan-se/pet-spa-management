@@ -275,6 +275,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                         .HasColumnName("assigned_at")
                         .HasDefaultValueSql("NOW()");
 
+                    b.Property<long?>("AssignedByAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("assigned_by_account_id");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -288,6 +292,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
+
+                    b.Property<long?>("RevokedByAccountId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revoked_by_account_id");
 
                     b.Property<long>("ServiceSessionId")
                         .HasColumnType("bigint")

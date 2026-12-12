@@ -17,7 +17,11 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations
         public void Configure(EntityTypeBuilder<CustomerTable> builder)
         {
             // 1. Cấu hình tên bảng và các ràng buộc.
-            builder.ToTable("customer");
+            builder.ToTable("customer", table =>
+            {
+                table.HasCheckConstraint("ck_customer_status", "status IN ('ACTIVE', 'INACTIVE')");
+                table.HasCheckConstraint("ck_customer_gender", "gender IN ('MALE', 'FEMALE', 'OTHER')");
+            });
 
             // 2. Cấu hình khóa chính.
             builder.HasKey(x => x.Id);

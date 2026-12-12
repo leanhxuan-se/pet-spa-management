@@ -8,12 +8,39 @@ using PetSpa.Modules.Booking.Domain.Entities;
 using PetSpa.Modules.Booking.Domain.Enums;
 using PetSpa.Modules.Booking.Infrastructure.Persistence;
 using PetSpa.Modules.Booking.Infrastructure.Persistence.Repositories;
+using PetSpa.Modules.Customer.Contracts;
+using PetSpa.Modules.Resource.Contracts;
 using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Infrastructure.Services;
 
-internal sealed class BookingModuleContract(IBookingRepository reader, BookingDbContext readDb) : IBookingModule
+internal sealed class BookingModuleContract(
+    IBookingRepository reader, BookingDbContext readDb, ICustomerModule customers, IResourceModule resources) : IBookingModule
 {
+    // Ghép dòng dịch vụ với thú cưng (Customer) và tên dịch vụ (Resource) cho nhân viên thực hiện.
+    public async Task<IReadOnlyList<BookingDetailCareContext>> GetDetailCareContextsAsync(
+        IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct = default)
+    {
+        if (bookingDetailIds.Count == 0)
+            return [];
+
+        var rows = await readDb.BookingDetails.AsNoTracking()
+            .Where(detail => bookingDetailIds.Contains(detail.Id))
+            .Select(detail => new { detail.Id, detail.ServiceOptionsId, detail.Booking.PetId })
+            .ToListAsync(ct);
+        var pets = (await customers.GetPetCareInfosAsync(rows.Select(r => r.PetId).Distinct().ToArray(), ct))
+            .ToDictionary(pet => pet.PetId);
+        var services = (await resources.GetServiceOptionDescriptionsAsync(
+                rows.Select(r => r.ServiceOptionsId).Distinct().ToArray(), ct))
+            .ToDictionary(service => service.Id);
+
+        return rows.Where(r => pets.ContainsKey(r.PetId) && services.ContainsKey(r.ServiceOptionsId))
+            .OrderBy(r => r.Id)
+            .Select(r => new BookingDetailCareContext(r.Id, pets[r.PetId].Name, pets[r.PetId].Species,
+                pets[r.PetId].WeightKg, services[r.ServiceOptionsId].ServiceName, pets[r.PetId].SpecialNote))
+            .ToArray();
+    }
+
     // Đọc các nhóm đã bàn giao theo mã lịch hẹn để vận hành theo dõi.
     public async Task<IReadOnlyList<BookingSessionGroup>> GetCurrentSessionGroupsAsync(
         long afterBookingId, int limit, CancellationToken ct)

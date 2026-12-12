@@ -69,9 +69,9 @@ public sealed partial class ServerScenarioTests
     [Fact(Timeout = StepTimeout), Step(110)]
     public Task Billing_discount() => StepAsync(TestContext.Current.CancellationToken, async () =>
     {
-        var (manager, desk, admin, invoicePath) = (S.Manager, S.Desk, S.Admin, S.InvoicePath);
+        var (manager, desk, staff, admin, invoicePath) = (S.Manager, S.Desk, S.Staff, S.Admin, S.InvoicePath);
         var discountPath = invoicePath;
-        await ExpectAsync(Patch, discountPath, Forbidden, desk, new { discountAmount = 0 });
+        await ExpectAsync(Patch, discountPath, Forbidden, staff, new { discountAmount = 0 });
         await ExpectAsync(Patch, discountPath, Forbidden, admin, new { discountAmount = 0 });
         await ExpectAsync(Patch, $"{Invoices}/{long.MaxValue}", NotFound, manager, new { discountAmount = 0 });
         foreach (var invalidDiscount in new[] { -1m, OriginalPrice + 0.01m, 0.001m })
@@ -79,18 +79,18 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Patch, discountPath, UnprocessableEntity, manager, new { });
         Require((await ExpectAsync(Get, invoicePath, OK, desk)).GetProperty("totalAmount").GetDecimal() == OriginalPrice,
             "Rejected discounts leave the invoice total unchanged.");
-        Require((await ExpectAsync(Patch, discountPath, OK, manager, new { discountAmount = OriginalPrice }))
-            .GetProperty("totalAmount").GetDecimal() == 0, "A full discount is valid.");
         var paymentPath = invoicePath + "/payments";
         await ExpectAsync(Post, paymentPath, UnprocessableEntity, desk, new { amount = 0, paymentMethod = "CASH" }, "zero-amount");
         var discountRequest = new { discountAmount = DiscountAmount };
-        var discounted = await ExpectAsync(Patch, discountPath, OK, manager, discountRequest);
+        // Lễ tân đặt mức giảm, quản lý gửi lại: cả hai vai trò đều được phép.
+        var discounted = await ExpectAsync(Patch, discountPath, OK, desk, discountRequest);
         Require(discounted.GetProperty("subtotal").GetDecimal() == OriginalPrice &&
             discounted.GetProperty("discountAmount").GetDecimal() == DiscountAmount &&
             discounted.GetProperty("totalAmount").GetDecimal() == AmountDue &&
             discounted.GetRawText() == (await ExpectAsync(Patch, discountPath, OK, manager, discountRequest)).GetRawText(),
             "Discount replaces the previous value and replay returns the same totals and timestamp.");
-        Console.WriteLine("PASS BILL-02: manager permission, amount bounds, decimal arithmetic, UNPAID and idempotent discount.");
+        await FreeInvoicesCloseWithoutPaymentAsync();
+        Console.WriteLine("PASS BILL-02: front desk permission, amount bounds, decimal arithmetic, UNPAID and idempotent discount.");
     });
 
     [Fact(Timeout = StepTimeout), Step(120)]
@@ -146,6 +146,8 @@ public sealed partial class ServerScenarioTests
         var receipt = JsonSerializer.Deserialize<JsonElement>(cashSubmissions[0].Text);
         var payment = receipt.GetProperty("payment");
         S.PaymentId = Id(payment);
+        Require(await SqlAsync($"SELECT collected_by_account_id = {DeskAccount} FROM billing.payment WHERE id = $1",
+            S.PaymentId) is true, "The payment records the account that collected it.");
         Require(receipt.GetProperty("bookingStatus").GetString() == "PAID" &&
             receipt.GetProperty("invoice").GetProperty("status").GetString() == "PAID" &&
             receipt.GetProperty("invoice").GetProperty("paidAt").GetDateTime() == payment.GetProperty("paidAt").GetDateTime() &&
@@ -223,6 +225,52 @@ public sealed partial class ServerScenarioTests
         Console.WriteLine("PASS BILL-04: authorization, lookup, filters, cursor pagination, empty page, and printable detail.");
         Console.WriteLine("PASS E2E-01: create, confirm, assign, notify, complete, invoice and settle through HTTP.");
     });
+
+    // D-16: hóa đơn 0 đồng được đóng ngay, không có khoản thu; Booking từ chối thì hoàn tác.
+    private async Task FreeInvoicesCloseWithoutPaymentAsync()
+    {
+        var (manager, desk) = (S.Manager, S.Desk);
+        var discountedBooking = await BillableFixtureAsync();
+        var toDiscount = await ExpectAsync(Post, Invoices, Created, desk, new { bookingId = discountedBooking });
+        var discountedId = Id(toDiscount);
+        var fullDiscount = new { discountAmount = toDiscount.GetProperty("subtotal").GetDecimal() };
+        var discountedPath = $"{Invoices}/{discountedId}";
+        await SqlAsync("UPDATE booking.booking SET status = 'CONFIRMED' WHERE id = $1", discountedBooking);
+        await ExpectAsync(Patch, discountedPath, Conflict, manager, fullDiscount);
+        await AssertUnrecordedAsync(discountedId);
+        Require(await SqlAsync("SELECT discount_amount = 0 FROM billing.invoice WHERE id = $1", discountedId) is true,
+            "A refused closing also rolls back the discount.");
+        await SqlAsync("UPDATE booking.booking SET status = 'COMPLETED' WHERE id = $1", discountedBooking);
+        var closed = await ExpectAsync(Patch, discountedPath, OK, manager, fullDiscount);
+        Require(closed.GetProperty("totalAmount").GetDecimal() == 0 && closed.GetProperty("status").GetString() == "PAID" &&
+            closed.GetProperty("paidAt").ValueKind == JsonValueKind.String, "A full discount closes the invoice.");
+        Require((await ExpectAsync(Patch, discountedPath, OK, manager, fullDiscount)).GetRawText() == closed.GetRawText(),
+            "Repeating the full discount returns the closed invoice.");
+        await ExpectAsync(Patch, discountedPath, Conflict, manager, new { discountAmount = 0 });
+        await AssertFreeInvoiceAsync(discountedId, discountedBooking);
+
+        var freeBooking = await BillableFixtureAsync();
+        await SqlAsync("UPDATE booking.booking_details SET unit_price = 0 WHERE booking_id = $1", freeBooking);
+        var free = await ExpectAsync(Post, Invoices, Created, desk, new { bookingId = freeBooking });
+        Require(free.GetProperty("status").GetString() == "PAID", "An invoice for a free service is created already closed.");
+        Require(Id(await ExpectAsync(Post, Invoices, OK, desk, new { bookingId = freeBooking })) == Id(free),
+            "Creating the free invoice again returns the same invoice.");
+        await AssertFreeInvoiceAsync(Id(free), freeBooking);
+
+        // Hóa đơn 0 đồng bị kẹt từ trước bản sửa được đóng khi gửi lại yêu cầu lập hóa đơn.
+        var stuckBooking = await BillableFixtureAsync();
+        var stuckId = Id(await ExpectAsync(Post, Invoices, Created, desk, new { bookingId = stuckBooking }));
+        await SqlAsync("UPDATE billing.invoice SET discount_amount = subtotal, total_amount = 0 WHERE id = $1", stuckId);
+        Require((await ExpectAsync(Post, Invoices, OK, desk, new { bookingId = stuckBooking }))
+            .GetProperty("status").GetString() == "PAID", "An existing unpaid free invoice is closed on retry.");
+        await AssertFreeInvoiceAsync(stuckId, stuckBooking);
+    }
+
+    private async Task AssertFreeInvoiceAsync(long invoiceId, long bookingId)
+        => Require(await SqlAsync("SELECT status = 'PAID' AND paid_at IS NOT NULL FROM billing.invoice WHERE id = $1", invoiceId) is true &&
+            await SqlAsync("SELECT count(*) FROM billing.payment WHERE invoice_id = $1", invoiceId) is 0L &&
+            await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", bookingId) is "PAID",
+            "A free invoice and its booking are PAID without a payment row.");
 
     private async Task AssertUnrecordedAsync(long id)
     {

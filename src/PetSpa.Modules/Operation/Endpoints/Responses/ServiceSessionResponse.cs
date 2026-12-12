@@ -15,6 +15,7 @@ namespace PetSpa.Modules.Operation.Endpoints.Responses
         DateTime? FinishedAt,
         DateTime CreatedAt,
         DateTime UpdatedAt,
-        IReadOnlyList<long> AssignedStaffIds
+        IReadOnlyList<long> AssignedStaffIds,
+        SessionCareResponse? Care = null
     );
 }

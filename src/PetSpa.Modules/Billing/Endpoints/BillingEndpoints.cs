@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -28,9 +29,8 @@ internal static class BillingEndpoints
             .Produces<InvoiceDto>().Produces<InvoiceDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
-        // PATCH hóa đơn: hiện chỉ cho đặt số tiền giảm khi hóa đơn còn UNPAID (chỉ quản lý).
+        // PATCH hóa đơn: hiện chỉ cho đặt số tiền giảm khi hóa đơn còn UNPAID (lễ tân và quản lý, theo chính sách FrontDesk của nhóm).
         group.MapPatch("/{id:long}", UpdateAsync).WithName("UpdateInvoice")
-            .RequireAuthorization(AuthorizationPolicies.Manager)
             .Produces<InvoiceSummaryDto>().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
@@ -77,7 +77,8 @@ internal static class BillingEndpoints
         => (await service.SetDiscountAsync(id, request.DiscountAmount, ct)).ToHttpResult();
 
     private static async Task<IResult> RecordPaymentAsync(long id, RecordInvoicePaymentRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, BillingService service, CancellationToken ct)
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, BillingService service, ClaimsPrincipal user,
+        CancellationToken ct)
     {
         if (idempotencyKey is not { Length: > 0 and <= 255 } ||
             idempotencyKey.Any(character => character is < '!' or > '~' or ','))
@@ -88,7 +89,8 @@ internal static class BillingEndpoints
 
         var reference = request.TransactionReference?.Trim();
         var result = await service.RecordPaymentAsync(id, idempotencyKey, request.Amount,
-            ParseEnum<PaymentMethod>(request.PaymentMethod), string.IsNullOrEmpty(reference) ? null : reference, ct);
+            ParseEnum<PaymentMethod>(request.PaymentMethod), string.IsNullOrEmpty(reference) ? null : reference,
+            user.GetAccountId(), ct);
         return result.ToHttpResult(onCreated: receipt => Results.CreatedAtRoute(InvoiceById, new { id }, receipt));
     }
 

@@ -78,6 +78,86 @@ public sealed partial class ServerScenarioTests
                 S.CustomerId) is true,
             "Five consecutive failures lock new logins and reset the counter.");
         Console.WriteLine("PASS Auth: repeated wrong passwords lock new logins without ending the active session.");
+
+        // D-20: quầy cấp mã, khách tự đặt mật khẩu mới; mã dùng một lần, gỡ khóa tạm và thu hồi phiên cũ.
+        const string resetPath = "/api/auth/password-reset";
+        const string newPassword = "Customer-new-password!789";
+        var issuePath = $"/api/auth/customers/{S.CustomerId}/password-reset";
+        await ExpectAsync(Post, issuePath, Forbidden, freshToken);
+        await ExpectAsync(Post, issuePath, Forbidden, S.Admin);
+        await ExpectAsync(Post, $"/api/auth/customers/{S.OtherId}/password-reset", NotFound, S.Desk);
+        var resetToken = (await ExpectAsync(Post, issuePath, OK, S.Desk)).GetProperty("resetToken").GetString();
+        await ExpectAsync(Post, resetPath, BadRequest, body: new { phone = CustomerPhone, password = "short", resetToken });
+        await ExpectAsync(Post, resetPath, BadRequest, body: new { phone = ManagerPhone, password = newPassword, resetToken });
+        await ExpectAsync(Post, resetPath, BadRequest, body: new { phone = CustomerPhone, password = newPassword, resetToken = "invalid" });
+        await ExpectAsync(Get, bookingPath, OK, freshToken);
+        var resets = await Task.WhenAll(
+            SendAsync(Post, resetPath, body: new { phone = CustomerPhone, password = newPassword, resetToken }),
+            SendAsync(Post, resetPath, body: new { phone = CustomerPhone, password = newPassword, resetToken }));
+        Require(resets.Select(result => result.Status).Order().SequenceEqual([NoContent, BadRequest]),
+            $"A reset code works exactly once, got {resets[0].Status}/{resets[1].Status}.");
+        await ExpectAsync(Get, bookingPath, Unauthorized, freshToken);
+        await ExpectAsync(Post, "/api/auth/login", Unauthorized, body: new { phone = CustomerPhone, password = Password });
+        var signedIn = await ExpectAsync(Post, "/api/auth/login", OK, body: new { phone = CustomerPhone, password = newPassword });
+        await ExpectAsync(Get, bookingPath, OK, signedIn.GetProperty("accessToken").GetString());
+        Console.WriteLine("PASS AUTH-05, CUS-08: a front-desk code resets the customer password once and revokes old sessions.");
+
+        // BR-AUTH-11 (D-22): khách tự đổi mật khẩu; sai mật khẩu hiện tại bị từ chối, thành công thì token cũ hết hiệu lực.
+        const string changePath = "/api/auth/change-password";
+        const string changedPassword = "Customer-changed-password!321";
+        var customerToken = signedIn.GetProperty("accessToken").GetString();
+        await ExpectAsync(Post, changePath, Unauthorized, body: new { currentPassword = newPassword, newPassword = changedPassword });
+        await ExpectAsync(Post, changePath, BadRequest, customerToken, new { currentPassword = "Wrong-password-123", newPassword = changedPassword });
+        await ExpectAsync(Post, changePath, BadRequest, customerToken, new { currentPassword = newPassword, newPassword });
+        await ExpectAsync(Post, changePath, NoContent, customerToken, new { currentPassword = newPassword, newPassword = changedPassword });
+        await ExpectAsync(Get, bookingPath, Unauthorized, customerToken);
+        await ExpectAsync(Post, "/api/auth/login", OK, body: new { phone = CustomerPhone, password = changedPassword });
+        Console.WriteLine("PASS AUTH-06: a customer changes their own password and old sessions end.");
+    });
+
+    // BR-AUTH-11, BR-AUTH-12 (D-22): nhân sự tự xem/sửa hồ sơ và đổi mật khẩu của mình. Dùng nhân viên riêng để không
+    // thu hồi token của các tài khoản mà bước khác còn dùng.
+    [Fact(Timeout = StepTimeout), Step(165)]
+    public Task Auth_staff_self_service() => StepAsync(TestContext.Current.CancellationToken, async () =>
+    {
+        var (manager, desk, admin) = (S.Manager, S.Desk, S.Admin);
+        var created = await ExpectAsync(Post, "/api/staff", Created, manager, new
+        {
+            fullName = "Self service", gender = "OTHER", email = "self@example.test", phone = "0900000031",
+            position = "Groomer", role = "STAFF", status = "ACTIVE"
+        });
+        var selfId = Id(created);
+        await ExpectAsync(Post, "/api/auth/staff-accounts", Created, manager, new { staffId = selfId, password = Password });
+        var (token, _) = await LoginAsync("0900000031", "staff");
+
+        // Mọi role nhân sự xem được hồ sơ của mình; chưa đăng nhập thì 401.
+        await ExpectAsync(Get, "/api/me/profile", Unauthorized);
+        Require(Id(await ExpectAsync(Get, "/api/me/profile", OK, token)) == selfId, "A staff account reads its own profile.");
+        await ExpectAsync(Get, "/api/me/profile", OK, manager);
+        await ExpectAsync(Get, "/api/me/profile", OK, desk);
+        await ExpectAsync(Get, "/api/me/profile", OK, admin);
+
+        // Sửa hồ sơ của mình: chỉ trường liên hệ; role, trạng thái, chức vụ nằm ngoài hợp đồng.
+        var updated = await ExpectAsync(Patch, "/api/me/profile", OK, token, new { fullName = "Self renamed", email = "self2@example.test" });
+        Require(updated.GetProperty("fullName").GetString() == "Self renamed", "A staff account edits its own contact fields.");
+        await ExpectAsync(Patch, "/api/me/profile", BadRequest, token, new { role = "MANAGER" });
+        await ExpectAsync(Patch, "/api/me/profile", BadRequest, token, new { status = "INACTIVE" });
+        await ExpectAsync(Patch, "/api/me/profile", BadRequest, token, new { position = "Boss" });
+        await ExpectAsync(Patch, "/api/me/profile", BadRequest, token, new { });
+        await ExpectAsync(Patch, "/api/me/profile", BadRequest, token, new { email = "not-an-email" });
+        await ExpectAsync(Patch, "/api/me/profile", Conflict, token, new { phone = "0900000003" });
+        await ExpectAsync(Patch, "/api/me/profile", OK, token, new { phone = "0900000032" });
+        Require(await SqlAsync("SELECT login_phone FROM petspa_auth.accounts WHERE staff_id = $1", selfId) is "0900000032",
+            "Changing the own phone also changes the login phone.");
+
+        // Đổi mật khẩu: mật khẩu hiện tại bắt buộc đúng, thành công thì token cũ hết hiệu lực.
+        const string changePath = "/api/auth/change-password";
+        const string changedPassword = "Staff-changed-password!654";
+        await ExpectAsync(Post, changePath, BadRequest, token, new { currentPassword = "Wrong-password-123", newPassword = changedPassword });
+        await ExpectAsync(Post, changePath, NoContent, token, new { currentPassword = Password, newPassword = changedPassword });
+        await ExpectAsync(Get, "/api/me/profile", Unauthorized, token);
+        await ExpectAsync(Post, "/api/auth/login", OK, body: new { phone = "0900000032", password = changedPassword });
+        Console.WriteLine("PASS AUTH-06, OPS-21: staff read and edit their own profile and change their own password.");
     });
 
     // Một API thứ hai trỏ tới cổng không có PostgreSQL: liveness vẫn 200, còn readiness, đăng nhập và xác thực token trả 503.
