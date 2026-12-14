@@ -15,14 +15,12 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
             Builder.ToTable("booking_details", table =>
             {
                 table.HasCheckConstraint("ck_booking_details_status",
-                    "status IN ('ASSIGNED', 'WORKING', 'COMPLETED', 'CANCELLED')");
+                    "status IN ('ASSIGNED', 'WORKING', 'COMPLETED', 'CANCELLED', 'INTERRUPTED')");
                 table.HasCheckConstraint("ck_booking_details_unit_price", "unit_price >= 0");
             });
 
             // 2. Cấu hình khóa chính.
             Builder.HasKey(x => x.Id);
-            // Đăng ký chỉ mục phục vụ tra cứu hoặc áp dụng tính duy nhất.
-            Builder.HasIndex(x => new { x.Id, x.BookingId }).IsUnique();
 
             // 3. Cấu hình các cột và kiểu dữ liệu.
             Builder.Property(x => x.Id)
@@ -54,6 +52,10 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
                 .HasMaxLength(30)
                 .HasDefaultValue(BookingDetailStatus.ASSIGNED)
                 .IsRequired();
+
+            Builder.Property(x => x.HandedOffAt)
+                .HasColumnName("handed_off_at")
+                .HasColumnType("timestamp with time zone");
         }
     }
 }

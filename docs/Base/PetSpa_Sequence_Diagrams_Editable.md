@@ -54,7 +54,7 @@
 - [OPS-10 — Tra nhân viên rảnh hoặc bận theo thời gian](#ops-10)
 - [OPS-11 — Tạo nhóm phiên dịch vụ trong Operation](#ops-11)
 - [OPS-12 — Điều chỉnh phiên dịch vụ](#ops-12)
-- [OPS-13 — Hủy phiên dịch vụ](#ops-13)
+- [OPS-13 — Báo sự cố phiên dịch vụ](#ops-13)
 
 **Phân công và thực hiện dịch vụ**
 
@@ -603,7 +603,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Server giữ giá của dòng cũ và lấy giá hiện tại cho dòng thêm mới. Trước bàn giao, các dòng bị bỏ được xóa nếu chưa WORKING/COMPLETED. Sau bàn giao, tập dòng được cố định: bỏ dịch vụ qua OPS-13 để hủy phiên, phân công và giữ lịch sử. Cùng PATCH có thể kèm trường thông tin (BOOK-03) và status (BOOK-06); server chạy theo thứ tự thông tin → dịch vụ → trạng thái trong một giao dịch, một phần lỗi thì không lưu phần nào (D-10).
+Server giữ giá của dòng cũ và lấy giá hiện tại cho dòng thêm mới. Lịch PENDING được bỏ dòng; lịch CONFIRMED (đã check-in) chỉ được thêm dòng, bỏ dòng → 409 (D-24). Sau bàn giao, tập dòng được cố định: dịch vụ không thực hiện được thì báo sự cố qua OPS-13. Cùng PATCH có thể kèm trường thông tin (BOOK-03) và status (BOOK-06); server chạy theo thứ tự thông tin → dịch vụ → trạng thái trong một giao dịch, một phần lỗi thì không lưu phần nào (D-10).
 
 ---
 
@@ -655,7 +655,7 @@ Phần thông tin của PATCH gồm bookingTime, contactName, contactPhone, note
 **Người tham gia:** Lễ tân, quản lý  
 **Trang PDF gốc:** 15/46
 
-Quầy hủy lịch chưa bàn giao. Với lịch đã bàn giao, chỉ cho phép hủy khi toàn bộ dòng trong nhóm đã được hủy ở Operation.
+Quầy chỉ hủy lịch chưa check-in (PENDING). Lịch đã check-in (CONFIRMED) không hủy được (D-24); dịch vụ không thực hiện được thì báo sự cố ở OPS-13 rồi chốt ở BOOK-06.
 
 **Sơ đồ trình tự (Mermaid, có thể chỉnh sửa):**
 
@@ -666,26 +666,23 @@ sequenceDiagram
     participant P2 as Client WPF
     participant P3 as Server PetSpa
     participant P4 as PostgreSQL
-    P1->>P2: Chọn lịch và xác nhận hủy
+    P1->>P2: Chọn lịch PENDING và xác nhận hủy
     P2->>P3: DELETE /api/bookings/{id}
-    P3->>P4: Khóa lịch và đọc trạng thái, mốc bàn giao
-    alt PENDING hoặc CONFIRMED chưa bàn giao
-    P3->>P4: Hủy lịch cùng các dòng dịch vụ và lưu thời<br/>điểm
-    P3-->>P2: 204 • Đã hủy lịch
-    else CONFIRMED đã bàn giao, đủ tập dòng và tất cả đều CANCELLED
-    P3->>P4: Hủy mềm booking, giữ lịch sử phiên và dòng<br/>đã hủy
+    P3->>P4: Khóa lịch và đọc trạng thái
+    alt PENDING
+    P3->>P4: Hủy lịch cùng các dòng dịch vụ và lưu thời<br/>điểm, người hủy
     P3-->>P2: 204 • Đã hủy lịch
     else Lặp yêu cầu với lịch đã CANCELLED
     P3-->>P2: 204 • Đã hủy
-    else Còn phiên cần xử lý, có dịch vụ đã làm hoặc booking đã đóng
-    P3-->>P2: 409 • Lịch đã qua bước cho phép hủy
+    else CONFIRMED (đã check-in) hoặc COMPLETED
+    P3-->>P2: 409 • Lịch đã check-in không được hủy
     end
     P2-->>P1: Cập nhật danh sách hoặc hiển thị lý do
 ```
 
 **Ghi chú thiết kế:**
 
-Booking khóa lịch, kiểm tra trạng thái các dòng đã được Operation đồng bộ và ghi CANCELLED đúng một lần. Mốc sessionsCreatedAt phân biệt lịch chưa bàn giao với nhóm đã bàn giao. Nhóm rỗng hoặc thiếu dòng cần đối soát. Nhóm đã hủy toàn bộ kết thúc ở đây và không lập hóa đơn.
+Booking khóa lịch và ghi CANCELLED đúng một lần. Lịch PENDING chưa bàn giao nên không có phiên cần đối soát. WPF chỉ bật nút hủy khi lịch PENDING.
 
 ---
 
@@ -1295,41 +1292,45 @@ Chỉ lễ tân và quản lý được đổi phòng hoặc giờ. Body rỗng 
 ---
 
 <a id="ops-13"></a>
-### OPS-13 — Hủy phiên dịch vụ
+### OPS-13 — Báo sự cố phiên dịch vụ
 
-**Phân loại / API:** Quy trình con / API đã có  
-**Người tham gia:** Lễ tân, quản lý  
+**Phân loại / API:** Quy trình con / API đã có (D-24, thay cho hủy phiên)  
+**Người tham gia:** Lễ tân, quản lý, nhân viên đang được giao phiên  
 **Trang PDF gốc:** 31/46
 
-Hủy riêng một phiên WAITING khi bỏ dịch vụ. Phòng và người thực hiện được giải phóng. Booking giữ trạng thái hiện tại cho tới khi quầy chốt.
+Lịch đã check-in không được hủy dịch vụ. Khi sự cố khiến dịch vụ không thể thực hiện (thú cưng ốm, hoảng loạn, thiết bị hỏng…), người báo ghi lý do; phiên dừng ở INTERRUPTED, dòng booking không tính tiền. Phòng và người thực hiện được giải phóng, phân công vẫn giữ làm lịch sử.
 
 **Sơ đồ trình tự (Mermaid, có thể chỉnh sửa):**
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant P1 as Nhân sự tại quầy
+    participant P1 as Quầy hoặc nhân viên được giao
     participant P2 as Client WPF
     participant P3 as Server PetSpa
     participant P4 as Module Booking
-    P1->>P2: Chọn phiên và xác nhận bỏ dịch vụ
-    P2->>P3: DELETE /api/service-sessions/{id}
-    alt Phiên WAITING
-    P3->>P3: Ghi CANCELLED và hủy các phân<br/>công còn hiệu lực
-    P3->>P4: Đặt dòng dịch vụ tương ứng thành<br/>CANCELLED
+    P1->>P2: Chọn phiên, nhập lý do sự cố
+    P2->>P3: POST /api/service-sessions/{id}/incident { reason }
+    alt Lý do trống hoặc quá 500 ký tự
+    P3-->>P2: 400 • Lý do không hợp lệ
+    else Nhân viên không được giao phiên
+    P3-->>P2: 403 • Không có quyền
+    else Phiên WAITING hoặc IN_PROGRESS
+    P3->>P3: Ghi INTERRUPTED, lý do, thời điểm và<br/>người báo
+    P3->>P4: Đặt dòng dịch vụ tương ứng thành<br/>INTERRUPTED
     P4-->>P3: Đã cập nhật dòng dịch vụ
-    P3-->>P2: 204 • Đã hủy phiên
-    else Phiên đã hủy
-    P3-->>P2: 204 • Đã xử lý trước đó
-    else Phiên đã làm hoặc đã hoàn thành
-    P3-->>P2: 409 • Phiên đã qua bước cho phép hủy
+    P3-->>P2: 200 • Phiên kèm incident
+    else Phiên đã INTERRUPTED
+    P3-->>P2: 200 • Giữ lần báo đầu
+    else Phiên đã COMPLETED
+    P3-->>P2: 409 • Phiên đã hoàn tất
     end
     P2-->>P1: Làm mới danh sách phiên
 ```
 
 **Ghi chú thiết kế:**
 
-Operation cập nhật phiên, phân công và dòng booking qua contract trong cùng giao dịch. Khi đủ tập dòng bàn giao và mọi phiên đã kết thúc, OPS-22 mở BOOK-06 rồi BILL-01 nếu có dịch vụ hoàn thành. Nếu toàn bộ đều hủy, quầy chỉ dùng BOOK-04.
+Operation cập nhật phiên và dòng booking qua contract trong cùng giao dịch; Booking từ chối thì cả hai quay lui. Khi đủ tập dòng bàn giao và mọi phiên đã kết thúc, OPS-22 mở BOOK-06. Lịch có dịch vụ hoàn thành tiếp tục BILL-01; lịch mà mọi dòng INTERRUPTED vẫn chốt COMPLETED nhưng không lập hóa đơn và rời hàng chờ.
 
 ---
 
@@ -1696,7 +1697,7 @@ sequenceDiagram
     P2->>P3: GET /api/service-sessions/current?<br/>afterBookingId=&pageSize= + If-None-Match
     P3->>P4: Lấy nhóm hiện tại và mọi phiên trong từng<br/>nhóm
     P4-->>P3: booking_id, phiên, trạng thái, phòng và<br/>người thực hiện
-    P3->>P3: Đếm phiên theo trạng thái, tính cờ<br/>canCompleteBooking, canCancelBooking, canCreateInvoice
+    P3->>P3: Đếm phiên theo trạng thái, tính cờ<br/>canCompleteBooking, canCreateInvoice
     alt Dữ liệu không đổi so với ETag đã gửi
     P3-->>P2: 304 • Không có body
     P2-->>P1: Giữ nguyên màn hình
@@ -1704,8 +1705,6 @@ sequenceDiagram
     P3-->>P2: 200 • items nhóm, cờ thao tác, nextAfterBookingId<br/>và ETag mới
     alt canCompleteBooking hoặc canCreateInvoice
     P2-->>P1: Mở thao tác chốt (BOOK-06) hoặc lập hóa đơn<br/>(BILL-01)
-    else canCancelBooking
-    P2-->>P1: Báo nhóm đã hủy toàn bộ và mở BOOK-04 để<br/>hủy booking
     else Còn phiên đang chờ, đang làm hoặc thiếu phiên bàn giao
     P2-->>P1: Hiển thị các phiên còn việc và khóa nút
     end
@@ -1715,7 +1714,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Ba cờ canCompleteBooking, canCancelBooking, canCreateInvoice do server tính; WPF dùng trực tiếp để mở hoặc khóa nút, không tự suy ra từ trạng thái phiên. Route trả ETag; WPF gửi lại trong If-None-Match để nhận 304 khi không đổi. Quầy lấy cả nhóm chuyển ca/ngày và phân trang theo bookingId (afterBookingId, nextAfterBookingId) trước khi tải phiên. Đối chiếu đủ tập dòng đã bàn giao. Booking CONFIRMED đủ điều kiện mở BOOK-06 rồi BILL-01. Booking đã COMPLETED nhưng chưa có hóa đơn chỉ mở BILL-01. Tra hóa đơn hiệu lực qua contract Billing để đưa nhóm đã lập hóa đơn ra khỏi hàng chờ. Nhóm hủy toàn bộ rời hàng chờ sau BOOK-04. Chỉ báo một lần cho mỗi nhóm sẵn sàng.
+Hai cờ canCompleteBooking, canCreateInvoice do server tính; WPF dùng trực tiếp để mở hoặc khóa nút, không tự suy ra từ trạng thái phiên. Route trả ETag; WPF gửi lại trong If-None-Match để nhận 304 khi không đổi. Quầy lấy cả nhóm chuyển ca/ngày và phân trang theo bookingId (afterBookingId, nextAfterBookingId) trước khi tải phiên. Đối chiếu đủ tập dòng đã bàn giao. Booking CONFIRMED đủ điều kiện mở BOOK-06 rồi BILL-01. Booking đã COMPLETED nhưng chưa có hóa đơn chỉ mở BILL-01. Tra hóa đơn hiệu lực qua contract Billing để đưa nhóm đã lập hóa đơn ra khỏi hàng chờ. Nhóm mà mọi phiên INTERRUPTED vẫn mở BOOK-06 và rời hàng chờ sau khi chốt vì không có gì để lập hóa đơn (D-24). Chỉ báo một lần cho mỗi nhóm sẵn sàng.
 
 ---
 

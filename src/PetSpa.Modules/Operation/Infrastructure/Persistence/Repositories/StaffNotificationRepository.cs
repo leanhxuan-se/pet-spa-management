@@ -42,7 +42,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     n.Type,
                     n.Title,
                     n.Message,
-                    n.IsRead,
                     n.ReadAt,
                     n.CreatedAt))
                 .ToListAsync(ct);
@@ -50,7 +49,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 
         // Đếm mọi thông báo chưa đọc của nhân viên.
         public Task<int> CountUnreadAsync(long staffId, CancellationToken ct)
-            => db.StaffNotifications.CountAsync(n => n.StaffAssignment.StaffId == staffId && !n.IsRead, ct);
+            => db.StaffNotifications.CountAsync(n => n.StaffAssignment.StaffId == staffId && n.ReadAt == null, ct);
 
         // Đọc thông tin phiên kèm phòng và các phân công để kiểm tra quyền và xác định người nhận nhắc việc.
         public async Task<ServiceSession?> GetSessionWithAssignmentsAsync(long serviceSessionId, CancellationToken ct)

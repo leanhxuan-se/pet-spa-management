@@ -4,9 +4,9 @@
 |---|---|
 | **Mã tài liệu** | PETSPA-BR-03 |
 | **Phiên bản** | 4.0 (thay bản 3.0 ngày 19/11/2026) |
-| **Ngày cập nhật** | 09/12/2026 |
+| **Ngày cập nhật** | 13/12/2026 |
 | **Phạm vi** | 6 module (Auth + 5 module nghiệp vụ), 48 luồng trong `UseCase_v4.md` |
-| **Nguồn đối chiếu** | Service/endpoint trên nhánh `fixing`, `openapi.yaml`, `docs/decisions.md` (D-01 → D-10, D-22) |
+| **Nguồn đối chiếu** | Service/endpoint trên nhánh `fixing`, `openapi.yaml`, `docs/decisions.md` (D-01 → D-10, D-22, D-23) |
 | **Nhóm thực hiện** | Lê Anh Xuân · Đỗ Hoàng Huy · Bùi Phạm Hồng Kha |
 
 > Bản này mô tả quy tắc **server đang thực thi**. Mã quy tắc giữ nguyên bản 3.0 để tra ngược; quy tắc đổi nội dung gắn **[Đổi]**, quy tắc mới gắn **[Mới]**. Quy tắc bắt buộc luôn thực thi ở server; ẩn nút trên WPF chỉ hỗ trợ trải nghiệm.
@@ -75,15 +75,15 @@
 | BR-BOOK-01 **[Đổi]** | `POST /api/bookings` (quầy) cần `customerId`, `petId`, `bookingTime` UTC **không ở quá khứ** (dung sai 5 phút), `serviceOptionIds` không rỗng, không trùng. Thú cưng thuộc đúng khách, cả hai ACTIVE; tùy chọn hợp lệ theo BR-RES-03/05. | Booking + Customer/Resource contract |
 | BR-BOOK-02 | Tạo PENDING, mỗi tùy chọn một dòng ASSIGNED với giá snapshot. Bản sao `contactName`/`contactPhone` lấy từ hồ sơ khách. | Booking |
 | BR-BOOK-03 | Không chọn phòng, nhân viên, ca khi tạo booking; các dữ liệu đó thuộc Operation. | API DTO |
-| BR-BOOK-04 | Vòng đời: PENDING → CONFIRMED (tiếp nhận) → COMPLETED (chốt) → PAID (Billing). PENDING/CONFIRMED → CANCELLED (hủy). | Booking + Billing |
-| BR-BOOK-05 **[Đổi, D-10]** | `PATCH /api/bookings/{id}` nhận `status` = `confirmed` hoặc `completed`. **confirmed:** booking PENDING, có dòng, mọi dòng ASSIGNED và mọi tùy chọn vẫn ACTIVE; ghi `check_in` một lần. **completed:** booking CONFIRMED, đã bàn giao đủ tập dòng, mọi dòng COMPLETED hoặc CANCELLED và ít nhất một dòng COMPLETED. Gửi đúng trạng thái hiện tại → 200 không ghi. | Booking |
-| BR-BOOK-06 | `DELETE /api/bookings/{id}` hủy mềm: PENDING hoặc CONFIRMED chưa bàn giao (không có dòng WORKING/COMPLETED); sau bàn giao chỉ khi CONFIRMED, đủ tập dòng và mọi dòng CANCELLED. Mọi dòng chuyển CANCELLED, ghi `cancelled_at` một lần. Lặp lại → 204. | Booking |
-| BR-BOOK-07 **[Đổi, D-10]** | Đổi dịch vụ bằng `serviceOptionIds` trong cùng PATCH: chỉ khi PENDING hoặc CONFIRMED **trước bàn giao**. Dòng giữ lại giữ giá cũ, dòng mới lấy giá hiện tại và phải hợp loài/cân nặng; không bỏ dòng WORKING/COMPLETED. Sau bàn giao hủy dịch vụ qua OPS-13. | Booking |
+| BR-BOOK-04 **[Đổi, D-23, D-24]** | Vòng đời: PENDING → CONFIRMED (tiếp nhận, check-in) → COMPLETED (chốt). Chỉ PENDING → CANCELLED (hủy); lịch đã check-in không hủy được. Booking không có trạng thái thanh toán; lịch đã thu tiền vẫn ở COMPLETED. | Booking |
+| BR-BOOK-05 **[Đổi, D-10]** | `PATCH /api/bookings/{id}` nhận `status` = `confirmed` hoặc `completed`. **confirmed:** booking PENDING, có dòng, mọi dòng ASSIGNED và mọi tùy chọn vẫn ACTIVE; ghi `check_in` một lần. **completed** **[Đổi, D-24]**: booking CONFIRMED, đã bàn giao đủ tập dòng, mọi dòng đã kết thúc (COMPLETED, INTERRUPTED hoặc CANCELLED cũ). Mọi dòng INTERRUPTED vẫn chốt được, nhưng không lập hóa đơn. Gửi đúng trạng thái hiện tại → 200 không ghi. | Booking |
+| BR-BOOK-06 **[Đổi, D-24]** | `DELETE /api/bookings/{id}` hủy mềm: chỉ booking PENDING. Booking CONFIRMED (đã check-in) → 409; dịch vụ không thực hiện được thì báo sự cố (OPS-13) rồi chốt. Mọi dòng chuyển CANCELLED, ghi `cancelled_at` một lần. Lặp lại → 204. | Booking |
+| BR-BOOK-07 **[Đổi, D-10]** | Đổi dịch vụ bằng `serviceOptionIds` trong cùng PATCH: chỉ khi PENDING hoặc CONFIRMED **trước bàn giao**. Dòng giữ lại giữ giá cũ, dòng mới lấy giá hiện tại và phải hợp loài/cân nặng; CONFIRMED (đã check-in) chỉ được **thêm** dòng, bỏ dòng → 409 **[D-24]**. Sau bàn giao, dịch vụ không thực hiện được thì báo sự cố qua OPS-13. | Booking |
 | BR-BOOK-08 **[Đổi]** | Thông tin `bookingTime`, `contactName` (1–150 ký tự), `contactPhone` (7–15 chữ số, chuẩn hóa +84 → 0), `note` (gửi `null` để xóa) chỉ sửa khi PENDING. Các phần thông tin → dịch vụ → trạng thái chạy theo thứ tự trong **một giao dịch dưới khóa booking**; một phần lỗi thì không lưu phần nào. | Booking |
-| BR-BOOK-09 | Danh sách quầy sắp xếp COMPLETED, CONFIRMED, PAID, PENDING, CANCELLED → `bookingTime` tăng (trống cuối) → id tăng; keyset cursor. Lọc theo `date`, `status`, `customerId`, `contactPhone`. | Booking query |
-| BR-BOOK-10 | Chỉ Billing được chuyển COMPLETED → PAID, qua `IBookingModule.MarkPaidAsync` trong giao dịch thu tiền (BILL-03). | Booking contract |
+| BR-BOOK-09 **[Đổi, D-23]** | Danh sách quầy sắp xếp COMPLETED, CONFIRMED, PENDING, CANCELLED → `bookingTime` tăng (trống cuối) → id tăng; keyset cursor. Lọc theo `date`, `status`, `customerId`, `contactPhone`. | Booking query |
+| BR-BOOK-10 **[Đổi, D-23]** | Trạng thái thanh toán chỉ thuộc Billing: lịch đã thanh toán là lịch có hóa đơn PAID. Billing không ghi vào Booking khi thu tiền; không còn `IBookingModule.MarkPaidAsync`. | Billing |
 | BR-BOOK-11 **[Mới]** | Khách đăng nhập chỉ đọc được booking của chính mình (`GET /api/bookings/{id}`); danh sách và mọi lệnh ghi chỉ dành cho quầy. | Booking |
-| BR-BOOK-12 **[Mới]** | Booking cũ có `legacy_handoff_needs_review = true` bị chặn mọi lệnh sửa, đổi trạng thái và hủy (409) cho đến khi đối soát xong. | Booking |
+| BR-BOOK-12 **[Bỏ, D-23]** | Đã bỏ cờ `legacy_handoff_needs_review`. Migration `RemoveRedundantColumns` dừng lại nếu còn lịch mang cờ này, để đối soát trước khi nâng cấp. | Migration |
 
 ## 6. OPERATION — Phòng, nhân sự, ca, phiên, phân công, thông báo
 
@@ -92,10 +92,10 @@
 | BR-OPS-01 | Tra phòng (`/api/rooms/available`, `/unavailable`) theo thời điểm server hoặc theo khoảng `startTime`–`endTime` (phải gửi đủ cả hai, start < end). Phòng khả dụng: AVAILABLE và không có phiên WAITING/IN_PROGRESS giao nhau; hai khoảng chỉ chạm điểm cuối không tính trùng. | Operation query |
 | BR-OPS-02 | Tra nhân viên rảnh/bận: tra hiện tại xét ca WORKING; tra khoảng xét ca SCHEDULED hoặc WORKING bao phủ trọn khoảng. Phân công còn hiệu lực giao nhau làm nhân viên bận. | Operation query |
 | BR-OPS-03 **[Đổi, D-22]** | Ca thuộc một ngày, `end_time > start_time`, chỉ lập cho nhân viên ACTIVE **có role STAFF** (lễ tân, quản lý, admin không có ca → 409), không trùng ca khác cùng ngày. Sửa lịch ca chỉ khi SCHEDULED và lịch mới vẫn phải bao phủ các phiên đã phân công. Hủy chỉ ca SCHEDULED không còn phân công trong khung giờ; ca WORKING/COMPLETED không hủy được. | Operation (OPS-05/06/07) |
-| BR-OPS-04 **[Đổi]** | OPS-11 gửi `bookingId` + `items[]` (`bookingDetailId`, `roomId`, `expectedStartAt`, `expectedFinishAt`), không trùng dòng, start < finish. Booking contract khóa booking CONFIRMED và trả tập dòng; tập gửi lên phải **đúng và đủ**. Phòng phải AVAILABLE, không trùng giờ (kể cả giữa các dòng trong cùng nhóm). Ghi phiên WAITING + `sessions_created_at` + `handed_off_detail_ids` trong một giao dịch. Gửi lại đúng nhóm đã bàn giao → trả nhóm cũ. | Operation + Booking contract |
-| BR-OPS-05 **[Đổi, D-10]** | `PATCH /api/service-sessions/{id}` với `roomId`/`expectedStartAt`/`expectedFinishAt` (quầy): chỉ khi WAITING; kiểm tra lại phòng và mọi nhân viên đang được giao (ca bao phủ, không trùng). `DELETE` (quầy): chỉ phiên WAITING; thu hồi mọi phân công, đồng bộ dòng booking CANCELLED cùng giao dịch. Không gửi chung trường lịch với `status` (400). | Operation + Booking contract |
+| BR-OPS-04 **[Đổi]** | OPS-11 gửi `bookingId` + `items[]` (`bookingDetailId`, `roomId`, `expectedStartAt`, `expectedFinishAt`), không trùng dòng, start < finish. Booking contract khóa booking CONFIRMED và trả tập dòng; tập gửi lên phải **đúng và đủ**. Phòng phải AVAILABLE, không trùng giờ (kể cả giữa các dòng trong cùng nhóm). Ghi phiên WAITING, `sessions_created_at` của booking và `handed_off_at` của từng dòng bàn giao trong một giao dịch. Gửi lại đúng nhóm đã bàn giao → trả nhóm cũ. | Operation + Booking contract |
+| BR-OPS-05 **[Đổi, D-10]** | `PATCH /api/service-sessions/{id}` với `roomId`/`expectedStartAt`/`expectedFinishAt` (quầy): chỉ khi WAITING; kiểm tra lại phòng và mọi nhân viên đang được giao (ca bao phủ, không trùng). **[Đổi, D-24]** Không còn hủy phiên (`DELETE` → 405). `POST /api/service-sessions/{id}/incident` với `reason` (1–500 ký tự) báo sự cố: quầy hoặc nhân viên đang được giao; phiên WAITING/IN_PROGRESS → INTERRUPTED, ghi `incident_reason`, `interrupted_at`, `interrupted_by_account_id`; dòng booking → INTERRUPTED cùng giao dịch. Giữ phân công làm lịch sử; phiên INTERRUPTED không chiếm phòng, nhân viên. Báo lại → 200, giữ lần báo đầu. Không gửi chung trường lịch với `status` (400). | Operation + Booking contract |
 | BR-OPS-06 **[Đổi, D-22]** | Phân công (quầy): phiên WAITING, có đủ giờ dự kiến **nằm trong cùng một ngày UTC**; nhân viên ACTIVE **role STAFF** (role khác → 409), có ca SCHEDULED/WORKING bao phủ trọn khoảng, không có phân công hiệu lực trùng giờ. Ghi phân công + thông báo ASSIGNED trong một giao dịch. Giao lại đúng người đang giữ → 200, không tạo thông báo mới. | Operation |
-| BR-OPS-07 **[Đổi]** | Đổi người (`PATCH .../assignments/{assignmentId}` với `staffId`): phiên WAITING, phân công cũ còn hiệu lực, người mới đủ điều kiện như BR-OPS-06 và chưa có phân công khác trên phiên. Thu hồi bản cũ (`is_active=false`, `revoked_at`, `replaced_by_assignment_id`), tạo bản mới + thông báo REASSIGNED. Chọn đúng người hiện tại → 200 không ghi. Thu hồi (`DELETE`): phiên WAITING; đã thu hồi → 204. | Operation |
+| BR-OPS-07 **[Đổi]** | Đổi người (`PATCH .../assignments/{assignmentId}` với `staffId`): phiên WAITING, phân công cũ còn hiệu lực, người mới đủ điều kiện như BR-OPS-06 và chưa có phân công khác trên phiên. Thu hồi bản cũ (`revoked_at`, `replaced_by_assignment_id`; phân công còn hiệu lực khi `revoked_at` trống), tạo bản mới + thông báo REASSIGNED. Chọn đúng người hiện tại → 200 không ghi. Thu hồi (`DELETE`): phiên WAITING; đã thu hồi → 204. | Operation |
 | BR-OPS-08 **[Đổi, D-10]** | Bắt đầu: `PATCH` `status=IN_PROGRESS` bởi nhân viên có phân công hiệu lực; phiên WAITING; phòng AVAILABLE và không có phiên khác đang chạy trong phòng. Ghi `started_at` một lần, dòng booking → WORKING. Lặp lại → 200 trả mốc đã ghi. | Operation + Booking contract |
 | BR-OPS-09 | Hoàn tất: `status=COMPLETED` bởi nhân viên có phân công hiệu lực; phiên IN_PROGRESS. Ghi `finished_at`, đồng bộ dòng COMPLETED cùng giao dịch; đồng bộ thất bại → hoàn tác. Booking vẫn CONFIRMED. | Operation + Booking contract |
 | BR-OPS-10 **[Đổi, D-10, D-22]** | Vào/kết thúc ca: `PATCH /api/staff-shifts/{id}` với `status=WORKING` (từ SCHEDULED) hoặc `COMPLETED` (từ WORKING), **chỉ bởi chính nhân viên của ca** để giờ thực tế không bị ghi hộ (quản lý/admin → 403). Ghi mốc thực tế một lần; lặp lại → 200. Không kết thúc ca khi còn phiên IN_PROGRESS được giao. | Operation |
@@ -112,13 +112,13 @@
 | Mã | Quy tắc | Nơi thực thi |
 |---|---|---|
 | BR-BILL-01 | Chỉ lập hóa đơn cho booking COMPLETED. Mỗi booking tối đa một hóa đơn chưa CANCELLED; tạo lại trả hóa đơn hiện có (200), tạo mới trả 201, chưa đủ điều kiện → 409. | Billing + unique partial index |
-| BR-BILL-02 | Lấy các dòng COMPLETED, snapshot `description` (tên dịch vụ), `quantity` = 1, `unit_price`, `amount`. Bỏ dòng CANCELLED. | Billing + Booking/Resource contract |
-| BR-BILL-03 | `quantity > 0`, `unit_price ≥ 0`, `amount = quantity × unit_price` (DB CHECK). | Billing + DB |
-| BR-BILL-04 | `subtotal` = tổng amount; `0 ≤ discount_amount ≤ subtotal`; `total_amount = subtotal − discount_amount` (DB CHECK). | Billing + DB |
-| BR-BILL-05 **[Đổi, D-10, D-21]** | Giảm giá qua `PATCH /api/invoices/{id}` `{ discountAmount }`, lễ tân hoặc quản lý, chỉ hóa đơn UNPAID. Đặt lại cùng mức → kết quả cũ, không ghi. Mức sai → 422. Giảm hết tạm tính thì hóa đơn và booking chuyển PAID ngay, không ghi Payment (D-16). | Billing |
+| BR-BILL-02 **[Đổi, D-23]** | Lấy các dòng COMPLETED, snapshot `description` (tên dịch vụ) và `unit_price`. Mỗi dòng là một dịch vụ nên không lưu số lượng và thành tiền. Bỏ dòng CANCELLED và INTERRUPTED (dừng vì sự cố, D-24): lịch bị ngắt giữa chừng chỉ thu phí các dịch vụ đã COMPLETED; không có dòng COMPLETED → 409. | Billing + Booking/Resource contract |
+| BR-BILL-03 **[Đổi, D-23]** | `unit_price ≥ 0` (DB CHECK). | Billing + DB |
+| BR-BILL-04 | `subtotal` = tổng `unit_price` các dòng; `0 ≤ discount_amount ≤ subtotal`; `total_amount = subtotal − discount_amount` (DB CHECK). | Billing + DB |
+| BR-BILL-05 **[Đổi, D-10, D-21]** | Giảm giá qua `PATCH /api/invoices/{id}` `{ discountAmount }`, lễ tân hoặc quản lý, chỉ hóa đơn UNPAID. Đặt lại cùng mức → kết quả cũ, không ghi. Mức sai → 422. Giảm hết tạm tính thì hóa đơn chuyển PAID ngay, không ghi Payment (D-16); booking vẫn COMPLETED (D-23). | Billing |
 | BR-BILL-06 | Hóa đơn mới UNPAID. Không thu tiền cho hóa đơn không còn UNPAID hoặc đã có lần thu SUCCESS (409). Hóa đơn có tổng bằng 0 được đóng PAID ngay khi lập (D-16). | Billing |
 | BR-BILL-07 | `amount > 0` và **bằng đúng** `total_amount`; `paymentMethod` chỉ CASH hoặc BANK_TRANSFER; `transactionReference` ≤ 255 ký tự. Sai → 422. | Billing |
-| BR-BILL-08 | Ghi Payment SUCCESS, Invoice PAID (`paid_at`) và Booking PAID trong một giao dịch, dưới khóa hóa đơn. Booking từ chối → hoàn tác cả lần thu, trả 409; lỗi ghi tạm thời → 503. | Billing + Booking contract |
+| BR-BILL-08 **[Đổi, D-23]** | Ghi Payment SUCCESS và Invoice PAID (`paid_at`) trong một giao dịch, dưới khóa hóa đơn; lỗi ghi tạm thời → 503 và hoàn tác cả lần thu. Booking không đổi trạng thái. | Billing |
 | BR-BILL-09 | `Idempotency-Key` **bắt buộc** (1–255 ký tự ASCII hiển thị, không có dấu phẩy). Cùng khóa + cùng nội dung đã commit → trả biên nhận cũ; cùng khóa khác nội dung → 409. `transactionReference` duy nhất khi có giá trị. | Billing + DB |
 | BR-BILL-10 | Chi tiết hóa đơn trả dòng snapshot, mức giảm, tổng và các lần thu; danh sách lọc theo `bookingId`, `status`, thời gian, phân trang. | Billing query |
 
@@ -129,7 +129,7 @@
 | `ICustomerAuthProfiles`, `IStaffAuthProfiles` | Đọc hồ sơ, trạng thái và `access_stamp` cho đăng nhập/xác thực token | Auth |
 | `ICustomerModule` | `GetBookingCustomerAsync` (chủ–thú cưng, ACTIVE, loài, cân nặng), `GetBookingContactAsync`, `GetPetCareInfosAsync` (tên, loài, cân nặng, `specialNote`, không lọc trạng thái) | Booking |
 | `IResourceModule` | `GetActiveServiceOptionsAsync` (giá, loài, khoảng cân), `GetServiceOptionDescriptionsAsync` | Booking, Billing |
-| `IBookingModule` | `GetHandoffCandidateAsync`, `MarkSessionsCreatedAsync`, `SyncDetailStatusAsync`, `GetBillableBookingAsync`, `MarkPaidAsync` (nhận transaction của bên gọi), `GetDetailCareContextsAsync` (thú cưng, dịch vụ, ghi chú của dòng dịch vụ) | Operation, Billing |
+| `IBookingModule` | `GetHandoffCandidateAsync`, `MarkSessionsCreatedAsync`, `SyncDetailStatusAsync` (nhận mã dòng, tự tìm lịch; ba hàm này nhận transaction của bên gọi), `GetBillableBookingAsync`, `GetDetailCareContextsAsync` (thú cưng, dịch vụ, ghi chú của dòng dịch vụ) | Operation, Billing |
 | Operation | Nhóm phiên theo booking, khả dụng phòng/nhân viên | Quầy (HTTP) |
 | Billing | Tra hóa đơn hiệu lực theo booking | Operation (OPS-22) |
 
@@ -141,7 +141,7 @@ Contract trả DTO tối thiểu, không trả entity/DbSet/IQueryable.
 |---|---|---|
 | (ẩn danh) | — | Đăng nhập, kích hoạt (register), đọc danh mục/dịch vụ/tùy chọn |
 | `AuthenticatedAccount` | mọi tài khoản | Đăng xuất, tự đổi mật khẩu; đọc/sửa hồ sơ khách (service kiểm tra chủ sở hữu); đọc thú cưng; đọc một booking |
-| `FrontDesk` / `CustomerManagement` | RECEPTIONIST, MANAGER | Khách hàng, thú cưng, cấp mã kích hoạt, booking, bàn giao/điều phối/hủy phiên, phân công, nhắc việc, tra phòng/nhân viên, hóa đơn, giảm giá, thu tiền |
+| `FrontDesk` / `CustomerManagement` | RECEPTIONIST, MANAGER | Khách hàng, thú cưng, cấp mã kích hoạt, booking, bàn giao/điều phối/báo sự cố phiên, phân công, nhắc việc, tra phòng/nhân viên, hóa đơn, giảm giá, thu tiền |
 | `Manager` | MANAGER | Ghi danh mục/dịch vụ/tùy chọn, ghi phòng |
 | `ManagerOrAdmin` | MANAGER, ADMIN | Nhân viên, tài khoản nhân viên, xem/tạo/hủy ca |
 | `StaffOnly` | mọi tài khoản nhân sự | `/api/me/...` (ca, phiên, thông báo, hồ sơ của mình), PATCH ca (service chỉ cho chính nhân viên của ca), xem/PATCH phiên (service kiểm tra phân công) |
@@ -166,9 +166,7 @@ stateDiagram-v2
         [*] --> PENDING: BOOK-01
         PENDING --> CONFIRMED: BOOK-06 confirmed
         CONFIRMED --> COMPLETED: BOOK-06 completed
-        COMPLETED --> PAID: BILL-03
         PENDING --> CANCELLED: BOOK-04
-        CONFIRMED --> CANCELLED: BOOK-04
     }
 ```
 
@@ -179,13 +177,16 @@ stateDiagram-v2
         [*] --> WAITING: OPS-11
         WAITING --> IN_PROGRESS: OPS-18
         IN_PROGRESS --> COMPLETED: OPS-20
-        WAITING --> CANCELLED: OPS-13
+        WAITING --> INTERRUPTED: OPS-13 sự cố
+        IN_PROGRESS --> INTERRUPTED: OPS-13 sự cố
     }
     state "Dòng booking (đồng bộ từ phiên)" as D {
         [*] --> ASSIGNED
         ASSIGNED --> WORKING: phiên IN_PROGRESS
         WORKING --> D_COMPLETED: phiên COMPLETED
-        ASSIGNED --> D_CANCELLED: phiên CANCELLED / BOOK-04
+        ASSIGNED --> D_INTERRUPTED: phiên INTERRUPTED
+        WORKING --> D_INTERRUPTED: phiên INTERRUPTED
+        ASSIGNED --> D_CANCELLED: BOOK-04 (booking PENDING)
     }
 ```
 
@@ -207,17 +208,17 @@ stateDiagram-v2
 | Đối tượng | Từ | Điều kiện | Đến | UC |
 |---|---|---|---|---|
 | Booking | PENDING | Có dòng, mọi dòng ASSIGNED, tùy chọn còn ACTIVE; ghi check_in | CONFIRMED | BOOK-06 |
-| Booking | CONFIRMED | Đủ tập bàn giao, mọi dòng kết thúc, ≥ 1 dòng COMPLETED | COMPLETED | BOOK-06 |
-| Booking | PENDING/CONFIRMED | Trước bàn giao (không dòng đã làm) hoặc sau bàn giao với mọi dòng CANCELLED | CANCELLED | BOOK-04 |
-| Booking | COMPLETED | Lần thu commit cùng giao dịch | PAID | BILL-03 |
-| Dòng | ASSIGNED | Phiên bắt đầu / hoàn tất / hủy | WORKING / COMPLETED / CANCELLED | OPS-18/20/13 |
-| Dòng | WORKING | Phiên hoàn tất | COMPLETED | OPS-20 |
+| Booking | CONFIRMED | Đủ tập bàn giao, mọi dòng kết thúc (COMPLETED/INTERRUPTED) | COMPLETED | BOOK-06 |
+| Booking | PENDING | Chưa check-in | CANCELLED | BOOK-04 |
+| Dòng | ASSIGNED | Booking PENDING bị hủy | CANCELLED | BOOK-04 |
+| Dòng | ASSIGNED | Phiên bắt đầu / hoàn tất / dừng vì sự cố | WORKING / COMPLETED / INTERRUPTED | OPS-18/20/13 |
+| Dòng | WORKING | Phiên hoàn tất / dừng vì sự cố | COMPLETED / INTERRUPTED | OPS-20/13 |
 | Phiên | WAITING | Người được giao bắt đầu, phòng sẵn sàng | IN_PROGRESS | OPS-18 |
-| Phiên | WAITING | Quầy hủy, thu hồi phân công | CANCELLED | OPS-13 |
+| Phiên | WAITING/IN_PROGRESS | Quầy hoặc người được giao báo sự cố có lý do | INTERRUPTED | OPS-13 |
 | Phiên | IN_PROGRESS | Người được giao hoàn tất | COMPLETED | OPS-20 |
 | Ca | SCHEDULED | Vào ca / hủy khi không còn phân công | WORKING / CANCELLED | OPS-08/07 |
 | Ca | WORKING | Không còn phiên IN_PROGRESS | COMPLETED | OPS-08 |
-| Phân công | hiệu lực | Đổi người / thu hồi / phiên bị hủy | đã thu hồi | OPS-15/16/13 |
+| Phân công | hiệu lực | Đổi người / thu hồi (phiên INTERRUPTED vẫn giữ phân công) | đã thu hồi | OPS-15/16 |
 | Thông báo | chưa đọc | Chủ thông báo đánh dấu | đã đọc | OPS-17 |
 | Hóa đơn | UNPAID | Thu đủ tiền | PAID | BILL-03 |
 
@@ -228,7 +229,7 @@ stateDiagram-v2
 | BR-TX-01 | Thao tác một module dùng transaction cục bộ của DbContext module. |
 | BR-TX-02 | OPS-11: Booking contract khóa booking; UNIQUE(booking_details_id); ghi phiên và mốc bàn giao chung một giao dịch; gửi lại đúng nhóm trả các phiên đã có. |
 | BR-TX-03 | BILL-01: unique partial index chặn hóa đơn trùng khi tạo đồng thời; bên thua trả hóa đơn đã có. |
-| BR-TX-04 | BILL-03: khóa hóa đơn + `Idempotency-Key`; Payment, Invoice PAID, Booking PAID cùng giao dịch PostgreSQL. |
+| BR-TX-04 | BILL-03: khóa hóa đơn + `Idempotency-Key`; Payment và Invoice PAID cùng giao dịch PostgreSQL. |
 | BR-TX-05 | Giao dịch liên module ở OPS-11, OPS-13/18/20, OPS-14/15 (phân công + thông báo), BILL-03: lỗi ở một bước hoàn tác toàn bộ. |
 | BR-TX-06 | `updated_at` do ứng dụng cập nhật. |
 | BR-TX-07 **[Mới]** | PATCH booking khóa hàng booking (`SELECT … FOR UPDATE`) cho cả ba phần; PATCH thú cưng khóa hàng thú cưng; sửa nhân viên khóa chung với Auth. |
@@ -280,5 +281,5 @@ Lỗi trả ProblemDetails, không lộ stack trace, SQL, password, token, conne
 | 3 | BOOK-06, OPS-09/10/11 | Tiếp nhận → CONFIRMED, tra khả dụng, bàn giao trọn nhóm WAITING. |
 | 4 | OPS-14, OPS-17, OPS-18/20 | Phân công có thông báo; nhân viên bắt đầu, hoàn tất; dòng đồng bộ; booking vẫn CONFIRMED. |
 | 5 | OPS-22, BOOK-06, BILL-01 | Nhóm kết thúc → chốt COMPLETED → lập hóa đơn UNPAID (thử lại chỉ gửi BILL-01). |
-| 6 | OPS-13, BOOK-04 | Nếu cả nhóm bị hủy, quầy hủy booking. |
-| 7 | BILL-02/03/04 | Lễ tân hoặc quản lý giảm giá nếu có; thu đủ tiền với `Idempotency-Key`; Payment SUCCESS, Invoice PAID, Booking PAID cùng giao dịch; in biên nhận. |
+| 6 | OPS-13, BOOK-06 | Dịch vụ không làm được vì sự cố: báo sự cố trên phiên (dòng INTERRUPTED, không tính tiền); booking đã check-in không hủy mà vẫn chốt COMPLETED. Mọi dòng INTERRUPTED thì không lập hóa đơn. |
+| 7 | BILL-02/03/04 | Lễ tân hoặc quản lý giảm giá nếu có; thu đủ tiền với `Idempotency-Key`; Payment SUCCESS và Invoice PAID cùng giao dịch, booking giữ COMPLETED; in biên nhận. |

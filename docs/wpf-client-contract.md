@@ -65,18 +65,18 @@ Cursor là chuỗi mờ: chỉ gửi lại giá trị server đã trả, không 
 | Bước | Thao tác | Route | Điều kiện bật nút |
 | --- | --- | --- | --- |
 | 1 | Tạo lịch | `POST /api/bookings` | Khách và thú cưng ACTIVE; tùy chọn đúng loài/cân nặng; giờ hẹn không ở quá khứ |
-| 2 | Tiếp nhận khách | `PATCH /api/bookings/{id}` `{ status: "confirmed" }` | Lịch PENDING |
+| 2 | Tiếp nhận khách | `PATCH /api/bookings/{id}` `{ status: "confirmed" }` | Lịch PENDING. Hủy lịch (`DELETE /api/bookings/{id}`) chỉ bật khi PENDING |
 | 3 | Tra phòng, nhân viên | `GET /api/rooms/available`, `GET /api/staff/available` | — |
 | 4 | Bàn giao nhóm phiên | `POST /api/service-sessions` | Lịch CONFIRMED, chưa bàn giao |
 | 5 | Phân công | `POST /api/service-sessions/{id}/assignments` | Phiên WAITING |
 | 6 | Nhân viên bắt đầu/hoàn tất | `PATCH /api/service-sessions/{id}` `{ status: "IN_PROGRESS" }` / `{ status: "COMPLETED" }` | Nhân viên có phân công còn hiệu lực |
-| 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` |
-| 8 | Hủy lịch cả nhóm hủy | `DELETE /api/bookings/{id}` | Nhóm có `canCancelBooking = true` |
+| 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` (kể cả khi mọi phiên INTERRUPTED; khi đó không lập hóa đơn) |
+| 8 | Báo sự cố (dịch vụ không làm được) | `POST /api/service-sessions/{id}/incident` `{ reason }` | Phiên WAITING hoặc IN_PROGRESS; quầy hoặc nhân viên đang được giao. Lịch đã check-in không có nút hủy (D-24) |
 | 9 | Lập hóa đơn | `POST /api/invoices` | Nhóm có `canCreateInvoice = true`; lỗi thì chỉ thử lại bước này |
 | 10 | Giảm giá (receptionist, manager) | `PATCH /api/invoices/{id}` `{ discountAmount }` | Hóa đơn UNPAID; giảm hết tạm tính thì hóa đơn chuyển PAID ngay và bỏ qua bước 11, nên hỏi xác nhận trước |
 | 11 | Thu tiền | `POST /api/invoices/{id}/payments` + `Idempotency-Key` | Hóa đơn UNPAID |
 
-Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
+Các cờ `canCompleteBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
 
 ## 7. Quyền theo vai trò trên giao diện
 

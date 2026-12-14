@@ -40,7 +40,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             {
                 var staffId = currentUser.GetStaffId();
                 var hasActiveAssignment = staffId.HasValue
-                    && session.StaffAssignments.Any(sa => sa.IsActive && sa.StaffId == staffId.Value);
+                    && session.StaffAssignments.Any(sa => sa.RevokedAt == null && sa.StaffId == staffId.Value);
 
                 if (!hasActiveAssignment)
                     return Result<ServiceSessionResponse>.Forbidden("Đã thu hồi phân công hoặc bạn không có quyền truy cập phiên dịch vụ này.");
@@ -88,7 +88,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             {
                 ServiceSessionStatus.IN_PROGRESS or ServiceSessionStatus.COMPLETED => ChangeStatusAsync(id, currentUser, status, ct),
                 _ => Task.FromResult(Result<ServiceSessionResponse>.BadRequest(
-                    "status", "Trạng thái phải là IN_PROGRESS (bắt đầu) hoặc COMPLETED (hoàn tất); hủy phiên dùng DELETE."))
+                    "status", "Trạng thái phải là IN_PROGRESS (bắt đầu) hoặc COMPLETED (hoàn tất); sự cố dùng POST /incident."))
             };
         }
 
@@ -160,7 +160,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             // 5. Kiểm tra lại trạng thái, ca làm và lịch trùng của từng nhân viên đang có phân công còn hiệu lực.
             var assignedStaff = session.StaffAssignments
-                .Where(sa => sa.IsActive)
+                .Where(sa => sa.RevokedAt == null)
                 .Select(sa => sa.Staff)
                 .DistinctBy(st => st.Id)
                 .OrderBy(st => st.Id)
@@ -225,18 +225,65 @@ namespace PetSpa.Modules.Operation.Application.Services
             return Result<ServiceSessionResponse>.Success(ToResponse(session, room.RoomName, assignedStaffIds));
         }
 
-        // Yêu cầu hủy phiên dịch vụ đang chờ thực hiện.
-        public Task<Result<ServiceSessionResponse>> CancelAsync(long id, ClaimsPrincipal currentUser, CancellationToken ct)
-            => ChangeStatusAsync(id, currentUser, ServiceSessionStatus.CANCELLED, ct);
+        // D-24: báo sự cố khiến dịch vụ không thể thực hiện. Lịch đã check-in không được hủy dịch vụ,
+        // nên phiên WAITING hoặc IN_PROGRESS chỉ dừng qua nghiệp vụ này, kèm lý do và người báo.
+        // Quầy (lễ tân, quản lý) hoặc nhân viên đang được giao phiên được báo; báo lại phiên đã dừng trả kết quả cũ.
+        public async Task<Result<ServiceSessionResponse>> ReportIncidentAsync(
+            long id, ReportIncidentRequest? request, ClaimsPrincipal currentUser, CancellationToken ct)
+        {
+            var staffId = currentUser.GetStaffId();
+            var isFrontDesk = currentUser.CanManageOperations();
+            if (!isFrontDesk && (!currentUser.HasStaffRole() || staffId is null))
+                return Result<ServiceSessionResponse>.Forbidden("Bạn không có quyền báo sự cố cho phiên dịch vụ.");
 
-        // Đổi trạng thái phiên và đồng bộ chi tiết lịch hẹn trong cùng giao dịch.
+            if (id <= 0)
+                return Result<ServiceSessionResponse>.BadRequest("id", "Mã phiên dịch vụ phải lớn hơn 0.");
+
+            var reason = request?.Reason?.Trim();
+            if (string.IsNullOrEmpty(reason) || reason.Length > 500)
+                return Result<ServiceSessionResponse>.BadRequest("reason", "Lý do sự cố phải có từ 1 đến 500 ký tự.");
+
+            await using var transaction = await serviceSessionRepository.BeginWriteAsync(ct);
+            var session = await serviceSessionRepository.GetByIdWithDetailsAsync(id, ct);
+            if (session is null)
+                return Result<ServiceSessionResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
+
+            if (!isFrontDesk && !session.StaffAssignments.Any(sa => sa.RevokedAt == null && sa.StaffId == staffId))
+                return Result<ServiceSessionResponse>.Forbidden("Bạn không được phân công thực hiện phiên này.");
+
+            if (session.Status == ServiceSessionStatus.INTERRUPTED)
+                return Result<ServiceSessionResponse>.Success(ToResponse(session));
+            if (session.Status is not (ServiceSessionStatus.WAITING or ServiceSessionStatus.IN_PROGRESS))
+                return Result<ServiceSessionResponse>.Conflict(
+                    $"Chỉ báo sự cố cho phiên WAITING hoặc IN_PROGRESS (trạng thái hiện tại: {session.Status}).");
+
+            // Dừng phiên và giữ phân công làm lịch sử; phiên INTERRUPTED không còn chiếm phòng hay nhân viên.
+            var utcNow = DateTime.UtcNow;
+            var now = utcNow.AddTicks(-(utcNow.Ticks % 10));
+            session.Status = ServiceSessionStatus.INTERRUPTED;
+            session.IncidentReason = reason;
+            session.InterruptedAt = now;
+            session.InterruptedByAccountId = currentUser.GetAccountId();
+            session.UpdatedAt = now;
+            await serviceSessionRepository.SaveChangesAsync(ct);
+
+            // Dòng dịch vụ chuyển INTERRUPTED để không tính tiền; Booking từ chối thì cả giao dịch quay lui.
+            var sync = await booking.SyncDetailStatusAsync(session.BookingDetailId,
+                BookingDetailStatus.INTERRUPTED, transaction.GetDbTransaction(), ct);
+            if (sync.Status != BookingContractStatus.Success)
+                return Result<ServiceSessionResponse>.Conflict(sync.Message ?? "Không thể đồng bộ dòng dịch vụ.");
+
+            await transaction.CommitAsync(ct);
+            return Result<ServiceSessionResponse>.Success(ToResponse(session));
+        }
+
+        // Đổi trạng thái phiên (bắt đầu, hoàn tất) và đồng bộ chi tiết lịch hẹn trong cùng giao dịch.
         private async Task<Result<ServiceSessionResponse>> ChangeStatusAsync(long id, ClaimsPrincipal currentUser,
             ServiceSessionStatus target, CancellationToken ct)
         {
-            // Xác định quyền theo loại thao tác đổi trạng thái.
-            var isCancellation = target == ServiceSessionStatus.CANCELLED;
+            // Chỉ nhân viên được giao mới bắt đầu hoặc hoàn tất phiên.
             var staffId = currentUser.GetStaffId();
-            if (isCancellation ? !currentUser.CanManageOperations() : !currentUser.HasStaffRole() || staffId is null)
+            if (!currentUser.HasStaffRole() || staffId is null)
                 return Result<ServiceSessionResponse>.Forbidden("Bạn không có quyền thực hiện thao tác này.");
 
             if (id <= 0)
@@ -248,16 +295,13 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (session is null)
                 return Result<ServiceSessionResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
-            if (!isCancellation && !session.StaffAssignments.Any(sa => sa.IsActive && sa.StaffId == staffId))
+            if (!session.StaffAssignments.Any(sa => sa.RevokedAt == null && sa.StaffId == staffId))
                 return Result<ServiceSessionResponse>.Forbidden("Bạn không được phân công thực hiện phiên này.");
 
             var requiredStatus = target == ServiceSessionStatus.COMPLETED
                 ? ServiceSessionStatus.IN_PROGRESS : ServiceSessionStatus.WAITING;
             if (session.Status != target && session.Status != requiredStatus)
                 return Result<ServiceSessionResponse>.Conflict($"Phiên ở trạng thái {session.Status}, cần {requiredStatus}.");
-
-            if (session.BookingId is not { } bookingId)
-                return Result<ServiceSessionResponse>.Conflict("Phiên dịch vụ chưa liên kết được với lịch đặt.");
 
             // Cập nhật trạng thái và các mốc thời gian thực tế khi cần.
             if (session.Status != target)
@@ -273,41 +317,26 @@ namespace PetSpa.Modules.Operation.Application.Services
                 session.UpdatedAt = now;
                 if (target == ServiceSessionStatus.IN_PROGRESS)
                     session.StartedAt ??= now;
-                else if (target == ServiceSessionStatus.COMPLETED)
-                    session.FinishedAt ??= now;
                 else
-                {
-                    foreach (var assignment in session.StaffAssignments.Where(assignment => assignment.IsActive))
-                    {
-                        assignment.IsActive = false;
-                        assignment.RevokedAt = now;
-                        assignment.RevokedByAccountId = currentUser.GetAccountId();
-                    }
-                }
+                    session.FinishedAt ??= now;
 
                 await serviceSessionRepository.SaveChangesAsync(ct);
             }
 
             // Đồng bộ trạng thái cho chi tiết lịch hẹn rồi xác nhận giao dịch.
-            var detailStatus = target switch
-            {
-                ServiceSessionStatus.IN_PROGRESS => BookingDetailStatus.WORKING,
-                ServiceSessionStatus.COMPLETED => BookingDetailStatus.COMPLETED,
-                _ => BookingDetailStatus.CANCELLED
-            };
-            var sync = await booking.SyncDetailStatusAsync(bookingId, session.BookingDetailId,
+            var detailStatus = target == ServiceSessionStatus.IN_PROGRESS
+                ? BookingDetailStatus.WORKING : BookingDetailStatus.COMPLETED;
+            var sync = await booking.SyncDetailStatusAsync(session.BookingDetailId,
                 detailStatus, transaction.GetDbTransaction(), ct);
             if (sync.Status != BookingContractStatus.Success)
                 return Result<ServiceSessionResponse>.Conflict(sync.Message ?? "Không thể đồng bộ dòng dịch vụ.");
 
             await transaction.CommitAsync(ct);
-            return isCancellation
-                ? Result<ServiceSessionResponse>.NoContent()
-                : Result<ServiceSessionResponse>.Success(ToResponse(session));
+            return Result<ServiceSessionResponse>.Success(ToResponse(session));
         }
 
         // OPS-11: Lấy danh sách các phiên dịch vụ có phân công còn hiệu lực của nhân viên đang đăng nhập.
-        // Phiên chưa xong luôn có mặt; phiên đã hoàn tất chỉ lấy trong khoảng ngày.
+        // Phiên chưa xong luôn có mặt; phiên đã hoàn tất hoặc dừng vì sự cố chỉ lấy trong khoảng ngày.
         public async Task<Result<IReadOnlyList<MyServiceSessionResponse>>> GetMyAssignedSessionsAsync(
             DateOnly? from,
             DateOnly? to,
@@ -334,7 +363,7 @@ namespace PetSpa.Modules.Operation.Application.Services
         // Lấy và sắp xếp mã nhân viên của các phân công còn hiệu lực.
         private static long[] GetActiveStaffIds(ServiceSession session) =>
             session.StaffAssignments
-                .Where(sa => sa.IsActive)
+                .Where(sa => sa.RevokedAt == null)
                 .Select(sa => sa.StaffId)
                 .Distinct()
                 .OrderBy(id => id)
@@ -361,7 +390,10 @@ namespace PetSpa.Modules.Operation.Application.Services
                 session.FinishedAt,
                 session.CreatedAt,
                 session.UpdatedAt,
-                assignedStaffIds);
+                assignedStaffIds,
+                session.Status == ServiceSessionStatus.INTERRUPTED
+                    ? new SessionIncidentResponse(session.IncidentReason!, session.InterruptedAt!.Value, session.InterruptedByAccountId)
+                    : null);
 
         // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
         private static DateTime NormalizeUtc(DateTime value) => value.Kind switch

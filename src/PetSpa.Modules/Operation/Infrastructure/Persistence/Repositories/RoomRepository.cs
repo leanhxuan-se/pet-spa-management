@@ -125,8 +125,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             var occupiedRoomIds = db.ServiceSessions
                 .AsNoTracking()
                 .Where(s =>
-                    s.Status != ServiceSessionStatus.CANCELLED
-                    && s.Status != ServiceSessionStatus.COMPLETED
+                    (s.Status == ServiceSessionStatus.WAITING || s.Status == ServiceSessionStatus.IN_PROGRESS)
                     && (s.Status == ServiceSessionStatus.IN_PROGRESS
                         || (s.ExpectedStartAt != null
                             && s.ExpectedFinishAt != null
@@ -144,8 +143,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             var occupiedRoomIds = db.ServiceSessions
                 .AsNoTracking()
                 .Where(s =>
-                    s.Status != ServiceSessionStatus.CANCELLED
-                    && s.Status != ServiceSessionStatus.COMPLETED
+                    (s.Status == ServiceSessionStatus.WAITING || s.Status == ServiceSessionStatus.IN_PROGRESS)
                     && s.ExpectedStartAt != null
                     && s.ExpectedFinishAt != null
                     && s.ExpectedStartAt < endTime

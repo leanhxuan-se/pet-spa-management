@@ -192,7 +192,7 @@ public sealed class BookingService(
     private async Task<BookingResult<BookingDto>?> ApplyDetailsAsync(
         BookingEntity booking, UpdateBookingCommand command, CancellationToken ct)
     {
-        if (booking.Status != BookingStatus.PENDING || booking.LegacyHandoffNeedsReview)
+        if (booking.Status != BookingStatus.PENDING)
             return BookingResult<BookingDto>.Conflict("Chỉ được sửa thông tin lịch PENDING trước bàn giao.");
 
         // Chuẩn hóa và kiểm tra từng trường mà yêu cầu có gửi.
@@ -231,18 +231,20 @@ public sealed class BookingService(
     }
 
     // Thay tập tùy chọn trước bàn giao; giữ giá của các dòng còn lại, dòng mới lấy giá hiện hành.
+    // D-24: sau check-in (CONFIRMED) chỉ được thêm dịch vụ, không được bỏ dịch vụ đã nhận.
     private async Task<BookingResult<BookingDto>?> ApplyServicesAsync(
         BookingEntity booking, IReadOnlyList<long> serviceOptionIds, CancellationToken ct)
     {
         if (booking.Status is not (BookingStatus.PENDING or BookingStatus.CONFIRMED)
-            || booking.SessionsCreatedAt.HasValue || booking.LegacyHandoffNeedsReview)
+            || booking.SessionsCreatedAt.HasValue)
             return BookingResult<BookingDto>.Conflict("Chỉ được đổi dịch vụ cho lịch PENDING hoặc CONFIRMED trước bàn giao.");
 
-        // Xác định các dòng cần bỏ; không được bỏ dòng đã thực hiện.
+        // Xác định các dòng cần bỏ; lịch đã check-in không được bỏ dòng nào.
         var selectedIds = serviceOptionIds.ToHashSet();
         var removed = booking.BookingDetails.Where(d => !selectedIds.Contains(d.ServiceOptionsId)).ToArray();
-        if (removed.Any(d => d.Status is BookingDetailStatus.WORKING or BookingDetailStatus.COMPLETED))
-            return BookingResult<BookingDto>.Conflict("Không thể bỏ dịch vụ đang thực hiện hoặc đã hoàn thành.");
+        if (removed.Length > 0 && booking.Status == BookingStatus.CONFIRMED)
+            return BookingResult<BookingDto>.Conflict(
+                "Lịch đã check-in không được hủy dịch vụ; chỉ được thêm dịch vụ. Dịch vụ không thực hiện được thì báo sự cố trên phiên.");
 
         // Đối chiếu tùy chọn với danh mục hiện tại và với loài, cân nặng của thú cưng.
         var errors = new Dictionary<string, string[]>();
@@ -276,9 +278,6 @@ public sealed class BookingService(
     private async Task<BookingResult<BookingDto>?> ApplyStatusAsync(
         BookingEntity booking, BookingStatus target, CancellationToken ct)
     {
-        if (booking.LegacyHandoffNeedsReview)
-            return BookingResult<BookingDto>.Conflict("Cần đối soát tập dịch vụ của lịch trước khi chuyển trạng thái.");
-
         if (target == BookingStatus.CONFIRMED)
         {
             if (booking.Status != BookingStatus.PENDING
@@ -293,34 +292,28 @@ public sealed class BookingService(
 
             booking.CheckIn ??= BookingEntity.UtcNow();
         }
+        // D-24: lịch đã check-in không hủy được nên vẫn chốt khi mọi dòng dừng vì sự cố; khi đó không lập hóa đơn.
         else if (booking.Status != BookingStatus.CONFIRMED || !booking.HasCompleteHandoff()
-            || booking.BookingDetails.Any(d => d.Status is not (BookingDetailStatus.COMPLETED or BookingDetailStatus.CANCELLED))
-            || booking.BookingDetails.All(d => d.Status != BookingDetailStatus.COMPLETED))
+            || booking.BookingDetails.Any(d => !d.IsFinished()))
         {
-            return BookingResult<BookingDto>.Conflict("Cần đủ dòng đã kết thúc và ít nhất một dòng COMPLETED để chốt lịch.");
+            return BookingResult<BookingDto>.Conflict("Cần bàn giao đủ dòng và mọi dòng đã kết thúc để chốt lịch.");
         }
 
         booking.Status = target;
         return null;
     }
 
-    // Hủy lịch hẹn và các dòng dịch vụ khi đủ điều kiện.
+    // Hủy lịch hẹn và các dòng dịch vụ. D-24: chỉ lịch PENDING (chưa check-in) được hủy.
     public Task<BookingResult<BookingDto>> CancelAsync(long id, BookingActor actor, CancellationToken ct)
         => UpdateLockedAsync(id, actor, async (booking, token) =>
         {
             // Trả lại kết quả hiện tại nếu lịch đã hủy.
             if (booking.Status == BookingStatus.CANCELLED)
                 return BookingResult<BookingDto>.Success(ToDto(booking));
-            // Kiểm tra trạng thái lịch, dấu bàn giao và tiến độ dịch vụ.
-            if (booking.Status is not (BookingStatus.PENDING or BookingStatus.CONFIRMED)
-                || booking.LegacyHandoffNeedsReview)
-                return BookingResult<BookingDto>.Conflict("Lịch không đủ điều kiện hủy.");
-            if (booking.SessionsCreatedAt.HasValue && (booking.Status != BookingStatus.CONFIRMED
-                || !booking.HasCompleteHandoff() || booking.BookingDetails.Any(d => d.Status != BookingDetailStatus.CANCELLED)))
-                return BookingResult<BookingDto>.Conflict("Chỉ được hủy sau bàn giao khi đủ dòng và mọi dòng đã hủy.");
-            if (!booking.SessionsCreatedAt.HasValue
-                && booking.BookingDetails.Any(d => d.Status is BookingDetailStatus.WORKING or BookingDetailStatus.COMPLETED))
-                return BookingResult<BookingDto>.Conflict("Lịch có dòng đã thực hiện và cần đối soát phiên.");
+            if (booking.Status != BookingStatus.PENDING)
+                return BookingResult<BookingDto>.Conflict(booking.Status == BookingStatus.CONFIRMED
+                    ? "Lịch đã check-in không được hủy. Dịch vụ không thực hiện được thì báo sự cố trên phiên rồi chốt lịch."
+                    : "Lịch không đủ điều kiện hủy.");
 
             // Đánh dấu hủy lịch và các chi tiết rồi lưu thời điểm hủy.
             foreach (var detail in booking.BookingDetails)
@@ -427,9 +420,8 @@ public sealed class BookingService(
     {
         BookingStatus.COMPLETED => 0,
         BookingStatus.CONFIRMED => 1,
-        BookingStatus.PAID => 2,
-        BookingStatus.PENDING => 3,
-        BookingStatus.CANCELLED => 4,
+        BookingStatus.PENDING => 2,
+        BookingStatus.CANCELLED => 3,
         _ => throw new ArgumentOutOfRangeException(nameof(status))
     };
 

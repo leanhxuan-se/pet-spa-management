@@ -15,6 +15,7 @@ artifacts/
 
 # Thiết lập cá nhân của Visual Studio và .NET
 .vs/
+.vscode/
 *.user
 *.suo
 *.userosscache

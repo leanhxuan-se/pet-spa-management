@@ -179,7 +179,7 @@ namespace PetSpa.Modules.Operation.Application.Services
         {
             var today = BusinessTime.Today;
             var assignments = await db.StaffAssignments.AsNoTracking().CountAsync(assignment =>
-                assignment.StaffId == staffId && assignment.IsActive
+                assignment.StaffId == staffId && assignment.RevokedAt == null
                 && (assignment.ServiceSession.Status == ServiceSessionStatus.WAITING
                     || assignment.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS), ct);
             var shifts = await db.StaffShifts.AsNoTracking().CountAsync(shift =>

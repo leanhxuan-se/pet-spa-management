@@ -6,5 +6,8 @@ public enum ServiceSessionStatus
     WAITING,
     IN_PROGRESS,
     COMPLETED,
-    CANCELLED
+    // Chỉ còn ở dữ liệu cũ: trước D-24 quầy hủy được phiên WAITING.
+    CANCELLED,
+    // Dừng vì sự cố, có lý do (D-24).
+    INTERRUPTED
 }

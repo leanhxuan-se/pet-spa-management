@@ -6,5 +6,7 @@ public enum BookingDetailStatus
     ASSIGNED,
     WORKING,
     COMPLETED,
-    CANCELLED
+    CANCELLED,
+    // Dịch vụ dừng vì sự cố sau bàn giao, không tính tiền (D-24).
+    INTERRUPTED
 }

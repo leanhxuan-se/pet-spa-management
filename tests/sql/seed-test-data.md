@@ -44,7 +44,7 @@ Resource có 7 danh mục, 17 dịch vụ và 34 tùy chọn. Giá mẫu từ 45
 | Đang thực hiện | Miso | `CONFIRMED` | Hai phiên tắm sấy và cắt tỉa, đã phân công cho Duy |
 | Chờ lập hóa đơn | Miso | `COMPLETED` | Phiên đã hoàn tất, sẵn sàng lập hóa đơn |
 | Đã có hóa đơn | Sữa | `COMPLETED` | Hóa đơn `UNPAID` |
-| Đã thanh toán | Mơ | `PAID` | Hóa đơn `PAID` và thanh toán tiền mặt thành công |
+| Đã thanh toán | Mơ | `COMPLETED` | Hóa đơn `PAID` và thanh toán tiền mặt thành công; lịch dừng ở `COMPLETED` (D-23) |
 | Đã hủy | Mơ | `CANCELLED` | Dịch vụ đi kèm đã hủy |
 
 ## Nạp dữ liệu
@@ -158,7 +158,7 @@ BEGIN
          cancelled_at, created_at, updated_at)
     SELECT c."Id", p."Id", seed_at + b.time_offset, c.fullname, c.phone, b.status, b.note,
            CASE WHEN b.checked_in THEN seed_at + b.time_offset END,
-           CASE WHEN b.status IN ('COMPLETED', 'PAID') THEN seed_at + b.time_offset + INTERVAL '1 hour' END,
+           CASE WHEN b.status = 'COMPLETED' THEN seed_at + b.time_offset + INTERVAL '1 hour' END,
            CASE WHEN b.status = 'CANCELLED' THEN seed_at + b.time_offset - INTERVAL '1 hour' END,
            least(seed_at, seed_at + b.time_offset - INTERVAL '2 hours'), seed_at
     FROM (VALUES
@@ -167,7 +167,7 @@ BEGIN
         ('0900990201', 'Miso', '[TEST] Đang thực hiện', 'CONFIRMED', INTERVAL '-20 mins',  true),
         ('0900990201', 'Miso', '[TEST] Chờ lập hóa đơn','COMPLETED', INTERVAL '-1 day',    true),
         ('0900990201', 'Sữa',  '[TEST] Đã có hóa đơn',  'COMPLETED', INTERVAL '-2 days',   true),
-        ('0900990202', 'Mơ',   '[TEST] Đã thanh toán',  'PAID',      INTERVAL '-3 days',   true),
+        ('0900990202', 'Mơ',   '[TEST] Đã thanh toán',  'COMPLETED', INTERVAL '-3 days',   true),
         ('0900990202', 'Mơ',   '[TEST] Đã hủy',        'CANCELLED', INTERVAL '-4 days',   false)
     ) AS b(phone, pet_name, note, status, time_offset, checked_in)
     JOIN customer.customer AS c ON c.phone = b.phone
@@ -176,7 +176,7 @@ BEGIN
     INSERT INTO booking.booking_details (booking_id, service_options_id, unit_price, status)
     SELECT b.id, o.id, o.unit_price,
            CASE
-               WHEN b.status IN ('COMPLETED', 'PAID') THEN 'COMPLETED'
+               WHEN b.status = 'COMPLETED' THEN 'COMPLETED'
                WHEN b.status = 'CANCELLED' THEN 'CANCELLED'
                WHEN b.note = '[TEST] Đang thực hiện' AND s.service_name = '[TEST] Tắm sấy' THEN 'WORKING'
                ELSE 'ASSIGNED'
@@ -190,20 +190,21 @@ BEGIN
     WHERE b.contact_phone IN ('0900990201', '0900990202') AND b.note LIKE '[TEST] %';
 
     UPDATE booking.booking AS b
-    SET sessions_created_at = b.check_in, handed_off_detail_ids = details.ids
-    FROM (
-        SELECT booking_id, array_agg(id ORDER BY id) AS ids
-        FROM booking.booking_details
-        GROUP BY booking_id
-    ) AS details
-    WHERE b.id = details.booking_id
+    SET sessions_created_at = b.check_in
+    WHERE EXISTS (SELECT 1 FROM booking.booking_details AS d WHERE d.booking_id = b.id)
         AND b.contact_phone IN ('0900990201', '0900990202') AND b.note LIKE '[TEST] %'
-        AND (b.status IN ('COMPLETED', 'PAID') OR b.note = '[TEST] Đang thực hiện');
+        AND (b.status = 'COMPLETED' OR b.note = '[TEST] Đang thực hiện');
+
+    UPDATE booking.booking_details AS d
+    SET handed_off_at = b.sessions_created_at
+    FROM booking.booking AS b
+    WHERE b.id = d.booking_id AND b.sessions_created_at IS NOT NULL
+        AND b.contact_phone IN ('0900990201', '0900990202') AND b.note LIKE '[TEST] %';
 
     INSERT INTO operation.service_session
-        (booking_id, booking_details_id, room_id, status, expected_start_at, expected_finish_at,
+        (booking_details_id, room_id, status, expected_start_at, expected_finish_at,
          started_at, finished_at, created_at, updated_at)
-    SELECT b.id, d.id, r.id,
+    SELECT d.id, r.id,
            CASE d.status WHEN 'COMPLETED' THEN 'COMPLETED' WHEN 'WORKING' THEN 'IN_PROGRESS' ELSE 'WAITING' END,
            plan.start_at, plan.start_at + make_interval(mins => o.duration_minutes),
            CASE WHEN d.status IN ('WORKING', 'COMPLETED') THEN plan.start_at END,
@@ -224,32 +225,32 @@ BEGIN
     INSERT INTO operation.staff_assignment (service_session_id, staff_id, assigned_at)
     SELECT ss.id, s.id, b.sessions_created_at
     FROM operation.service_session AS ss
-    JOIN booking.booking AS b ON b.id = ss.booking_id
+    JOIN booking.booking_details AS sd ON sd.id = ss.booking_details_id JOIN booking.booking AS b ON b.id = sd.booking_id
     JOIN operation.staff AS s ON s.phone = '0900990104'
     WHERE b.contact_phone = '0900990201' AND b.note = '[TEST] Đang thực hiện';
 
-    INSERT INTO operation.staff_notification (staff_assignment_id, type, title, message, is_read, read_at, created_at)
+    INSERT INTO operation.staff_notification (staff_assignment_id, type, title, message, read_at, created_at)
     SELECT a.id, 'ASSIGNED', 'Bạn có phiên dịch vụ mới', r.room_name,
-           ss.status = 'IN_PROGRESS', CASE WHEN ss.status = 'IN_PROGRESS' THEN seed_at END, a.assigned_at
+           CASE WHEN ss.status = 'IN_PROGRESS' THEN seed_at END, a.assigned_at
     FROM operation.staff_assignment AS a
     JOIN operation.service_session AS ss ON ss.id = a.service_session_id
     JOIN operation.room AS r ON r.id = ss.room_id
-    JOIN booking.booking AS b ON b.id = ss.booking_id
+    JOIN booking.booking_details AS sd ON sd.id = ss.booking_details_id JOIN booking.booking AS b ON b.id = sd.booking_id
     JOIN operation.staff AS s ON s.id = a.staff_id AND s.phone = '0900990104'
     WHERE b.contact_phone = '0900990201' AND b.note = '[TEST] Đang thực hiện';
 
-    INSERT INTO billing.invoice (booking_id, subtotal, discount_amount, total_amount, status, created_at, updated_at, finished_at)
-    SELECT b.id, sum(d.unit_price)::bigint, 0, sum(d.unit_price)::bigint,
-           CASE WHEN b.status = 'PAID' THEN 'PAID' ELSE 'UNPAID' END, b.check_out, b.check_out,
-           CASE WHEN b.status = 'PAID' THEN b.check_out END
+    INSERT INTO billing.invoice (booking_id, subtotal, discount_amount, total_amount, status, created_at, updated_at, paid_at)
+    SELECT b.id, sum(d.unit_price), 0, sum(d.unit_price),
+           CASE WHEN b.note = '[TEST] Đã thanh toán' THEN 'PAID' ELSE 'UNPAID' END, b.check_out, b.check_out,
+           CASE WHEN b.note = '[TEST] Đã thanh toán' THEN b.check_out END
     FROM booking.booking AS b
     JOIN booking.booking_details AS d ON d.booking_id = b.id
     WHERE b.contact_phone IN ('0900990201', '0900990202')
         AND b.note IN ('[TEST] Đã có hóa đơn', '[TEST] Đã thanh toán')
     GROUP BY b.id;
 
-    INSERT INTO billing.invoice_item (invoice_id, booking_details_id, description, quantity, unit_price, amount)
-    SELECT i.id, d.id, s.service_name, 1, d.unit_price::bigint, d.unit_price::bigint
+    INSERT INTO billing.invoice_item (invoice_id, booking_details_id, description, unit_price)
+    SELECT i.id, d.id, s.service_name, d.unit_price
     FROM billing.invoice AS i
     JOIN booking.booking_details AS d ON d.booking_id = i.booking_id
     JOIN resource.service_options AS o ON o.id = d.service_options_id
@@ -257,7 +258,7 @@ BEGIN
 
     INSERT INTO billing.payment (invoice_id, amount, payment_method, status, transaction_reference, paid_at, created_at, updated_at)
     SELECT i.id, i.total_amount, 'CASH', 'SUCCESS', 'PETSPA-TEST-CASH-001',
-           i.finished_at AT TIME ZONE 'UTC', i.finished_at, i.finished_at
+           i.paid_at, i.paid_at, i.paid_at
     FROM billing.invoice AS i
     JOIN booking.booking AS b ON b.id = i.booking_id
     WHERE b.contact_phone = '0900990202' AND b.note = '[TEST] Đã thanh toán';
@@ -265,7 +266,7 @@ BEGIN
     IF (SELECT count(*) FROM booking.booking
         WHERE contact_phone IN ('0900990201', '0900990202') AND note LIKE '[TEST] %') <> 7
        OR (SELECT count(*) FROM operation.service_session AS ss
-           JOIN booking.booking AS b ON b.id = ss.booking_id
+           JOIN booking.booking_details AS sd ON sd.id = ss.booking_details_id JOIN booking.booking AS b ON b.id = sd.booking_id
            WHERE b.contact_phone IN ('0900990201', '0900990202') AND b.note LIKE '[TEST] %') <> 5 THEN
         RAISE EXCEPTION 'Tạo dữ liệu PetSpa mẫu không đủ lịch hoặc phiên dịch vụ.';
     END IF;
@@ -380,7 +381,7 @@ FROM booking.booking_details AS d JOIN booking.booking AS b ON b.id = d.booking_
 WHERE b.contact_phone IN ('0900990201', '0900990202') AND b.note LIKE '[TEST] %'
 UNION ALL
 SELECT 'session', ss.id, b.note || ' / booking ' || b.id, ss.status
-FROM operation.service_session AS ss JOIN booking.booking AS b ON b.id = ss.booking_id
+FROM operation.service_session AS ss JOIN booking.booking_details AS sd ON sd.id = ss.booking_details_id JOIN booking.booking AS b ON b.id = sd.booking_id
 WHERE b.contact_phone IN ('0900990201', '0900990202') AND b.note LIKE '[TEST] %'
 UNION ALL
 SELECT 'staff-shift', sh.id, s.phone || ' / ' || sh.shift_date, sh.status
@@ -388,7 +389,7 @@ FROM operation.staff_shift AS sh JOIN operation.staff AS s ON s.id = sh.staff_id
 WHERE s.phone IN ('0900990104', '0900990105')
 UNION ALL
 SELECT 'notification', n.id, n.title || ' / session ' || a.service_session_id,
-       CASE WHEN n.is_read THEN 'READ' ELSE 'UNREAD' END
+       CASE WHEN n.read_at IS NOT NULL THEN 'READ' ELSE 'UNREAD' END
 FROM operation.staff_notification AS n
 JOIN operation.staff_assignment AS a ON a.id = n.staff_assignment_id
 JOIN operation.staff AS s ON s.id = a.staff_id

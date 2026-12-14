@@ -1,4 +1,3 @@
-using System.Data.Common;
 using PetSpa.Modules.Billing.Application.Abstractions;
 using PetSpa.Modules.Billing.Application.Dtos;
 using PetSpa.Modules.Billing.Domain.Entities;
@@ -41,8 +40,7 @@ internal sealed class BillingService(
             BookingId = bookingId,
             Status = InvoiceStatus.UNPAID,
             CreatedAt = now,
-            UpdatedAt = now,
-            FinishedAt = now
+            UpdatedAt = now
         };
         foreach (var detail in source.Details)
         {
@@ -57,9 +55,7 @@ internal sealed class BillingService(
             {
                 BookingDetailId = detail.BookingDetailId,
                 Description = option.ServiceName,
-                Quantity = 1,
-                UnitPrice = detail.UnitPrice,
-                Amount = detail.UnitPrice
+                UnitPrice = detail.UnitPrice
             });
             invoice.Subtotal += detail.UnitPrice;
         }
@@ -83,7 +79,7 @@ internal sealed class BillingService(
     }
 
     internal Task<Result<InvoiceSummaryDto>> SetDiscountAsync(long id, decimal? discountAmount, CancellationToken ct)
-        => invoices.WithLockedInvoiceAsync(id, async (invoice, transaction) =>
+        => invoices.WithLockedInvoiceAsync(id, async invoice =>
         {
             // Gửi lại đúng mức giảm đã đóng hóa đơn 0 đồng thì trả kết quả cũ.
             if (invoice is { Status: InvoiceStatus.PAID, TotalAmount: 0 } && invoice.DiscountAmount == discountAmount)
@@ -101,15 +97,15 @@ internal sealed class BillingService(
                 await invoices.SaveAsync(ct);
             }
 
-            if (invoice.TotalAmount == 0 && await CloseFreeInvoiceAsync(invoice, transaction, ct) is { } refusal)
-                return Result<InvoiceSummaryDto>.Conflict(refusal);
+            if (invoice.TotalAmount == 0)
+                await CloseFreeInvoiceAsync(invoice, ct);
 
             return Result<InvoiceSummaryDto>.Success(ToSummary(invoice));
         }, ct);
 
     internal Task<Result<PaymentReceiptDto>> RecordPaymentAsync(long id, string idempotencyKey, decimal? amount,
         PaymentMethod? paymentMethod, string? transactionReference, long? collectedByAccountId, CancellationToken ct)
-        => invoices.WithLockedInvoiceAsync(id, async (invoice, transaction) =>
+        => invoices.WithLockedInvoiceAsync(id, async invoice =>
         {
             if (await invoices.FindPaymentAsync(idempotencyKey, ct) is { } previous)
             {
@@ -156,16 +152,7 @@ internal sealed class BillingService(
             invoice.UpdatedAt = now;
             await invoices.SaveAsync(ct);
 
-            var paid = await booking.MarkPaidAsync(invoice.BookingId, transaction, ct);
-            if (paid.Status != BookingContractStatus.Success)
-            {
-                // Không commit: lần thu, hóa đơn PAID và booking PAID cùng được hoàn tác (BR-BILL-08).
-                logger.LogWarning("Payment for invoice {InvoiceId} rolled back: booking {BookingId} could not be marked PAID ({Status}).",
-                    id, invoice.BookingId, paid.Status);
-                return Result<PaymentReceiptDto>.Conflict(paid.Message ?? "Không thể đánh dấu lịch hẹn đã thanh toán.");
-            }
-
-            logger.LogInformation("Payment {PaymentId} recorded for invoice {InvoiceId} ({Method}); booking {BookingId} is PAID.",
+            logger.LogInformation("Payment {PaymentId} recorded for invoice {InvoiceId} ({Method}) of booking {BookingId}.",
                 payment.Id, id, payment.PaymentMethod, invoice.BookingId);
             return Result<PaymentReceiptDto>.Created(ToReceipt(invoice, payment));
         }, ct);
@@ -177,19 +164,19 @@ internal sealed class BillingService(
         if (result.Value is not { Status: InvoiceStatus.UNPAID, TotalAmount: 0 } free)
             return result;
 
-        var settled = await invoices.WithLockedInvoiceAsync(free.Id, async (invoice, transaction) =>
-            invoice is { Status: InvoiceStatus.UNPAID, TotalAmount: 0 } &&
-            await CloseFreeInvoiceAsync(invoice, transaction, ct) is { } refusal
-                ? Result<InvoiceDto>.Conflict(refusal)
-                : Result<InvoiceDto>.Success(ToDetail(invoice)), ct);
+        var settled = await invoices.WithLockedInvoiceAsync(free.Id, async invoice =>
+        {
+            if (invoice is { Status: InvoiceStatus.UNPAID, TotalAmount: 0 })
+                await CloseFreeInvoiceAsync(invoice, ct);
+            return Result<InvoiceDto>.Success(ToDetail(invoice));
+        }, ct);
         return settled.Status == ResultStatus.Success && result.Status == ResultStatus.Created
             ? Result<InvoiceDto>.Created(settled.Value!)
             : settled;
     }
 
-    // Chuyển hóa đơn 0 đồng và lịch sang PAID trong giao dịch đang khóa hóa đơn, không ghi Payment.
-    // Trả lý do khi Booking từ chối; bên gọi trả lỗi để giao dịch hoàn tác.
-    private async Task<string?> CloseFreeInvoiceAsync(Invoice invoice, DbTransaction transaction, CancellationToken ct)
+    // Chuyển hóa đơn 0 đồng sang PAID trong giao dịch đang khóa hóa đơn, không ghi Payment.
+    private async Task CloseFreeInvoiceAsync(Invoice invoice, CancellationToken ct)
     {
         var now = UtcNow();
         invoice.Status = InvoiceStatus.PAID;
@@ -197,17 +184,8 @@ internal sealed class BillingService(
         invoice.UpdatedAt = now;
         await invoices.SaveAsync(ct);
 
-        var paid = await booking.MarkPaidAsync(invoice.BookingId, transaction, ct);
-        if (paid.Status != BookingContractStatus.Success)
-        {
-            logger.LogWarning("Free invoice {InvoiceId} rolled back: booking {BookingId} could not be marked PAID ({Status}).",
-                invoice.Id, invoice.BookingId, paid.Status);
-            return paid.Message ?? "Không thể đánh dấu lịch hẹn đã thanh toán.";
-        }
-
-        logger.LogInformation("Free invoice {InvoiceId} closed without a payment; booking {BookingId} is PAID.",
+        logger.LogInformation("Free invoice {InvoiceId} of booking {BookingId} closed without a payment.",
             invoice.Id, invoice.BookingId);
-        return null;
     }
 
     private async Task<Result<InvoiceDto>> FindAfterConcurrentCreateAsync(long bookingId, string message, CancellationToken ct)
@@ -232,12 +210,12 @@ internal sealed class BillingService(
     private static InvoiceDto ToDetail(Invoice invoice) => new(invoice.Id, invoice.BookingId, invoice.Subtotal,
         invoice.DiscountAmount, invoice.TotalAmount, invoice.Status, invoice.CreatedAt, invoice.UpdatedAt, invoice.PaidAt,
         invoice.Items.OrderBy(item => item.Id).Select(item => new InvoiceItemDto(
-            item.Id, item.BookingDetailId, item.Description, item.Quantity, item.UnitPrice, item.Amount)).ToArray(),
+            item.Id, item.BookingDetailId, item.Description, item.UnitPrice)).ToArray(),
         invoice.Payments.OrderBy(payment => payment.Id).Select(ToPayment).ToArray());
 
     private static PaymentDto ToPayment(Payment payment) => new(payment.Id, payment.InvoiceId, payment.Amount,
         payment.PaymentMethod, payment.Status, payment.TransactionReference, payment.PaidAt, payment.CreatedAt);
 
     private static PaymentReceiptDto ToReceipt(Invoice invoice, Payment payment)
-        => new(ToPayment(payment), ToSummary(invoice), "PAID");
+        => new(ToPayment(payment), ToSummary(invoice));
 }

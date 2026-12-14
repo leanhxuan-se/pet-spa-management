@@ -6,7 +6,6 @@ namespace PetSpa.Modules.Operation.Endpoints.Responses
         long ServiceSessionId,
         long StaffId,
         string StaffName,
-        bool IsActive,
         DateTime AssignedAt,
         DateTime? RevokedAt,
         long? ReplacedByAssignmentId,

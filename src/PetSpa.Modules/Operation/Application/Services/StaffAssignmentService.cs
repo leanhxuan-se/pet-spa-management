@@ -43,7 +43,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 
                 // 4. Idempotent: Nếu nhân viên này đã có phân công còn hiệu lực trên phiên -> trả 200 OK ngay, không tạo thông báo mới.
                 var existingActive = session.StaffAssignments
-                    .FirstOrDefault(sa => sa.IsActive && sa.StaffId == request.StaffId);
+                    .FirstOrDefault(sa => sa.RevokedAt == null && sa.StaffId == request.StaffId);
                 if (existingActive is not null)
                     return Result<StaffAssignmentResponse>.Success(ToResponse(existingActive, existingActive.Staff.FullName, notificationId: null));
 
@@ -62,7 +62,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 {
                     ServiceSessionId = session.Id,
                     StaffId = staff!.Id,
-                    IsActive = true,
                     AssignedAt = DateTime.UtcNow,
                     AssignedByAccountId = currentUser.GetAccountId()
                 };
@@ -117,7 +116,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     return Result<StaffAssignmentResponse>.NotFound("Không tìm thấy phân công thuộc phiên dịch vụ này.");
 
                 // 4. Chỉ cho điều chỉnh phân công còn hiệu lực trên phiên đang ở trạng thái WAITING.
-                if (!oldAssignment.IsActive)
+                if (oldAssignment.RevokedAt != null)
                     return Result<StaffAssignmentResponse>.Conflict("Phân công này đã bị thu hồi hoặc đã được thay thế trước đó.");
 
                 if (session.Status != ServiceSessionStatus.WAITING)
@@ -129,7 +128,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 
                 // 6. Không cho đổi sang nhân viên đang có một phân công hiệu lực khác trên cùng phiên.
                 var alreadyAssignedElsewhere = session.StaffAssignments
-                    .Any(sa => sa.IsActive && sa.Id != oldAssignment.Id && sa.StaffId == request.StaffId);
+                    .Any(sa => sa.RevokedAt == null && sa.Id != oldAssignment.Id && sa.StaffId == request.StaffId);
                 if (alreadyAssignedElsewhere)
                     return Result<StaffAssignmentResponse>.Conflict("Nhân viên thay thế đã có phân công hiệu lực khác trên phiên dịch vụ này.");
 
@@ -145,7 +144,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 {
                     ServiceSessionId = session.Id,
                     StaffId = newStaff!.Id,
-                    IsActive = true,
                     AssignedAt = now,
                     AssignedByAccountId = currentUser.GetAccountId()
                 };
@@ -153,7 +151,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 await assignmentRepository.AddAsync(newAssignment, token);
                 await assignmentRepository.SaveChangesAsync(token);
 
-                oldAssignment.IsActive = false;
                 oldAssignment.RevokedAt = now;
                 oldAssignment.RevokedByAccountId = currentUser.GetAccountId();
                 oldAssignment.ReplacedByAssignmentId = newAssignment.Id;
@@ -202,7 +199,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     return Result<bool>.NotFound("Không tìm thấy phân công thuộc phiên dịch vụ này.");
 
                 // 4. Idempotent: Phân công đã vô hiệu hóa trước đó -> trả thẳng 204 NoContent không ghi lại DB.
-                if (!assignment.IsActive)
+                if (assignment.RevokedAt != null)
                     return Result<bool>.NoContent();
 
                 // 5. Không cho hủy phân công khi phiên đã bắt đầu, hoàn tất hoặc đã hủy.
@@ -210,7 +207,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                     return Result<bool>.Conflict("Phiên đã khóa phân công.");
 
                 // 6. Vô hiệu hóa phân công (soft cancel) để giữ lịch sử ai từng được giao và giải phóng nhân viên.
-                assignment.IsActive = false;
                 assignment.RevokedAt = DateTime.UtcNow;
                 assignment.RevokedByAccountId = currentUser.GetAccountId();
                 await assignmentRepository.SaveChangesAsync(ct);
@@ -309,7 +305,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 assignment.ServiceSessionId,
                 assignment.StaffId,
                 staffName,
-                assignment.IsActive,
                 assignment.AssignedAt,
                 assignment.RevokedAt,
                 assignment.ReplacedByAssignmentId,

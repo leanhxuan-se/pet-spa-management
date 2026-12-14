@@ -226,7 +226,7 @@ public sealed partial class ServerScenarioTests
         {
             bookingId, items = new[] { firstSlot, secondSlot with { expectedStartAt = start.AddMinutes(30) } }
         });
-        Require(await SqlAsync("SELECT count(*) FROM operation.service_session WHERE booking_id = $1", bookingId) is 0L &&
+        Require(await SqlAsync("SELECT count(*) FROM operation.service_session AS s JOIN booking.booking_details AS d ON d.id = s.booking_details_id WHERE d.booking_id = $1", bookingId) is 0L &&
             await SqlAsync("SELECT sessions_created_at IS NULL FROM booking.booking WHERE id = $1", bookingId) is true,
             "Rejected handoff leaves no sessions or booking handoff marker in PostgreSQL.");
 
@@ -239,7 +239,7 @@ public sealed partial class ServerScenarioTests
         var replayedSessions = JsonSerializer.Deserialize<JsonElement>(submissions[1].Text).GetProperty("sessions");
         Require(createdSessions.GetArrayLength() == 2 && createdSessions.EnumerateArray().Select(Id).Order()
             .SequenceEqual(replayedSessions.EnumerateArray().Select(Id).Order()), "Handoff replay returns the original two session IDs.");
-        Require(await SqlAsync("SELECT count(*) FROM operation.service_session WHERE booking_id = $1", bookingId) is 2L,
+        Require(await SqlAsync("SELECT count(*) FROM operation.service_session AS s JOIN booking.booking_details AS d ON d.id = s.booking_details_id WHERE d.booking_id = $1", bookingId) is 2L,
             "Concurrent requests committed exactly one group of two sessions.");
         Console.WriteLine("PASS Concurrency: registration, overlapping shifts, and overlapping handoff commit once.");
         var firstSession = S.FirstSession =
@@ -395,7 +395,7 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Patch, $"/api/me/notifications/{reminderId}", BadRequest, staff, new { isRead = false });
         await ExpectAsync(Patch, $"/api/me/notifications/{reminderId}", NoContent, staff, new { isRead = true });
         Require((await ExpectAsync(Get, "/api/me/notifications", OK, staff)).GetProperty("items")
-            .EnumerateArray().Single(item => Id(item) == reminderId).GetProperty("isRead").GetBoolean(),
+            .EnumerateArray().Single(item => Id(item) == reminderId).GetProperty("readAt").ValueKind == JsonValueKind.String,
             "The intended recipient can mark the reminder as read.");
         var (changedPoll, changedTag, _) = await ConditionalGetAsync("/api/me/notifications", staff, pollTag);
         Require(changedPoll == OK && changedTag is not null && changedTag != pollTag,
@@ -427,12 +427,27 @@ public sealed partial class ServerScenarioTests
         Require(ContainsId(await ExpectAsync(Get, "/api/staff/unavailable", OK, desk), staffId),
             "The assigned employee performing a session is busy now.");
         await ExpectAsync(Patch, firstSession, OK, staff, new { status = "COMPLETED" });
-        var cancelledAssignment = (long)(await SqlAsync(
+        var interruptedAssignment = (long)(await SqlAsync(
             "INSERT INTO operation.staff_assignment (service_session_id, staff_id) VALUES ($1, $2) RETURNING id",
             long.Parse(secondSession.Split('/')[^1]), staffId))!;
-        await ExpectAsync(Delete, secondSession, NoContent, manager);
-        Require(await SqlAsync($"SELECT revoked_by_account_id = {ManagerAccount} FROM operation.staff_assignment WHERE id = $1",
-            cancelledAssignment) is true, "Cancelling a session records who released its assignments.");
+        // D-24: lịch đã check-in không hủy được dịch vụ; phiên chỉ dừng qua báo sự cố có lý do.
+        await ExpectAsync(Delete, secondSession, MethodNotAllowed, manager);
+        await ExpectAsync(Post, firstSession + "/incident", Conflict, desk, new { reason = "Completed sessions cannot stop." });
+        await ExpectAsync(Post, secondSession + "/incident", BadRequest, staff, new { reason = "  " });
+        const string incidentReason = "The pet showed signs of illness before bathing.";
+        var interrupted = await ExpectAsync(Post, secondSession + "/incident", OK, staff, new { reason = incidentReason });
+        Require(interrupted.GetProperty("status").GetString() == "INTERRUPTED" &&
+            interrupted.GetProperty("incident").GetProperty("reason").GetString() == incidentReason,
+            "The assigned employee stops the session with the incident reason.");
+        var replayed = await ExpectAsync(Post, secondSession + "/incident", OK, desk, new { reason = "Another reason" });
+        Require(replayed.GetProperty("incident").GetProperty("reason").GetString() == incidentReason,
+            "Reporting the incident again keeps the first report.");
+        Require(await SqlAsync("SELECT revoked_at IS NULL FROM operation.staff_assignment WHERE id = $1",
+            interruptedAssignment) is true, "The incident keeps the assignment as work history.");
+        var interruptedRange = Range(interrupted.GetProperty("expectedStartAt").GetDateTime(),
+            interrupted.GetProperty("expectedFinishAt").GetDateTime());
+        Require(!ContainsId(await ExpectAsync(Get, "/api/staff/unavailable" + interruptedRange, OK, manager), staffId),
+            "An interrupted session no longer keeps the employee busy.");
         var readyToComplete = await ExpectAsync(Get, CurrentSessions, OK, desk);
         Require(readyToComplete.GetProperty("items").EnumerateArray().Any(group =>
             group.GetProperty("bookingId").GetInt64() == bookingId && group.GetProperty("canCompleteBooking").GetBoolean()),
@@ -440,8 +455,8 @@ public sealed partial class ServerScenarioTests
         var completed = await ExpectAsync(Patch, S.BookingPath, OK, desk, new { status = "completed" });
         Require(completed.GetProperty("status").GetString() == "COMPLETED" &&
             Detail(completed, S.FirstOption).GetProperty("status").GetString() == "COMPLETED" &&
-            Detail(completed, S.SecondOption).GetProperty("status").GetString() == "CANCELLED",
-            "Completing and cancelling the Operation sessions updates both Booking details.");
+            Detail(completed, S.SecondOption).GetProperty("status").GetString() == "INTERRUPTED",
+            "Completing one session and reporting an incident on the other updates both Booking details.");
         Console.WriteLine("PASS Operation and Booking: handoff, availability, rollback, and completion.");
         Console.WriteLine("PASS OPS-01 to OPS-18 and OPS-20 to OPS-22: rooms, staff, shifts, sessions, assignments and notifications.");
     });

@@ -1,6 +1,4 @@
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using PetSpa.Modules.Billing.Application.Abstractions;
 using PetSpa.Modules.Billing.Application.Dtos;
@@ -55,8 +53,7 @@ internal sealed class BillingRepository(BillingDbContext db, ILogger<BillingRepo
     public Task<Payment?> FindPaymentAsync(string idempotencyKey, CancellationToken ct)
         => db.Payments.AsNoTracking().SingleOrDefaultAsync(payment => payment.IdempotencyKey == idempotencyKey, ct);
 
-    public async Task<Result<T>> WithLockedInvoiceAsync<T>(long id,
-        Func<Invoice, DbTransaction, Task<Result<T>>> action, CancellationToken ct)
+    public async Task<Result<T>> WithLockedInvoiceAsync<T>(long id, Func<Invoice, Task<Result<T>>> action, CancellationToken ct)
     {
         try
         {
@@ -67,7 +64,7 @@ internal sealed class BillingRepository(BillingDbContext db, ILogger<BillingRepo
                 return Result<T>.NotFound("Không tìm thấy hóa đơn.");
 
             var invoice = await Details().SingleAsync(invoice => invoice.Id == id, ct);
-            var result = await action(invoice, transaction.GetDbTransaction());
+            var result = await action(invoice);
             if (result.Status is ResultStatus.Success or ResultStatus.Created)
                 await transaction.CommitAsync(ct);
             return result;

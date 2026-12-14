@@ -12,7 +12,6 @@ namespace PetSpa.Modules.Operation.Domain.Entities
         public StaffNotificationType Type { get; set; }
         public string Title { get; set; } = null!;
         public string Message { get; set; } = null!;
-        public bool IsRead { get; set; }
         public DateTime? ReadAt { get; set; }
         // Khóa duy nhất theo sự kiện giao việc hoặc header Idempotency-Key để chống tạo trùng thông báo.
         public string? IdempotencyKey { get; set; }

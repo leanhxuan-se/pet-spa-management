@@ -38,7 +38,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 Type = type,
                 Title = title,
                 Message = message,
-                IsRead = false,
                 ReadAt = null,
                 IdempotencyKey = idempotencyKey,
                 CreatedAt = DateTime.UtcNow
@@ -89,7 +88,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (assignment is null)
                 return Result<StaffNotificationResponse>.NotFound("Không tìm thấy phân công thuộc phiên dịch vụ này.");
 
-            if (!assignment.IsActive)
+            if (assignment.RevokedAt != null)
                 return Result<StaffNotificationResponse>.Conflict("Phân công đã bị thu hồi hoặc thay thế, không thể gửi nhắc việc.");
 
             // 7. Kiểm tra Idempotency-Key nếu client gửi lại cùng một lần nhấn nhắc việc.
@@ -170,10 +169,9 @@ namespace PetSpa.Modules.Operation.Application.Services
                 return Result<bool>.Forbidden("Bạn không có quyền thao tác trên thông báo của nhân viên khác.");
 
             // 3. Idempotent: nếu đã đọc trước đó thì giữ nguyên ReadAt và trả 204 ngay.
-            if (notification.IsRead)
+            if (notification.ReadAt != null)
                 return Result<bool>.NoContent();
 
-            notification.IsRead = true;
             notification.ReadAt = DateTime.UtcNow;
             await notificationRepository.SaveChangesAsync(ct);
 
@@ -217,7 +215,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 notification.Type,
                 notification.Title,
                 notification.Message,
-                notification.IsRead,
                 notification.ReadAt,
                 notification.CreatedAt);
     }

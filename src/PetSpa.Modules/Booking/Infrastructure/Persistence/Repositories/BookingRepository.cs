@@ -59,8 +59,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
             Booking = b,
             StatusOrder = b.Status == BookingStatus.COMPLETED ? 0
                 : b.Status == BookingStatus.CONFIRMED ? 1
-                : b.Status == BookingStatus.PAID ? 2
-                : b.Status == BookingStatus.PENDING ? 3 : 4
+                : b.Status == BookingStatus.PENDING ? 2 : 3
         });
         // Bỏ qua các dòng đứng trước hoặc trùng vị trí cursor.
         if (after is { } cursor)

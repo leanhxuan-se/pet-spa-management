@@ -44,7 +44,6 @@ internal sealed class ServiceSessionGroupService(
 
             group.Add(new ServiceSession
             {
-                BookingId = request.BookingId,
                 BookingDetailId = item.BookingDetailId,
                 RoomId = item.RoomId,
                 ExpectedStartAt = startUtc,
@@ -64,7 +63,8 @@ internal sealed class ServiceSessionGroupService(
         // Trả nhóm đã tạo nếu yêu cầu lặp khớp kết quả trước.
         if (handoff.SessionsCreatedAt is { } createdAt)
         {
-            var existing = await sessions.GetByBookingIdsAsync([request.BookingId], ct);
+            var existing = await sessions.GetByBookingDetailIdsAsync(
+                handoff.Details.Select(detail => detail.BookingDetailId).ToArray(), ct);
             if (!detailIds.SetEquals(existing.Select(session => session.BookingDetailId)))
                 return Result<ServiceSessionGroupResponse>.Conflict("Nhóm phiên đã bàn giao thiếu dữ liệu.");
 
@@ -116,6 +116,7 @@ internal sealed class ServiceSessionGroupService(
     }
 
     // Đọc trang nhóm phiên hiện tại, ghép lịch hẹn với các phiên dịch vụ.
+    // D-25: chỉ đọc các phiên còn trong hàng chờ, nên số lần gọi database cố định, không phụ thuộc độ dài lịch sử.
     public async Task<Result<CurrentServiceSessionPage>> GetCurrentAsync(long? afterBookingId, int? pageSize,
         ClaimsPrincipal currentUser, CancellationToken ct)
     {
@@ -126,53 +127,73 @@ internal sealed class ServiceSessionGroupService(
         if (afterBookingId is <= 0 || pageSize is < 1 or > 100)
             return Result<CurrentServiceSessionPage>.BadRequest("pagination", "Mốc phân trang phải dương và pageSize trong khoảng 1–100.");
 
-        // Đọc theo từng lô để tìm đủ nhóm phù hợp.
         var size = pageSize ?? 20;
         var cursor = afterBookingId ?? 0;
-        var candidates = new List<BookingSessionGroup>(size + 1);
-        while (candidates.Count <= size)
-        {
-            var batch = await booking.GetCurrentSessionGroupsAsync(cursor, size + 1, ct);
-            if (batch.Count == 0)
-                break;
 
-            var bookingIds = batch.Select(group => group.BookingId).ToArray();
-            var invoiced = (await billing.GetBookingIdsWithActiveInvoicesAsync(bookingIds, ct)).ToHashSet();
-            candidates.AddRange(batch.Where(group => !invoiced.Contains(group.BookingId)));
-            cursor = batch[^1].BookingId;
-            if (batch.Count < size + 1)
-                break;
+        // Ghép phiên còn mở với nhóm bàn giao (Booking) và hóa đơn hiệu lực (Billing), mỗi module hỏi một lần.
+        var open = await sessions.GetOpenQueueSessionsAsync(ct);
+        if (open.Count == 0)
+            return Result<CurrentServiceSessionPage>.Success(new([], null));
+
+        var groupOfDetail = await booking.GetSessionGroupsByDetailIdsAsync(
+            open.Select(session => session.BookingDetailId).ToArray(), ct);
+        var invoices = (await billing.GetActiveInvoiceStatesAsync(
+                groupOfDetail.Values.Select(group => group.BookingId).Distinct().ToArray(), ct))
+            .ToDictionary(state => state.BookingId);
+
+        // Phân loại từng nhóm; phiên không còn dòng dịch vụ ở Booking không bao giờ hiện nên đóng luôn.
+        var toClose = open.Where(session => !groupOfDetail.ContainsKey(session.BookingDetailId))
+            .Select(session => session.BookingDetailId).ToList();
+        var shown = new List<BookingSessionGroup>();
+        foreach (var members in open.Where(session => groupOfDetail.ContainsKey(session.BookingDetailId))
+                     .GroupBy(session => groupOfDetail[session.BookingDetailId].BookingId))
+        {
+            var group = groupOfDetail[members.First().BookingDetailId];
+            var decision = CurrentSessionQueue.Classify(group, members.Select(session => session.Status).ToArray(),
+                invoices.GetValueOrDefault(group.BookingId));
+            if (decision == QueueDecision.Close)
+                toClose.AddRange(members.Select(session => session.BookingDetailId));
+            else if (decision == QueueDecision.Show && group.BookingId > cursor)
+                shown.Add(group);
         }
 
+        // Ghi nhận nhóm đã xong để lần hỏi sau bỏ qua; câu lệnh chạy lại không đổi gì nên không cần khóa.
+        if (toClose.Count > 0)
+            await sessions.CloseQueueAsync(toClose, NormalizeUtc(DateTime.UtcNow), ct);
+
         // Cắt theo kích thước trang và tạo cursor tiếp theo.
-        var page = candidates.Take(size).ToArray();
-        var nextCursor = candidates.Count > size ? page[^1].BookingId : (long?)null;
+        var ordered = shown.OrderBy(group => group.BookingId).ToArray();
+        var page = ordered.Take(size).ToArray();
+        var nextCursor = ordered.Length > size ? page[^1].BookingId : (long?)null;
         if (page.Length == 0)
             return Result<CurrentServiceSessionPage>.Success(new([], null));
 
-        // Ghép các phiên theo mã lịch để tính trạng thái từng nhóm.
-        var rows = await sessions.GetByBookingIdsAsync(page.Select(group => group.BookingId).ToArray(), ct);
-        var byBooking = rows.ToLookup(session => session.BookingId);
+        // Ghép các phiên theo chi tiết đã bàn giao của từng lịch để tính trạng thái nhóm.
+        var bookingOfDetail = page.SelectMany(group => group.HandedOffDetailIds.Select(detailId => (detailId, group.BookingId)))
+            .ToDictionary(pair => pair.detailId, pair => pair.BookingId);
+        var rows = await sessions.GetByBookingDetailIdsAsync(bookingOfDetail.Keys.ToArray(), ct);
+        var byBooking = rows.ToLookup(session => bookingOfDetail[session.BookingDetailId]);
         var items = page.Select(group => ToCurrentGroup(group, byBooking[group.BookingId].ToArray())).ToArray();
         return Result<CurrentServiceSessionPage>.Success(new(items, nextCursor));
     }
 
     // Tổng hợp số phiên theo trạng thái và xác định nhóm đã sẵn sàng hoàn tất.
-    private static CurrentServiceSessionGroup ToCurrentGroup(BookingSessionGroup group, ServiceSession[] rows)
+    internal static CurrentServiceSessionGroup ToCurrentGroup(BookingSessionGroup group, ServiceSession[] rows)
     {
         // Đếm số phiên ở mỗi trạng thái.
         var waiting = rows.Count(session => session.Status == ServiceSessionStatus.WAITING);
         var inProgress = rows.Count(session => session.Status == ServiceSessionStatus.IN_PROGRESS);
         var completed = rows.Count(session => session.Status == ServiceSessionStatus.COMPLETED);
         var cancelled = rows.Count(session => session.Status == ServiceSessionStatus.CANCELLED);
+        var interrupted = rows.Count(session => session.Status == ServiceSessionStatus.INTERRUPTED);
         // Đối chiếu các chi tiết đã bàn giao để xác định nhóm sẵn sàng.
         var ready = group.HandedOffDetailIds.Count > 0 && waiting == 0 && inProgress == 0
             && group.HandedOffDetailIds.Count == rows.Length
             && group.HandedOffDetailIds.ToHashSet().SetEquals(rows.Select(session => session.BookingDetailId));
 
-        return new(group.BookingId, group.Status, group.SessionsCreatedAt, waiting, inProgress, completed, cancelled,
-            ready && completed > 0 && group.Status == BookingStatus.CONFIRMED,
-            ready && completed == 0 && group.Status == BookingStatus.CONFIRMED,
+        // D-24: lịch đã check-in không hủy được, nên nhóm đã kết thúc luôn được chốt, kể cả khi mọi phiên dừng vì sự cố.
+        return new(group.BookingId, group.Status, group.SessionsCreatedAt, waiting, inProgress, completed, cancelled, interrupted,
+            ready && group.Status == BookingStatus.CONFIRMED,
             ready && completed > 0 && group.Status == BookingStatus.COMPLETED,
             rows.Select(ServiceSessionService.ToResponse).ToArray());
     }

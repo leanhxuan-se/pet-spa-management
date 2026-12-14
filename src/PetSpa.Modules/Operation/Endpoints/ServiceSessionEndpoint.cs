@@ -33,8 +33,9 @@ namespace PetSpa.Modules.Operation.Endpoints
             // route mở cho mọi tài khoản nhân sự, service kiểm tra quyền theo từng nhóm trường.
             group.MapPatch("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<ServiceSessionResponse>();
-            group.MapDelete("/{id:long}", CancelServiceSessionAsync).WithName("CancelServiceSession").RequireAuthorization(AuthorizationPolicies.FrontDesk)
-                .Produces(StatusCodes.Status204NoContent);
+            // D-24: lịch đã check-in không hủy được dịch vụ; phiên chỉ dừng khi báo sự cố (quầy hoặc nhân viên được giao).
+            group.MapPost("/{id:long}/incident", ReportIncidentAsync).WithName("ReportServiceSessionIncident").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .Produces<ServiceSessionResponse>();
 
             // Đăng ký phân công, thay người và thu hồi phân công.
             group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
@@ -76,10 +77,11 @@ namespace PetSpa.Modules.Operation.Endpoints
             CancellationToken ct)
             => (await service.PatchAsync(id, req, currentUser, ct)).ToHttpResult();
 
-        // Yêu cầu hủy phiên dịch vụ theo mã được gửi.
-        private static async Task<IResult> CancelServiceSessionAsync(
-            [FromRoute] long id, ServiceSessionService service, ClaimsPrincipal currentUser, CancellationToken ct)
-            => (await service.CancelAsync(id, currentUser, ct)).ToHttpResult();
+        // Báo sự cố khiến phiên không thể thực hiện, kèm lý do.
+        private static async Task<IResult> ReportIncidentAsync(
+            [FromRoute] long id, [FromBody] ReportIncidentRequest req, ServiceSessionService service,
+            ClaimsPrincipal currentUser, CancellationToken ct)
+            => (await service.ReportIncidentAsync(id, req, currentUser, ct)).ToHttpResult();
 
         // OPS-07: Phân công nhân viên và tự động gửi thông báo lần đầu.
         private static async Task<IResult> AssignStaffAsync(

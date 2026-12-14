@@ -735,7 +735,7 @@ paths:
       tags: ["Lịch hẹn"]
       summary: "Tìm kiếm và phân trang lịch hẹn"
       operationId: ListBookings
-      description: "Dành cho receptionist và manager. Sắp theo COMPLETED, CONFIRMED, PAID, PENDING, CANCELLED, rồi theo giờ hẹn tăng dần (trống cuối) và ID tăng dần."
+      description: "Dành cho receptionist và manager. Sắp theo COMPLETED, CONFIRMED, PENDING, CANCELLED, rồi theo giờ hẹn tăng dần (trống cuối) và ID tăng dần."
       parameters:
         - { name: date, in: query, description: "Ngày UTC.", schema: { type: string, format: date } }
         - { name: status, in: query, schema: { $ref: "#/components/schemas/BookingStatus" } }
@@ -797,7 +797,7 @@ paths:
       tags: ["Lịch hẹn"]
       summary: "Hủy lịch hẹn"
       operationId: CancelBooking
-      description: "Dành cho receptionist và manager. Hủy lịch trước bàn giao hoặc khi mọi dòng đã bàn giao đều được hủy. Gọi lại trả 204 và giữ mốc hủy đã lưu."
+      description: "Dành cho receptionist và manager. Chỉ hủy lịch PENDING (chưa check-in). Lịch CONFIRMED trở đi trả 409: lịch đã check-in không được hủy, dịch vụ không thực hiện được thì báo sự cố trên phiên rồi chốt lịch (D-24). Gọi lại trả 204 và giữ mốc hủy đã lưu."
       responses:
         "204": { description: "Lịch đã hủy." }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -808,7 +808,7 @@ paths:
       tags: ["Lịch hẹn"]
       summary: "Cập nhật lịch hẹn: thông tin, dịch vụ và trạng thái"
       operationId: UpdateBooking
-      description: "Dành cho receptionist và manager. Chỉ gửi trường cần sửa; body rỗng trả 400. Các phần áp dụng theo thứ tự trong một giao dịch, một phần lỗi thì không lưu phần nào: (1) bookingTime, contactName, contactPhone, note khi lịch PENDING (note null để xóa); (2) serviceOptionIds thay toàn bộ tùy chọn trước bàn giao khi lịch PENDING hoặc CONFIRMED, giữ ID và giá đã chốt của dòng còn lại; (3) status confirmed tiếp nhận lịch đủ điều kiện, completed chốt lịch đã bàn giao khi tất cả dòng kết thúc và có ít nhất một dòng COMPLETED. Gửi lại trạng thái hiện tại trả kết quả đã lưu."
+      description: "Dành cho receptionist và manager. Chỉ gửi trường cần sửa; body rỗng trả 400. Các phần áp dụng theo thứ tự trong một giao dịch, một phần lỗi thì không lưu phần nào: (1) bookingTime, contactName, contactPhone, note khi lịch PENDING (note null để xóa); (2) serviceOptionIds thay toàn bộ tùy chọn trước bàn giao, giữ ID và giá đã chốt của dòng còn lại; lịch PENDING được thêm và bỏ, lịch CONFIRMED (đã check-in) chỉ được thêm, bỏ dòng trả 409 (D-24); (3) status confirmed tiếp nhận lịch đủ điều kiện, completed chốt lịch đã bàn giao khi tất cả dòng kết thúc (COMPLETED hoặc INTERRUPTED), kể cả khi mọi dòng dừng vì sự cố; khi đó lịch không lập hóa đơn. Gửi lại trạng thái hiện tại trả kết quả đã lưu."
       requestBody:
         required: true
         content:
@@ -906,7 +906,7 @@ paths:
       tags: ["Billing"]
       summary: "Cập nhật hóa đơn (đặt mức giảm giá)"
       operationId: UpdateInvoice
-      description: "Dành cho receptionist và manager. Hiện chỉ nhận discountAmount. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân. Giảm hết tạm tính thì hóa đơn và lịch hẹn chuyển sang PAID ngay, không có khoản thu."
+      description: "Dành cho receptionist và manager. Hiện chỉ nhận discountAmount. Hóa đơn phải ở trạng thái UNPAID. Mức giảm từ 0 đến tạm tính, có tối đa hai chữ số thập phân. Giảm hết tạm tính thì hóa đơn chuyển sang PAID ngay, không có khoản thu; lịch hẹn vẫn ở COMPLETED."
       requestBody:
         required: true
         content:
@@ -963,7 +963,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/PaymentReceipt" }
         "201":
-          description: "Biên nhận sau khi thanh toán, hóa đơn và lịch hẹn đã được ghi."
+          description: "Biên nhận sau khi thanh toán và hóa đơn đã được ghi; lịch hẹn vẫn ở COMPLETED."
           headers:
             Location: { schema: { type: string } }
           content:
@@ -1318,7 +1318,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Theo dõi các nhóm phiên theo lịch"
       operationId: GetCurrentServiceSessionGroups
-      description: "Dành cho receptionist và manager. Tải mọi phiên của các lịch đã bàn giao đang CONFIRMED hoặc COMPLETED chưa có hóa đơn hiệu lực. Gửi nextAfterBookingId vào afterBookingId để đọc trang tiếp theo. Quầy hỏi lại mỗi 15 giây (OPS-22): gửi ETag của lần trước trong If-None-Match để nhận 304 khi trang không đổi."
+      description: "Dành cho receptionist và manager. Tải mọi phiên của các lịch đã bàn giao đang CONFIRMED hoặc COMPLETED chưa có hóa đơn hiệu lực. Lịch có hóa đơn UNPAID tạm ẩn và quay lại khi hóa đơn bị hủy; lịch có hóa đơn PAID hoặc chốt mà không có dịch vụ hoàn thành rời hẳn hàng chờ (D-25). Gửi nextAfterBookingId vào afterBookingId để đọc trang tiếp theo. Quầy hỏi lại mỗi 15 giây (OPS-22): gửi ETag của lần trước trong If-None-Match để nhận 304 khi trang không đổi."
       parameters:
         - { name: afterBookingId, in: query, schema: { type: integer, format: int64, minimum: 1 } }
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
@@ -1354,7 +1354,7 @@ paths:
       tags: ["Phiên dịch vụ"]
       summary: "Điều phối phòng/giờ hoặc bắt đầu/hoàn tất phiên"
       operationId: UpdateServiceSession
-      description: "Chỉ gửi trường cần sửa. Nhóm điều phối (roomId, expectedStartAt, expectedFinishAt) dành cho receptionist và manager: chỉ sửa phiên WAITING, phòng và các nhân viên đang được phân công phải phù hợp với khung giờ mới. Nhóm status dành cho nhân viên có phân công còn hiệu lực: IN_PROGRESS chuyển phiên WAITING có phòng khả dụng sang IN_PROGRESS và đồng bộ dòng dịch vụ sang WORKING; COMPLETED hoàn tất phiên IN_PROGRESS và dòng dịch vụ trong cùng giao dịch. Gọi lại khi đã ở trạng thái đích trả phiên hiện tại. Không gửi hai nhóm trong cùng request (400). Hủy phiên dùng DELETE."
+      description: "Chỉ gửi trường cần sửa. Nhóm điều phối (roomId, expectedStartAt, expectedFinishAt) dành cho receptionist và manager: chỉ sửa phiên WAITING, phòng và các nhân viên đang được phân công phải phù hợp với khung giờ mới. Nhóm status dành cho nhân viên có phân công còn hiệu lực: IN_PROGRESS chuyển phiên WAITING có phòng khả dụng sang IN_PROGRESS và đồng bộ dòng dịch vụ sang WORKING; COMPLETED hoàn tất phiên IN_PROGRESS và dòng dịch vụ trong cùng giao dịch. Gọi lại khi đã ở trạng thái đích trả phiên hiện tại. Không gửi hai nhóm trong cùng request (400). Dừng phiên vì sự cố dùng POST /api/service-sessions/{id}/incident."
       requestBody:
         required: true
         content:
@@ -1371,13 +1371,23 @@ paths:
         "403": { $ref: "#/components/responses/OperationForbidden" }
         "404": { $ref: "#/components/responses/OperationNotFound" }
         "409": { $ref: "#/components/responses/OperationConflict" }
-    delete:
+  /api/service-sessions/{id}/incident:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
       tags: ["Phiên dịch vụ"]
-      summary: "Hủy phiên dịch vụ"
-      operationId: CancelServiceSession
-      description: "Dành cho receptionist và manager. Hủy phiên WAITING, thu hồi phân công và đặt dòng dịch vụ thành CANCELLED trong cùng giao dịch. Gọi lại cho phiên đã hủy trả 204."
+      summary: "Báo sự cố khiến dịch vụ không thể thực hiện"
+      operationId: ReportServiceSessionIncident
+      description: "Dành cho receptionist, manager hoặc nhân viên có phân công còn hiệu lực trên phiên (D-24). Lịch đã check-in không được hủy dịch vụ; phiên WAITING hoặc IN_PROGRESS chỉ dừng qua thao tác này. Phiên chuyển INTERRUPTED, ghi lý do, thời điểm và tài khoản báo; dòng dịch vụ chuyển INTERRUPTED (không tính tiền) trong cùng giao dịch. Phân công được giữ làm lịch sử, phiên không còn chiếm phòng và nhân viên. Báo lại phiên đã INTERRUPTED trả phiên hiện tại và giữ lần báo đầu. Phiên đã COMPLETED trả 409."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportIncidentRequest" }
+            examples:
+              sick: { value: { reason: "Thú cưng có dấu hiệu ốm, không thể tắm." } }
       responses:
-        "204": { description: "Phiên đã hủy." }
+        "200": { $ref: "#/components/responses/ServiceSessionDetails" }
         "400": { $ref: "#/components/responses/OperationBadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/OperationForbidden" }
@@ -1501,7 +1511,7 @@ paths:
       tags: ["Công việc cá nhân"]
       summary: "Xem phiên dịch vụ được giao"
       operationId: GetMyServiceSessions
-      description: "Lấy các phiên có phân công còn hiệu lực theo staff_id của tài khoản đang đăng nhập, mỗi phiên kèm care chỉ đọc (D-22): mọi phiên WAITING, IN_PROGRESS và phiên COMPLETED có finishedAt trong khoảng ngày."
+      description: "Lấy các phiên có phân công còn hiệu lực theo staff_id của tài khoản đang đăng nhập, mỗi phiên kèm care chỉ đọc (D-22): mọi phiên WAITING, IN_PROGRESS, phiên COMPLETED có finishedAt trong khoảng ngày và phiên INTERRUPTED có thời điểm báo sự cố trong khoảng ngày (D-24: sự cố giữ phân công)."
       parameters:
         - { name: from, in: query, schema: { type: string, format: date }, description: "Ngày đầu theo giờ Việt Nam. Mặc định 7 ngày trước hôm nay, hoặc 37 ngày trước to." }
         - { name: to, in: query, schema: { type: string, format: date }, description: "Ngày cuối theo giờ Việt Nam. Mặc định 30 ngày sau hôm nay, hoặc 37 ngày sau from. Khoảng tối đa 92 ngày." }
@@ -1911,14 +1921,12 @@ components:
               items: { $ref: "#/components/schemas/Payment" }
     InvoiceItem:
       type: object
-      required: [id, bookingDetailId, description, quantity, unitPrice, amount]
+      required: [id, bookingDetailId, description, unitPrice]
       properties:
         id: { type: integer, format: int64 }
         bookingDetailId: { type: integer, format: int64 }
         description: { type: string }
-        quantity: { type: integer, minimum: 1 }
         unitPrice: { type: number }
-        amount: { type: number }
     InvoicePage:
       type: object
       required: [items, nextCursor]
@@ -1941,11 +1949,10 @@ components:
         createdAt: { type: string, format: date-time }
     PaymentReceipt:
       type: object
-      required: [payment, invoice, bookingStatus]
+      required: [payment, invoice]
       properties:
         payment: { $ref: "#/components/schemas/Payment" }
         invoice: { $ref: "#/components/schemas/InvoiceSummary" }
-        bookingStatus: { type: string, enum: [PAID] }
     LoginRequest:
       type: object
       required: [phone, password]
@@ -2157,7 +2164,7 @@ components:
         contactName: { type: string, minLength: 1, maxLength: 150 }
         contactPhone: { type: string, pattern: '^\+?[0-9]{7,15}$', example: "0900000001" }
         note: { type: string, nullable: true }
-        serviceOptionIds: { type: array, items: { type: integer, format: int64, minimum: 1 }, minItems: 1, uniqueItems: true, example: [100, 200], description: "Thay toàn bộ tùy chọn của lịch trước bàn giao." }
+        serviceOptionIds: { type: array, items: { type: integer, format: int64, minimum: 1 }, minItems: 1, uniqueItems: true, example: [100, 200], description: "Thay toàn bộ tùy chọn của lịch trước bàn giao. Lịch CONFIRMED phải giữ mọi tùy chọn đang có." }
         status: { type: string, enum: [confirmed, completed] }
     Booking:
       type: object
@@ -2184,7 +2191,7 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Booking" } }
         nextCursor: { type: string, nullable: true }
-    BookingStatus: { type: string, enum: [PENDING, CONFIRMED, COMPLETED, PAID, CANCELLED] }
+    BookingStatus: { type: string, enum: [PENDING, CONFIRMED, COMPLETED, CANCELLED] }
     BookingDetail:
       type: object
       required: [id, serviceOptionId, unitPrice, status]
@@ -2192,7 +2199,7 @@ components:
         id: { type: integer, format: int64 }
         serviceOptionId: { type: integer, format: int64 }
         unitPrice: { type: number }
-        status: { type: string, enum: [ASSIGNED, WORKING, COMPLETED, CANCELLED] }
+        status: { type: string, enum: [ASSIGNED, WORKING, COMPLETED, CANCELLED, INTERRUPTED], description: "INTERRUPTED: dịch vụ dừng vì sự cố, không tính tiền (D-24)." }
     CreateRoomRequest:
       type: object
       required: [roomName, roomType]
@@ -2306,7 +2313,20 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/StaffShift" } }
         nextCursor: { type: string, nullable: true }
-    ServiceSessionStatus: { type: string, enum: [WAITING, IN_PROGRESS, COMPLETED, CANCELLED] }
+    ServiceSessionStatus: { type: string, enum: [WAITING, IN_PROGRESS, COMPLETED, CANCELLED, INTERRUPTED], description: "CANCELLED chỉ còn ở dữ liệu cũ; INTERRUPTED là phiên dừng vì sự cố (D-24)." }
+    ReportIncidentRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: "Lý do khiến dịch vụ không thể thực hiện; bỏ khoảng trắng hai đầu trước khi kiểm tra." }
+    SessionIncident:
+      type: object
+      required: [reason, interruptedAt, reportedByAccountId]
+      properties:
+        reason: { type: string }
+        interruptedAt: { type: string, format: date-time }
+        reportedByAccountId: { type: integer, format: int64, nullable: true }
     UpdateServiceSessionRequest:
       type: object
       additionalProperties: false
@@ -2333,6 +2353,10 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         assignedStaffIds: { type: array, items: { type: integer, format: int64 } }
+        incident:
+          allOf: [{ $ref: "#/components/schemas/SessionIncident" }]
+          nullable: true
+          description: "Có giá trị khi phiên INTERRUPTED."
         care: { $ref: "#/components/schemas/SessionCare" }
     CreateServiceSessionGroupRequest:
       type: object
@@ -2365,7 +2389,7 @@ components:
         nextAfterBookingId: { type: integer, format: int64, nullable: true }
     CurrentServiceSessionGroup:
       type: object
-      required: [bookingId, bookingStatus, sessionsCreatedAt, waiting, inProgress, completed, cancelled, canCompleteBooking, canCancelBooking, canCreateInvoice, sessions]
+      required: [bookingId, bookingStatus, sessionsCreatedAt, waiting, inProgress, completed, cancelled, interrupted, canCompleteBooking, canCreateInvoice, sessions]
       properties:
         bookingId: { type: integer, format: int64 }
         bookingStatus: { $ref: "#/components/schemas/BookingStatus" }
@@ -2373,9 +2397,9 @@ components:
         waiting: { type: integer, minimum: 0 }
         inProgress: { type: integer, minimum: 0 }
         completed: { type: integer, minimum: 0 }
-        cancelled: { type: integer, minimum: 0 }
-        canCompleteBooking: { type: boolean }
-        canCancelBooking: { type: boolean }
+        cancelled: { type: integer, minimum: 0, description: "Phiên CANCELLED của dữ liệu cũ." }
+        interrupted: { type: integer, minimum: 0 }
+        canCompleteBooking: { type: boolean, description: "Mọi phiên đã kết thúc, kể cả khi tất cả INTERRUPTED (D-24)." }
         canCreateInvoice: { type: boolean }
         sessions: { type: array, items: { $ref: "#/components/schemas/ServiceSession" } }
     MyServiceSession:
@@ -2412,15 +2436,14 @@ components:
         staffId: { type: integer, format: int64, minimum: 1 }
     StaffAssignment:
       type: object
-      required: [id, serviceSessionId, staffId, staffName, isActive, assignedAt, revokedAt, replacedByAssignmentId, notificationId]
+      required: [id, serviceSessionId, staffId, staffName, assignedAt, revokedAt, replacedByAssignmentId, notificationId]
       properties:
         id: { type: integer, format: int64 }
         serviceSessionId: { type: integer, format: int64 }
         staffId: { type: integer, format: int64 }
         staffName: { type: string }
-        isActive: { type: boolean }
         assignedAt: { type: string, format: date-time }
-        revokedAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true, description: "Trống khi phân công còn hiệu lực." }
         replacedByAssignmentId: { type: integer, format: int64, nullable: true }
         notificationId: { type: integer, format: int64, nullable: true }
     RemindAssignmentRequest:
@@ -2430,7 +2453,7 @@ components:
         assignmentId: { type: integer, format: int64, minimum: 1 }
     StaffNotification:
       type: object
-      required: [id, staffId, serviceSessionId, staffAssignmentId, type, title, message, isRead, readAt, createdAt]
+      required: [id, staffId, serviceSessionId, staffAssignmentId, type, title, message, readAt, createdAt]
       properties:
         id: { type: integer, format: int64 }
         staffId: { type: integer, format: int64 }
@@ -2439,8 +2462,7 @@ components:
         type: { type: string, enum: [ASSIGNED, REASSIGNED, REMINDER] }
         title: { type: string }
         message: { type: string }
-        isRead: { type: boolean }
-        readAt: { type: string, format: date-time, nullable: true }
+        readAt: { type: string, format: date-time, nullable: true, description: "Trống khi thông báo chưa đọc." }
         createdAt: { type: string, format: date-time }
     MyNotificationList:
       type: object

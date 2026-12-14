@@ -69,9 +69,6 @@ public class InvoiceConfiguration
             .HasColumnType("timestamp with time zone")
             .IsRequired();
 
-        builder.Property(x => x.FinishedAt)
-            .HasColumnName("finished_at")
-            .HasColumnType("timestamp with time zone");
 
         builder.Property(x => x.PaidAt)
             .HasColumnName("paid_at")

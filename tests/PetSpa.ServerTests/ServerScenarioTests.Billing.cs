@@ -34,9 +34,10 @@ public sealed partial class ServerScenarioTests
         Require(firstInvoice.GetProperty("status").GetString() == "UNPAID" && firstInvoice.GetProperty("paidAt").ValueKind == JsonValueKind.Null &&
             firstInvoice.GetProperty("subtotal").GetDecimal() == OriginalPrice && firstInvoice.GetProperty("discountAmount").GetDecimal() == 0 &&
             firstInvoice.GetProperty("totalAmount").GetDecimal() == OriginalPrice && firstInvoice.GetProperty("payments").GetArrayLength() == 0 &&
-            line.GetProperty("bookingDetailId").GetInt64() == firstDetail && line.GetProperty("quantity").GetInt32() == 1 &&
-            line.GetProperty("unitPrice").GetDecimal() == OriginalPrice && line.GetProperty("amount").GetDecimal() == OriginalPrice &&
-            line.GetProperty("description").GetString() == "Bath", "Only the completed service is billed at the saved decimal price.");
+            line.GetProperty("bookingDetailId").GetInt64() == firstDetail &&
+            line.GetProperty("unitPrice").GetDecimal() == OriginalPrice &&
+            !line.TryGetProperty("quantity", out _) && !line.TryGetProperty("amount", out _) &&
+            line.GetProperty("description").GetString() == "Bath", "Only the completed service is billed at the saved decimal price; the interrupted service is not charged.");
         var firstInvoicePath = $"{Invoices}/{firstInvoiceId}";
         await ExpectAsync(Patch, $"/api/services/{S.ServiceId}", OK, manager,
             new { serviceName = "Bath renamed", description = "Updated catalog copy" });
@@ -110,14 +111,9 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Post, paymentPath, UnprocessableEntity, desk,
             new { cashRequest.amount, cashRequest.paymentMethod, transactionReference = new string('x', 256) }, cashKey);
 
-        await SqlAsync("UPDATE booking.booking SET status = 'PAID' WHERE id = $1", bookingId);
-        await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest, cashKey);
-        await AssertUnrecordedAsync(invoiceId);
-        await SqlAsync("UPDATE booking.booking SET status = 'COMPLETED' WHERE id = $1", bookingId);
-
-        // Lỗi phát sinh ở Booking sau khi Billing đã gửi cả hai câu lệnh ghi.
+        // Lỗi ghi tạm thời khi đóng hóa đơn hoàn tác cả lần thu.
         await SqlAsync("""
-            CREATE FUNCTION billing.test_fail_booking_paid() RETURNS trigger LANGUAGE plpgsql AS $$
+            CREATE FUNCTION billing.test_fail_invoice_paid() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 IF NEW.status = 'PAID' THEN
                     RAISE EXCEPTION 'Test simulated serialization failure' USING ERRCODE = '40001';
@@ -125,19 +121,17 @@ public sealed partial class ServerScenarioTests
                 RETURN NEW;
             END
             $$;
-            CREATE TRIGGER test_fail_booking_paid BEFORE UPDATE ON booking.booking
-            FOR EACH ROW EXECUTE FUNCTION billing.test_fail_booking_paid();
+            CREATE TRIGGER test_fail_invoice_paid BEFORE UPDATE ON billing.invoice
+            FOR EACH ROW EXECUTE FUNCTION billing.test_fail_invoice_paid();
             """);
         try
         {
             await ExpectAsync(Post, paymentPath, ServiceUnavailable, desk, cashRequest, cashKey);
             await AssertUnrecordedAsync(invoiceId);
-            Require(await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", bookingId) is "COMPLETED",
-                "A temporary Booking write failure leaves the booking COMPLETED.");
         }
         finally
         {
-            await SqlAsync("DROP TRIGGER test_fail_booking_paid ON booking.booking; DROP FUNCTION billing.test_fail_booking_paid();");
+            await SqlAsync("DROP TRIGGER test_fail_invoice_paid ON billing.invoice; DROP FUNCTION billing.test_fail_invoice_paid();");
         }
         var cashSubmissions = await SubmitConcurrentlyAsync("SELECT id FROM billing.invoice WHERE id = $1 FOR UPDATE", [invoiceId],
             () => SendAsync(Post, paymentPath, desk, cashRequest, cashKey));
@@ -148,20 +142,30 @@ public sealed partial class ServerScenarioTests
         S.PaymentId = Id(payment);
         Require(await SqlAsync($"SELECT collected_by_account_id = {DeskAccount} FROM billing.payment WHERE id = $1",
             S.PaymentId) is true, "The payment records the account that collected it.");
-        Require(receipt.GetProperty("bookingStatus").GetString() == "PAID" &&
+        Require(!receipt.TryGetProperty("bookingStatus", out _) &&
             receipt.GetProperty("invoice").GetProperty("status").GetString() == "PAID" &&
             receipt.GetProperty("invoice").GetProperty("paidAt").GetDateTime() == payment.GetProperty("paidAt").GetDateTime() &&
             payment.GetProperty("status").GetString() == "SUCCESS" && payment.GetProperty("amount").GetDecimal() == AmountDue &&
             payment.GetProperty("transactionReference").ValueKind == JsonValueKind.Null &&
             await SqlAsync("SELECT count(*) FROM billing.payment WHERE invoice_id = $1", invoiceId) is 1L &&
-            (await ExpectAsync(Get, S.BookingPath, OK, desk)).GetProperty("status").GetString() == "PAID",
-            "The receipt and persisted Booking, Invoice and Payment agree after commit.");
+            (await ExpectAsync(Get, S.BookingPath, OK, desk)).GetProperty("status").GetString() == "COMPLETED",
+            "The receipt and persisted Invoice and Payment agree after commit; the booking stays COMPLETED.");
+        // D-25: lần hỏi hàng chờ đầu tiên sau khi thu tiền đóng các phiên của lịch để các lần sau không đọc lại.
+        const string queueClosedSql = """
+            SELECT count(*) FILTER (WHERE s.queue_closed_at IS NULL) FROM operation.service_session AS s
+            JOIN booking.booking_details AS d ON d.id = s.booking_details_id WHERE d.booking_id = $1
+            """;
+        Require(await SqlAsync(queueClosedSql, bookingId) is > 0L, "Paid sessions stay open until the queue is polled.");
+        Require(!(await ExpectAsync(Get, CurrentSessions, OK, desk)).GetProperty("items").EnumerateArray()
+                .Any(group => group.GetProperty("bookingId").GetInt64() == bookingId) &&
+            await SqlAsync(queueClosedSql, bookingId) is 0L,
+            "Polling the work queue closes a paid booking's sessions so later polls skip them.");
         await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest with { amount = AmountDue + 1m }, cashKey);
         await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest with { paymentMethod = "BANK_TRANSFER" }, cashKey);
         await ExpectAsync(Post, paymentPath, Conflict, desk, cashRequest, "a-different-cash-key");
         await ExpectAsync(Patch, discountPath, Conflict, manager, new { discountAmount = 0 });
         Require(Id(await ExpectAsync(Post, Invoices, OK, desk, new { bookingId })) == invoiceId,
-            "Creation replays the active invoice after the booking is PAID.");
+            "Creation replays the active invoice after it is PAID.");
 
         var bankBooking = await BillableFixtureAsync();
         var bankInvoice = await ExpectAsync(Post, Invoices, Created, desk, new { bookingId = bankBooking });
@@ -179,8 +183,8 @@ public sealed partial class ServerScenarioTests
             "Concurrent requests with different keys can settle the bank invoice only once.");
         var bankReceipt = JsonSerializer.Deserialize<JsonElement>(bankSubmissions.Single(result => result.Status == Created).Text);
         Require(bankReceipt.GetProperty("payment").GetProperty("transactionReference").GetString() == bankRequest.transactionReference
-            && await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", bankBooking) is "PAID",
-            "The transfer reference is in the receipt and the bank booking is PAID.");
+            && await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", bankBooking) is "COMPLETED",
+            "The transfer reference is in the receipt and the bank booking stays COMPLETED.");
 
         var otherBooking = await BillableFixtureAsync();
         await SqlAsync("UPDATE booking.booking_details SET service_options_id = $1 WHERE booking_id = $2", long.MaxValue, otherBooking);
@@ -190,7 +194,7 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Post, $"{Invoices}/{otherInvoiceId}/payments", Conflict, desk, bankRequest, "bank-key-3");
         await AssertUnrecordedAsync(otherInvoiceId);
         Require(await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", otherBooking) is "COMPLETED",
-            "A duplicate bank reference cannot settle another invoice or its booking.");
+            "A duplicate bank reference cannot settle another invoice.");
         Console.WriteLine("PASS BILL-03: cash, bank transfer, validation, atomic rollback, 503 retry, and conflicting keys/references.");
     });
 
@@ -226,7 +230,7 @@ public sealed partial class ServerScenarioTests
         Console.WriteLine("PASS E2E-01: create, confirm, assign, notify, complete, invoice and settle through HTTP.");
     });
 
-    // D-16: hóa đơn 0 đồng được đóng ngay, không có khoản thu; Booking từ chối thì hoàn tác.
+    // D-16: hóa đơn 0 đồng được đóng ngay, không có khoản thu.
     private async Task FreeInvoicesCloseWithoutPaymentAsync()
     {
         var (manager, desk) = (S.Manager, S.Desk);
@@ -235,12 +239,6 @@ public sealed partial class ServerScenarioTests
         var discountedId = Id(toDiscount);
         var fullDiscount = new { discountAmount = toDiscount.GetProperty("subtotal").GetDecimal() };
         var discountedPath = $"{Invoices}/{discountedId}";
-        await SqlAsync("UPDATE booking.booking SET status = 'CONFIRMED' WHERE id = $1", discountedBooking);
-        await ExpectAsync(Patch, discountedPath, Conflict, manager, fullDiscount);
-        await AssertUnrecordedAsync(discountedId);
-        Require(await SqlAsync("SELECT discount_amount = 0 FROM billing.invoice WHERE id = $1", discountedId) is true,
-            "A refused closing also rolls back the discount.");
-        await SqlAsync("UPDATE booking.booking SET status = 'COMPLETED' WHERE id = $1", discountedBooking);
         var closed = await ExpectAsync(Patch, discountedPath, OK, manager, fullDiscount);
         Require(closed.GetProperty("totalAmount").GetDecimal() == 0 && closed.GetProperty("status").GetString() == "PAID" &&
             closed.GetProperty("paidAt").ValueKind == JsonValueKind.String, "A full discount closes the invoice.");
@@ -269,8 +267,8 @@ public sealed partial class ServerScenarioTests
     private async Task AssertFreeInvoiceAsync(long invoiceId, long bookingId)
         => Require(await SqlAsync("SELECT status = 'PAID' AND paid_at IS NOT NULL FROM billing.invoice WHERE id = $1", invoiceId) is true &&
             await SqlAsync("SELECT count(*) FROM billing.payment WHERE invoice_id = $1", invoiceId) is 0L &&
-            await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", bookingId) is "PAID",
-            "A free invoice and its booking are PAID without a payment row.");
+            await SqlAsync("SELECT status FROM booking.booking WHERE id = $1", bookingId) is "COMPLETED",
+            "A free invoice is PAID without a payment row and its booking stays COMPLETED.");
 
     private async Task AssertUnrecordedAsync(long id)
     {
@@ -285,9 +283,8 @@ public sealed partial class ServerScenarioTests
         var id = Id(await ExpectAsync(Post, Bookings, Created, S.Desk, S.BookingBody with { ServiceOptionIds = [S.FirstOption] }));
         await SqlAsync("UPDATE booking.booking_details SET status = 'COMPLETED' WHERE booking_id = $1", id);
         await SqlAsync("""
-            UPDATE booking.booking SET status = 'COMPLETED', sessions_created_at = now(),
-            handed_off_detail_ids = ARRAY(SELECT id FROM booking.booking_details WHERE booking_id = $1)
-            WHERE id = $1
+            UPDATE booking.booking SET status = 'COMPLETED', sessions_created_at = now() WHERE id = $1;
+            UPDATE booking.booking_details SET handed_off_at = now() WHERE booking_id = $1;
             """, id);
         return id;
     }

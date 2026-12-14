@@ -96,9 +96,9 @@ Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các b
 | --- | --- | --- | --- |
 | Auth | Mã kích hoạt gắn với mã khách và số điện thoại | Guard xác thực đối chiếu tài khoản còn hiệu lực với hồ sơ nhân viên | Đăng nhập, mã lỗi khi sai mật khẩu hoặc gửi trường dư, kích hoạt và thu hồi phiên |
 | Billing | Quy tắc chọn hóa đơn còn hiệu lực | Unique index, khóa hóa đơn, rollback liên module và lọc hàng chờ Operation | Lập hóa đơn, giảm giá, ghi nhận tiền mặt hoặc chuyển khoản, tra cứu và phân trang |
-| Booking | Tập chi tiết bàn giao đầy đủ và nhất quán | Contract bàn giao tham gia và hoàn tác cùng giao dịch bên gọi | Tạo lịch, kiểm tra quyền và dữ liệu, giữ giá và đổi trạng thái |
+| Booking | Tập chi tiết bàn giao đầy đủ và nhất quán, tiến độ dòng chỉ đi tới, chỉ dòng COMPLETED được tính tiền | Contract bàn giao tham gia và hoàn tác cùng giao dịch bên gọi | Tạo lịch, kiểm tra quyền và dữ liệu, giữ giá và đổi trạng thái |
 | Customer | Xác thực dữ liệu hồ sơ mới | Contract Booking trả đúng cặp khách–thú cưng và từ chối chủ sai | Tạo, đọc hồ sơ và thú cưng, kiểm tra dữ liệu sai và quyền sở hữu |
-| Operation | Ngày làm việc và khoảng giờ của ca | Repository phân biệt ca chồng lấn với ca tiếp giáp | Tạo ca, bàn giao, kiểm tra quyền và khoảng giờ phòng/nhân viên |
+| Operation | Ngày làm việc và khoảng giờ của ca, quyền và giao dịch khi báo sự cố, cờ chốt lịch và lập hóa đơn của nhóm phiên, giữ hoặc đóng nhóm trong hàng chờ quầy với số lần gọi module cố định | Repository phân biệt ca chồng lấn với ca tiếp giáp | Tạo ca, bàn giao, kiểm tra quyền và khoảng giờ phòng/nhân viên |
 | Resource | Tên, trạng thái và mã cấp cha trong danh mục | Contract lọc tùy chọn theo trạng thái danh mục và vẫn đọc mô tả lịch cũ | Đọc danh mục công khai, kiểm tra quyền ghi và dữ liệu không hợp lệ |
 
 ### Luồng trong sơ đồ
@@ -112,7 +112,7 @@ Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các b
 | BILL-02 | Quyền lễ tân và quản lý, biên số tiền, tổng sau giảm, gọi lại và hóa đơn đã đóng. |
 | BILL-03 | Ghi tiền mặt và chuyển khoản, xác thực số tiền, khóa chống lặp, mã giao dịch trùng, rollback khi Booking từ chối hoặc lỗi tạm thời, rồi thử lại. |
 | BILL-04 | Quyền tra cứu, bộ lọc thời gian/trạng thái/booking, phân trang, kết quả rỗng và chi tiết có dữ liệu in. |
-| E2E-01 | Từ tiếp nhận lịch và phân công nhân viên đến biên nhận với cả hóa đơn và lịch ở trạng thái PAID. |
+| E2E-01 | Từ tiếp nhận lịch và phân công nhân viên đến biên nhận với hóa đơn PAID và lịch giữ COMPLETED. |
 
 Ở ranh giới module, Booking dùng `Contracts` của Customer và Resource. Billing dùng `Contracts` của Booking và Resource. Operation dùng `Contracts` của Booking, Billing và Resource. Các module dùng SharedKernel, còn SharedKernel đứng độc lập. Hai enum `BookingStatus` và `BookingDetailStatus` là ngoại lệ cho Operation vì xuất hiện trong chữ ký contract Booking.
 

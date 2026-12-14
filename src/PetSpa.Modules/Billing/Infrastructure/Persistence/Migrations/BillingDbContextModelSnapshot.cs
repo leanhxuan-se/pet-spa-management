@@ -45,10 +45,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("discount_amount");
 
-                    b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("finished_at");
-
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at");
@@ -101,11 +97,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
-                    b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
-                        .HasColumnName("amount");
-
                     b.Property<long>("BookingDetailId")
                         .HasColumnType("bigint")
                         .HasColumnName("booking_details_id");
@@ -118,10 +109,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                     b.Property<long>("InvoiceId")
                         .HasColumnType("bigint")
                         .HasColumnName("invoice_id");
-
-                    b.Property<int>("Quantity")
-                        .HasColumnType("integer")
-                        .HasColumnName("quantity");
 
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 2)
@@ -136,7 +123,7 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     b.ToTable("invoice_item", "billing", t =>
                         {
-                            t.HasCheckConstraint("ck_invoice_item_amount", "quantity > 0 AND unit_price >= 0 AND amount = quantity * unit_price");
+                            t.HasCheckConstraint("ck_invoice_item_unit_price", "unit_price >= 0");
                         });
                 });
 

@@ -180,7 +180,7 @@ flowchart LR
         OPS10(["OPS-10 Tra nhân viên"])
         OPS11(["OPS-11 Bàn giao nhóm phiên"])
         OPS12(["OPS-12 Điều chỉnh phiên"])
-        OPS13(["OPS-13 Hủy phiên"])
+        OPS13(["OPS-13 Báo sự cố phiên"])
         OPS22(["OPS-22 Theo dõi nhóm phiên"])
     end
     subgraph O4["Phân công và thực hiện"]
@@ -196,7 +196,7 @@ flowchart LR
     QL --> OPS01
     MA --> OPS02 & OPS03 & OPS04 & OPS05 & OPS06 & OPS07
     Q --> OPS09 & OPS10 & OPS11 & OPS12 & OPS13 & OPS14 & OPS15 & OPS16 & OPS17 & OPS22
-    NV --> OPS08 & OPS17 & OPS18 & OPS20 & OPS21
+    NV --> OPS08 & OPS13 & OPS17 & OPS18 & OPS20 & OPS21
     OPS03 -. "«extend»" .-> OPS04
     OPS11 -. "«include»" .-> OPS09
     OPS14 -. "«include»" .-> OPS10
@@ -261,7 +261,7 @@ Cột "Đổi" ghi điểm khác bản 3.0.
 | OPS-10 | Tra nhân viên rảnh hoặc bận | Bắt buộc | Đã có | |
 | OPS-11 | Tạo nhóm phiên dịch vụ | Bắt buộc | Đã có | |
 | OPS-12 | Điều chỉnh phiên dịch vụ | Quy trình con | Đã có | PATCH |
-| OPS-13 | Hủy phiên dịch vụ | Quy trình con | Đã có | |
+| OPS-13 | Báo sự cố phiên dịch vụ **[Đổi, D-24]** | Quy trình con | Đã có | Thay cho hủy phiên |
 | OPS-14 | Phân công và tự gửi thông báo lần đầu | Bắt buộc | Đã có | |
 | OPS-15 | Điều chỉnh phân công | Quy trình con | Đã có | PATCH |
 | OPS-16 | Hủy phân công | Quy trình con | Đã có | |
@@ -390,7 +390,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### BOOK-02 Thay đổi dịch vụ trong lịch đặt
 - **Người tham gia:** Quầy.
-- **Luồng:** Gửi toàn bộ `serviceOptionIds` muốn giữ trong PATCH. Cho phép khi PENDING hoặc CONFIRMED chưa bàn giao. Dòng giữ lại giữ giá cũ, dòng mới lấy giá hiện hành. Sau bàn giao → dùng OPS-13.
+- **Luồng:** Gửi toàn bộ `serviceOptionIds` muốn giữ trong PATCH. PENDING được thêm và bỏ dòng; CONFIRMED (đã check-in) chưa bàn giao chỉ được thêm, bỏ dòng → 409 (D-24). Dòng giữ lại giữ giá cũ, dòng mới lấy giá hiện hành. Dịch vụ không thực hiện được sau bàn giao → OPS-13 báo sự cố.
 - **API:** `GET /api/bookings/{id}` · `PATCH /api/bookings/{id}` `{ serviceOptionIds }`
 - **Quy tắc:** BR-BOOK-07, 08.
 
@@ -402,7 +402,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### BOOK-04 Hủy lịch đặt tại quầy
 - **Người tham gia:** Quầy.
-- **Luồng:** Hủy PENDING hoặc CONFIRMED chưa bàn giao; sau bàn giao chỉ khi đủ tập dòng và mọi dòng CANCELLED. Hủy mềm, mọi dòng → CANCELLED, ghi `cancelledAt`; lặp lại → 204; sai điều kiện → 409.
+- **Luồng:** Chỉ hủy lịch PENDING (chưa check-in). Hủy mềm, mọi dòng → CANCELLED, ghi `cancelledAt`; lặp lại → 204. Lịch CONFIRMED trở đi → 409: lịch đã check-in không hủy được (D-24), dịch vụ không làm được thì xử lý ở OPS-13 rồi chốt ở BOOK-06.
 - **API:** `DELETE /api/bookings/{id}`
 - **Quy tắc:** BR-BOOK-06.
 
@@ -494,10 +494,12 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 - **API:** `PATCH /api/service-sessions/{id}`
 - **Quy tắc:** BR-OPS-05.
 
-### OPS-13 Hủy phiên dịch vụ
-- **Người tham gia:** Quầy.
-- **Luồng:** Hủy phiên WAITING → thu hồi phân công, dòng booking → CANCELLED cùng giao dịch (204). Booking vẫn CONFIRMED đến khi xử lý ở BOOK-04/06.
-- **API:** `DELETE /api/service-sessions/{id}`
+### OPS-13 Báo sự cố phiên dịch vụ **[Đổi, D-24]**
+- **Người tham gia:** Quầy (lễ tân, quản lý) hoặc nhân viên đang được giao phiên.
+- **Tiền điều kiện:** Phiên WAITING hoặc IN_PROGRESS; có sự cố khiến dịch vụ không thể thực hiện tiếp (thú cưng ốm, hoảng loạn, thiết bị hỏng…).
+- **Luồng:** Gửi `reason` (1–500 ký tự). Phiên → INTERRUPTED, ghi lý do, thời điểm dừng, tài khoản báo; dòng booking → INTERRUPTED cùng giao dịch (200, trả phiên kèm `incident`). Phân công giữ lại làm lịch sử; phiên không còn chiếm phòng, nhân viên. Booking vẫn CONFIRMED; khi mọi phiên kết thúc, quầy chốt ở BOOK-06. Hóa đơn chỉ thu phí các dịch vụ đã COMPLETED của lịch; dòng INTERRUPTED không tính tiền. Nếu không còn dòng COMPLETED thì không lập hóa đơn.
+- **Ngoại lệ:** Thiếu hoặc quá dài lý do → 400; nhân viên không được giao → 403; phiên đã COMPLETED → 409; báo lại phiên đã INTERRUPTED → 200, giữ lần báo đầu.
+- **API:** `POST /api/service-sessions/{id}/incident` `{ reason }`
 - **Quy tắc:** BR-OPS-05.
 
 ### OPS-14 Phân công và tự gửi thông báo lần đầu

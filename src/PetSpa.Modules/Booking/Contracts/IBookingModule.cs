@@ -1,4 +1,4 @@
-// Khai báo hợp đồng bàn giao, đồng bộ tiến độ và thanh toán lịch hẹn cho các module khác.
+// Khai báo hợp đồng bàn giao, đồng bộ tiến độ và dữ liệu tính tiền của lịch hẹn cho các module khác.
 using System.Data.Common;
 using PetSpa.Modules.Booking.Domain.Enums;
 
@@ -15,14 +15,15 @@ public interface IBookingModule
     Task<BookingContractResult<BookingHandoff>> MarkSessionsCreatedAsync(
         long bookingId, IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default);
 
-    // Đồng bộ tiến độ của phiên vào chi tiết lịch hẹn đã bàn giao.
+    // Đồng bộ tiến độ của phiên vào chi tiết lịch hẹn đã bàn giao; lịch được xác định từ chi tiết.
     Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(
-        long bookingId, long bookingDetailId, BookingDetailStatus status, DbTransaction transaction,
+        long bookingDetailId, BookingDetailStatus status, DbTransaction transaction,
         CancellationToken ct = default);
 
-    // Đọc các nhóm đã bàn giao theo mã lịch hẹn để vận hành theo dõi.
-    Task<IReadOnlyList<BookingSessionGroup>> GetCurrentSessionGroupsAsync(long afterBookingId, int limit,
-        CancellationToken ct);
+    // Ánh xạ mỗi mã dòng dịch vụ sang nhóm bàn giao của lịch chứa nó (mọi trạng thái lịch) để vận hành theo dõi.
+    // Mã dòng không tồn tại không có trong kết quả.
+    Task<IReadOnlyDictionary<long, BookingSessionGroup>> GetSessionGroupsByDetailIdsAsync(
+        IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct);
 
     // Đọc thú cưng, dịch vụ và ghi chú đặc biệt của các dòng dịch vụ; Operation chỉ trả cho người được phép xem phiên.
     Task<IReadOnlyList<BookingDetailCareContext>> GetDetailCareContextsAsync(
@@ -30,9 +31,4 @@ public interface IBookingModule
 
     // Đọc lịch COMPLETED và trả các chi tiết đủ điều kiện tính tiền.
     Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(long bookingId, CancellationToken ct = default);
-
-    // Billing gọi cùng giao dịch thu tiền. Bên gọi chịu trách nhiệm commit hoặc rollback.
-    // Đánh dấu lịch đã thanh toán trong giao dịch của module gọi.
-    Task<BookingContractResult<BillableBooking>> MarkPaidAsync(
-        long bookingId, DbTransaction transaction, CancellationToken ct = default);
 }

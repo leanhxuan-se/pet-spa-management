@@ -25,7 +25,6 @@ namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations
                 .UseIdentityByDefaultColumn();
 
             // 4. Cấu hình quan hệ hoặc chỉ mục.
-            builder.HasIndex(x => x.CategoryId);
             builder.HasIndex(x => new { x.CategoryId, x.ServiceName }).IsUnique();
 
             builder.Property(x => x.CategoryId)

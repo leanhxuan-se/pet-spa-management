@@ -14,7 +14,11 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
             // 1. Cấu hình tên bảng và các ràng buộc.
             Builder.ToTable("service_session", table =>
             {
-                table.HasCheckConstraint("ck_service_session_status", "status IN ('WAITING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED')");
+                table.HasCheckConstraint("ck_service_session_status", "status IN ('WAITING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'INTERRUPTED')");
+                // Phiên INTERRUPTED luôn có lý do và thời điểm dừng; phiên khác không mang dữ liệu sự cố.
+                table.HasCheckConstraint(
+                    "ck_service_session_incident",
+                    "(status = 'INTERRUPTED') = (incident_reason IS NOT NULL AND interrupted_at IS NOT NULL)");
                 table.HasCheckConstraint(
                     "ck_service_session_expected_time_order",
                     "expected_start_at IS NULL OR expected_finish_at IS NULL OR expected_finish_at >= expected_start_at");
@@ -35,11 +39,12 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
             Builder.Property(x => x.BookingDetailId)
                 .HasColumnName("booking_details_id");
 
-            Builder.Property(x => x.BookingId).HasColumnName("booking_id");
 
             // 4. Cấu hình quan hệ hoặc chỉ mục.
             Builder.HasIndex(x => x.BookingDetailId).IsUnique();
-            Builder.HasIndex(x => x.BookingId);
+            // Hàng chờ của quầy chỉ đọc các phiên còn mở (D-25), nên chỉ mục bỏ qua phiên đã đóng.
+            Builder.HasIndex(x => x.BookingDetailId, "ix_service_session_open_queue")
+                .HasFilter("queue_closed_at IS NULL");
             Builder.HasIndex(x => x.RoomId);
             Builder.HasIndex(x => x.Status);
 
@@ -74,6 +79,22 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 
             Builder.Property(x => x.FinishedAt)
                 .HasColumnName("finished_at")
+                .HasColumnType("timestamp with time zone");
+
+            Builder.Property(x => x.IncidentReason)
+                .HasColumnName("incident_reason")
+                .HasMaxLength(500);
+
+            Builder.Property(x => x.InterruptedAt)
+                .HasColumnName("interrupted_at")
+                .HasColumnType("timestamp with time zone");
+
+            // ID logic sang Auth, không FK.
+            Builder.Property(x => x.InterruptedByAccountId)
+                .HasColumnName("interrupted_by_account_id");
+
+            Builder.Property(x => x.QueueClosedAt)
+                .HasColumnName("queue_closed_at")
                 .HasColumnType("timestamp with time zone");
 
             Builder.Property(x => x.CreatedAt)
