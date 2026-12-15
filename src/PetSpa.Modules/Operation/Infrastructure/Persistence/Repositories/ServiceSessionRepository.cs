@@ -13,7 +13,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     internal class ServiceSessionRepository(OperationDbContext db) : IServiceSessionRepository
     {
         // Bắt đầu giao dịch cho thao tác thay đổi phiên dịch vụ.
-        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
+        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.Database.BeginTransactionAsync(ct);
 
         // Đọc các phiên của danh sách chi tiết lịch hẹn.
         public Task<List<ServiceSession>> GetByBookingDetailIdsAsync(long[] bookingDetailIds, CancellationToken ct)

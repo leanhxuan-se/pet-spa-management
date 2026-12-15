@@ -9,8 +9,8 @@ public interface IBookingRepository
 {
     // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct);
-    // Đọc lịch hẹn để cập nhật với khóa trong giao dịch.
-    Task<BookingEntity?> GetForUpdateAsync(long id, CancellationToken ct);
+    // Đọc lịch hẹn kèm chi tiết (có theo dõi thay đổi) để cập nhật.
+    Task<BookingEntity?> GetTrackedAsync(long id, CancellationToken ct);
     // Truy vấn lịch hẹn theo bộ lọc và khóa phân trang.
     Task<IReadOnlyList<BookingEntity>> ReadPageAsync(
         BookingListQuery query, BookingCursor? after, int limit, CancellationToken ct);

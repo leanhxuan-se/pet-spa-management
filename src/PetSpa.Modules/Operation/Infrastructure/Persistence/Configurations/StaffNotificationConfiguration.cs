@@ -51,10 +51,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .HasColumnName("read_at")
                 .HasColumnType("timestamp with time zone");
 
-            Builder.Property(x => x.IdempotencyKey)
-                .HasColumnName("idempotency_key")
-                .HasMaxLength(150);
-
             Builder.Property(x => x.CreatedAt)
                 .HasColumnName("created_at")
                 .HasColumnType("timestamp with time zone")
@@ -69,9 +65,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
 
             // Đăng ký chỉ mục phục vụ tra cứu hoặc áp dụng tính duy nhất.
             Builder.HasIndex(x => new { x.StaffAssignmentId, x.ReadAt });
-            Builder.HasIndex(x => x.IdempotencyKey)
-                .IsUnique()
-                .HasFilter("idempotency_key IS NOT NULL");
         }
     }
 }

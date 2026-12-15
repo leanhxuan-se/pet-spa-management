@@ -42,9 +42,6 @@ public interface IAccountLoginPhones
 
 public static class StaffAccountAdministration
 {
-    // Dùng chung cho các giao dịch PostgreSQL đổi vai trò, trạng thái hoặc tài khoản nhân viên.
-    public const long AdvisoryLockKey = 7200151037;
-
     // Kiểm tra vai trò người quản lý có được thao tác trên vai trò đích.
     public static bool CanManageRole(string? actorRole, string targetRole) =>
         actorRole == AccountRoles.Admin ||

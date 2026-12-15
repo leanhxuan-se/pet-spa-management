@@ -75,7 +75,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                     session.Room.RoomName,
                     session.ExpectedStartAt,
                     StaffNotificationType.ASSIGNED,
-                    $"assign:{assignment.Id}",
                     token);
 
                 return Result<StaffAssignmentResponse>.Created(ToResponse(assignment, staff.FullName, notification.Id));
@@ -162,7 +161,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                     session.Room.RoomName,
                     session.ExpectedStartAt,
                     StaffNotificationType.REASSIGNED,
-                    $"reassign:{newAssignment.Id}",
                     token);
 
                 return Result<StaffAssignmentResponse>.Success(ToResponse(newAssignment, newStaff.FullName, notification.Id));

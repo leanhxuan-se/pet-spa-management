@@ -270,7 +270,7 @@ Cột "Đổi" ghi điểm khác bản 3.0.
 | OPS-19 | Quầy cập nhật ghi chú chăm sóc | Mở rộng | Đã có | Gộp vào PATCH pet |
 | OPS-20 | Hoàn tất phiên dịch vụ | Bắt buộc | Đã có | PATCH `status` |
 | OPS-21 | Nhân viên đăng nhập và nhận danh sách việc | Bắt buộc | Đã có | Thêm ca của tôi |
-| OPS-22 | Theo dõi phiên, gom theo booking | Bắt buộc | Đã có | ETag/304 |
+| OPS-22 | Theo dõi phiên, gom theo booking | Bắt buộc | Đã có | Hỏi lại mỗi 15 giây |
 
 ### Hóa đơn, tổng hợp
 
@@ -522,7 +522,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### OPS-17 Nhắc việc và nhận thông báo
 - **Người tham gia:** Quầy (gửi nhắc); nhân viên (nhận).
-- **Luồng:** Gửi nhắc cho phân công còn hiệu lực của phiên WAITING, kèm `Idempotency-Key` tùy chọn; nhân viên (kể cả người được giao) gửi → 403. Nhân viên thăm dò thông báo (30 giây, ETag/304), mở thông báo → kiểm tra phân công còn hiệu lực → đánh dấu đã đọc.
+- **Luồng:** Gửi nhắc cho phân công còn hiệu lực của phiên WAITING; mỗi lần gửi tạo một thông báo mới; nhân viên (kể cả người được giao) gửi → 403. Nhân viên thăm dò thông báo (30 giây), mở thông báo → kiểm tra phân công còn hiệu lực → đánh dấu đã đọc.
 - **API:** `POST /api/service-sessions/{id}/notifications` · `GET /api/me/notifications` · `GET /api/service-sessions/{id}` · `PATCH /api/me/notifications/{id}` `{ "isRead": true }`
 - **Quy tắc:** BR-OPS-12, 14.
 
@@ -552,7 +552,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### OPS-22 Theo dõi phiên dịch vụ, gom theo booking
 - **Người tham gia:** Quầy.
-- **Luồng:** Tải nhóm theo `bookingId` khi mở và mỗi 15 giây (ETag/304); mỗi nhóm có đủ phiên kể cả đã kết thúc, số phiên theo trạng thái và cờ sẵn sàng. Báo một lần khi nhóm sẵn sàng: có dòng COMPLETED → BOOK-06 rồi BILL-01 (hoặc chỉ BILL-01 nếu đã chốt); cả nhóm hủy → BOOK-04.
+- **Luồng:** Tải nhóm theo `bookingId` khi mở và mỗi 15 giây; mỗi nhóm có đủ phiên kể cả đã kết thúc, số phiên theo trạng thái và cờ sẵn sàng. Báo một lần khi nhóm sẵn sàng: có dòng COMPLETED → BOOK-06 rồi BILL-01 (hoặc chỉ BILL-01 nếu đã chốt); cả nhóm hủy → BOOK-04.
 - **API:** `GET /api/service-sessions/current`
 - **Quy tắc:** BR-OPS-13, 14.
 
@@ -570,7 +570,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### BILL-03 Ghi nhận thanh toán
 - **Người tham gia:** Quầy.
-- **Luồng:** Xác nhận đã nhận đủ tiền mặt hoặc chuyển khoản → gửi `amount` = tổng phải thu, `paymentMethod`, `transactionReference` (tùy chọn) và header `Idempotency-Key` → khóa hóa đơn, ghi Payment SUCCESS, Invoice PAID, Booking PAID cùng giao dịch → 201 biên nhận. Thử lại cùng khóa/cùng nội dung → biên nhận cũ; khác nội dung → 409; sai tiền/phương thức → 422; lỗi ghi tạm thời → 503.
+- **Luồng:** Xác nhận đã nhận đủ tiền mặt hoặc chuyển khoản → gửi `amount` = tổng phải thu, `paymentMethod`, `transactionReference` (tùy chọn) → ghi Payment SUCCESS và Invoice PAID cùng giao dịch, booking giữ COMPLETED → 201 biên nhận. Gửi lại khi hóa đơn đã PAID → 409 (tải lại hóa đơn để in biên nhận); sai tiền/phương thức → 422; lỗi ghi tạm thời → 503.
 - **API:** `GET /api/invoices/{id}` · `POST /api/invoices/{id}/payments`
 - **Quy tắc:** BR-BILL-06 → 09, BR-TX-04.
 

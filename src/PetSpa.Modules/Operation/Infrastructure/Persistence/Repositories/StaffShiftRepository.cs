@@ -11,7 +11,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 {
     internal class StaffShiftRepository(OperationDbContext db) : IStaffShiftRepository
     {
-        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
+        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.Database.BeginTransactionAsync(ct);
 
         public async Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct)
         {

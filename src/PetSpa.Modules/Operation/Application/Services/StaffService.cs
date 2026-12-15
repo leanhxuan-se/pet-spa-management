@@ -67,10 +67,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!request.HasChanges)
                 return Result<StaffResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa.");
 
-            // Dùng cùng khóa giao dịch với Auth để đổi số điện thoại không lệch số đăng nhập (BR-TX-07).
+            // Đổi hồ sơ và số đăng nhập ở Auth trong cùng một giao dịch để hai số không lệch nhau.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({StaffAccountAdministration.AdvisoryLockKey})", ct);
 
             var current = await _staffRepository.GetByIdAsync(staffId, ct);
             if (current is null)
@@ -128,7 +126,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return result.Status == ResultStatus.Success ? Result<StaffResponse>.NoContent() : result;
         }
 
-        // Kiểm tra quyền và lưu thay đổi nhân viên dưới khóa giao dịch dùng chung với Auth.
+        // Kiểm tra quyền và lưu thay đổi nhân viên trong một giao dịch.
         private async Task<Result<StaffResponse>> ChangeStaffAsync(long id, StaffRole? role, StaffStatus? status,
             ClaimsPrincipal actor, Func<Task<StaffResponse?>> save, CancellationToken ct, bool phoneChanged = false)
         {
@@ -136,10 +134,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!actor.CanManageStaff() || (role.HasValue && !CanManage(actor, role.Value)))
                 return Result<StaffResponse>.Forbidden("Không có quyền thay đổi hồ sơ nhân viên này.");
 
-            // Giữ khóa dùng chung với Auth trước khi kiểm tra lại quyền và đọc hồ sơ.
+            // Mở giao dịch trước khi kiểm tra lại quyền và đọc hồ sơ.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock({StaffAccountAdministration.AdvisoryLockKey})", ct);
             var guard = services.GetRequiredService<IStaffAccountGuard>();
             if (!await guard.CanActAsync(actor, ct))
                 return Result<StaffResponse>.Forbidden("Không còn quyền thay đổi hồ sơ nhân viên.");

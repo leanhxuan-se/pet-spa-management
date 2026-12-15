@@ -100,7 +100,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   Thông báo lỗi nêu số phân công và số ca còn lại. Quản lý đổi người cho phiên (OPS-07A), rút phân công, hủy hoặc kết thúc ca rồi mới vô hiệu hóa.
 - **Không chặn:** ca SCHEDULED của những ngày đã qua (ca bị bỏ quên không khóa nhân viên mãi); tắt tài khoản đăng nhập ở Auth (chỉ chặn đăng nhập, hồ sơ vẫn ACTIVE).
 - **Lý do:** trước đây vô hiệu hóa để lại phiên có người làm không còn hoạt động; đến lúc đổi giờ phiên mới báo lỗi, và lịch phiên hiện như đã có người nhận.
-- **Đánh đổi:** kiểm tra chạy trong giao dịch có khóa quản trị nhân sự nhưng không khóa bảng phân công. Một phân công tạo đúng lúc đang vô hiệu hóa vẫn có thể lọt; khi đó các bước đổi giờ và bắt đầu phiên vẫn chặn nhân viên INACTIVE như trước.
+- **Đánh đổi:** kiểm tra chạy trong một giao dịch thường, không khóa bảng phân công (D-26). Một phân công tạo đúng lúc đang vô hiệu hóa vẫn có thể lọt; khi đó các bước đổi giờ và bắt đầu phiên vẫn chặn nhân viên INACTIVE như trước.
 
 ## D-14. CHECK trong DB cho enum của Customer và Pet
 
@@ -218,9 +218,26 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   - `operation.service_session.queue_closed_at` đánh dấu phiên của nhóm đã rời hẳn hàng chờ. Hàng chờ chỉ đọc phiên có `queue_closed_at IS NULL` (chỉ mục một phần `ix_service_session_open_queue`), rồi gọi Booking (`GetSessionGroupsByDetailIdsAsync`) và Billing (`GetActiveInvoiceStatesAsync`) mỗi module một lần.
   - Nhóm bị đóng khi kết quả không đổi được nữa: lịch có hóa đơn PAID, lịch COMPLETED không có dịch vụ hoàn thành (D-24), lịch CANCELLED của dữ liệu cũ, hoặc phiên mà Booking không còn dòng dịch vụ.
   - Lịch có hóa đơn UNPAID chỉ bị ẩn, vẫn mở: hóa đơn bị hủy thì lịch quay lại hàng chờ với `canCreateInvoice` (BILL-01).
-  - Migration `CloseSessionQueue` đóng một lần các nhóm đã xong của dữ liệu hiện có. Phản hồi, cursor và ETag không đổi.
+  - Migration `CloseSessionQueue` đóng một lần các nhóm đã xong của dữ liệu hiện có. Phản hồi và cursor không đổi.
 - **Lý do:** hàng chờ là dữ liệu của Operation nên Operation tự ghi sổ, không đưa trạng thái thanh toán trở lại Booking (D-23) và không truy vấn chéo schema lúc chạy. Số lần gọi database mỗi lần hỏi cố định, chỉ tỉ lệ với số nhóm đang mở.
 - **Đánh đổi:** `GET` có ghi: lần hỏi phát hiện nhóm đã xong thì đánh dấu, câu lệnh chạy lại không đổi gì. Nếu sau này có nghiệp vụ hủy hoặc hoàn tiền hóa đơn PAID (D-15), nghiệp vụ đó phải mở lại nhóm (`queue_closed_at = NULL`). Migration đọc schema `booking` và `billing` một lần, nên Operation phải chạy sau Booking và Billing như hướng dẫn khởi tạo cơ sở dữ liệu.
+
+## D-26. Đơn giản hóa kỹ thuật cho phạm vi đồ án
+
+- **Trước đây:** code có thêm một số kỹ thuật dành cho hệ thống chạy thật ở quy mô lớn: correlation id và log JSON, ETag/304 cho hai route hỏi lại định kỳ (BR-OPS-14), `Idempotency-Key` cho thu tiền (BR-BILL-09) và nhắc việc (BR-OPS-12), khóa PostgreSQL bằng `pg_advisory_xact_lock` và `SELECT … FOR UPDATE/FOR SHARE` (BR-TX-04, BR-TX-07), cùng tiện ích alias route cũ và các tinh chỉnh schema OpenAPI.
+- **Hiện tại:**
+  - **Log:** console mặc định của ASP.NET Core, mỗi request một dòng (phương thức, đường dẫn, mã trạng thái, thời gian). Không còn header `X-Correlation-ID`; `traceId` trong ProblemDetails là mã request.
+  - **Health:** `/health` báo API đang chạy, `/health/ready` mở thử kết nối PostgreSQL và trả 503 khi không kết nối được.
+  - **Hỏi lại định kỳ:** `GET /api/service-sessions/current` và `GET /api/me/notifications` luôn trả 200 kèm dữ liệu; không còn `ETag`, `If-None-Match`, 304.
+  - **Thu tiền:** bỏ header `Idempotency-Key` và cột `billing.payment.idempotency_key`. Gửi lại khi hóa đơn đã PAID trả 409 vì hóa đơn không còn UNPAID; client tải lại hóa đơn để in biên nhận. `ck_payment_method` nhận `CASH`, `BANK_TRANSFER`, `CARD`, `E_WALLET` (API vẫn chỉ ghi hai giá trị đầu).
+  - **Nhắc việc:** bỏ `Idempotency-Key` và cột `operation.staff_notification.idempotency_key`; mỗi lần gửi tạo một thông báo mới.
+  - **Đồng thời:** các thao tác ghi dùng giao dịch EF Core thông thường (`BeginTransactionAsync`), không còn khóa advisory hay khóa hàng. Ràng buộc trong DB (unique, CHECK, khóa ngoại) vẫn chặn dữ liệu sai như cũ.
+  - Migration `RemoveIdempotencyKey` của Billing và Operation xóa hai cột cùng chỉ mục unique.
+- **Lý do:** đồ án chạy với một quầy và vài nhân viên, số request đồng thời rất thấp. Bỏ các kỹ thuật này giúp code ngắn và dễ giải thích hơn mà không đổi quy tắc nghiệp vụ.
+- **Đánh đổi:**
+  - Hai request ghi cùng một bản ghi đúng cùng lúc có thể vượt qua kiểm tra trạng thái. Ví dụ: hai lần thu tiền song song của cùng một hóa đơn có thể ghi hai khoản thu; hai ca trùng giờ của cùng nhân viên tạo cùng lúc có thể cùng được lưu; khóa tài khoản admin cuối cùng song song có thể lọt. Với tải của đồ án, khả năng này rất nhỏ; WPF khóa nút trong lúc chờ phản hồi để giảm thêm rủi ro.
+  - Client hỏi lại định kỳ nhận lại toàn bộ body mỗi nhịp.
+  - Client WPF nên bỏ các header `If-None-Match`, `Idempotency-Key`, `X-Correlation-ID`; nếu vẫn gửi thì server bỏ qua, không báo lỗi.
 
 ---
 

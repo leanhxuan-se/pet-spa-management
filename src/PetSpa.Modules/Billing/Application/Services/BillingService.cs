@@ -79,7 +79,7 @@ internal sealed class BillingService(
     }
 
     internal Task<Result<InvoiceSummaryDto>> SetDiscountAsync(long id, decimal? discountAmount, CancellationToken ct)
-        => invoices.WithLockedInvoiceAsync(id, async invoice =>
+        => invoices.WithInvoiceAsync(id, async invoice =>
         {
             // Gửi lại đúng mức giảm đã đóng hóa đơn 0 đồng thì trả kết quả cũ.
             if (invoice is { Status: InvoiceStatus.PAID, TotalAmount: 0 } && invoice.DiscountAmount == discountAmount)
@@ -103,26 +103,10 @@ internal sealed class BillingService(
             return Result<InvoiceSummaryDto>.Success(ToSummary(invoice));
         }, ct);
 
-    internal Task<Result<PaymentReceiptDto>> RecordPaymentAsync(long id, string idempotencyKey, decimal? amount,
+    internal Task<Result<PaymentReceiptDto>> RecordPaymentAsync(long id, decimal? amount,
         PaymentMethod? paymentMethod, string? transactionReference, long? collectedByAccountId, CancellationToken ct)
-        => invoices.WithLockedInvoiceAsync(id, async invoice =>
+        => invoices.WithInvoiceAsync(id, async invoice =>
         {
-            if (await invoices.FindPaymentAsync(idempotencyKey, ct) is { } previous)
-            {
-                if (previous.InvoiceId == id && previous.Status == PaymentStatus.SUCCESS &&
-                    previous.Amount == amount && previous.PaymentMethod == paymentMethod &&
-                    previous.TransactionReference == transactionReference)
-                {
-                    logger.LogInformation("Payment retry for invoice {InvoiceId} returned the recorded payment {PaymentId}.",
-                        id, previous.Id);
-                    return Result<PaymentReceiptDto>.Success(ToReceipt(invoice, previous));
-                }
-
-                logger.LogWarning("Idempotency-Key reused with a different payment request for invoice {InvoiceId} " +
-                    "(recorded payment {PaymentId} on invoice {RecordedInvoiceId}).", id, previous.Id, previous.InvoiceId);
-                return Result<PaymentReceiptDto>.Conflict("Idempotency-Key đã được sử dụng cho yêu cầu khác.");
-            }
-
             if (invoice.Status != InvoiceStatus.UNPAID || invoice.Payments.Any(p => p.Status == PaymentStatus.SUCCESS))
                 return Result<PaymentReceiptDto>.Conflict("Hóa đơn không còn đủ điều kiện thu tiền.");
             if (amount is not { } value || !IsMoney(value) || value <= 0 || value != invoice.TotalAmount)
@@ -140,7 +124,6 @@ internal sealed class BillingService(
                 PaymentMethod = paymentMethod.Value,
                 Status = PaymentStatus.SUCCESS,
                 TransactionReference = transactionReference,
-                IdempotencyKey = idempotencyKey,
                 CreatedAt = now,
                 UpdatedAt = now,
                 PaidAt = now,
@@ -164,7 +147,7 @@ internal sealed class BillingService(
         if (result.Value is not { Status: InvoiceStatus.UNPAID, TotalAmount: 0 } free)
             return result;
 
-        var settled = await invoices.WithLockedInvoiceAsync(free.Id, async invoice =>
+        var settled = await invoices.WithInvoiceAsync(free.Id, async invoice =>
         {
             if (invoice is { Status: InvoiceStatus.UNPAID, TotalAmount: 0 })
                 await CloseFreeInvoiceAsync(invoice, ct);
@@ -175,7 +158,7 @@ internal sealed class BillingService(
             : settled;
     }
 
-    // Chuyển hóa đơn 0 đồng sang PAID trong giao dịch đang khóa hóa đơn, không ghi Payment.
+    // Chuyển hóa đơn 0 đồng sang PAID trong giao dịch đang mở của hóa đơn, không ghi Payment.
     private async Task CloseFreeInvoiceAsync(Invoice invoice, CancellationToken ct)
     {
         var now = UtcNow();

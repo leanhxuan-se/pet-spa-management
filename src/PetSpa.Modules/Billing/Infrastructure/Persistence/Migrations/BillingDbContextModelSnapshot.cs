@@ -149,11 +149,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<string>("IdempotencyKey")
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("idempotency_key");
-
                     b.Property<long>("InvoiceId")
                         .HasColumnType("bigint")
                         .HasColumnName("invoice_id");
@@ -182,11 +177,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("IdempotencyKey")
-                        .IsUnique()
-                        .HasDatabaseName("ux_payment_idempotency_key")
-                        .HasFilter("idempotency_key IS NOT NULL");
-
                     b.HasIndex("InvoiceId");
 
                     b.HasIndex("TransactionReference")
@@ -198,7 +188,7 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_payment_amount", "amount > 0");
 
-                            t.HasCheckConstraint("ck_payment_method", "payment_method IN ('CASH', 'BANK_TRANSFER') OR (idempotency_key IS NULL AND payment_method IN ('CARD', 'E_WALLET'))");
+                            t.HasCheckConstraint("ck_payment_method", "payment_method IN ('CASH', 'BANK_TRANSFER', 'CARD', 'E_WALLET')");
 
                             t.HasCheckConstraint("ck_payment_status", "status IN ('PENDING', 'SUCCESS', 'FAILED', 'REFUNDED')");
                         });

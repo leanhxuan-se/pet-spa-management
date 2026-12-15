@@ -31,24 +31,17 @@ public sealed partial class ServerScenarioTests(ServerFixture server)
         => server.RunStepAsync(step, cancellationToken, body);
 
     private Task<JsonElement> ExpectAsync(HttpMethod method, string path, HttpStatusCode expected, string? token = null,
-        object? body = null, string? idempotencyKey = null)
-        => server.Api.ExpectAsync(method, path, expected, token, body, idempotencyKey, server.Token);
+        object? body = null)
+        => server.Api.ExpectAsync(method, path, expected, token, body, server.Token);
 
     private Task<(HttpStatusCode Status, string Text)> SendAsync(HttpMethod method, string path, string? token = null,
-        object? body = null, string? idempotencyKey = null)
-        => server.Api.SendAsync(method, path, token, body, idempotencyKey, server.Token);
-
-    private Task<(HttpStatusCode Status, string? ETag, string Text)> ConditionalGetAsync(string path, string token, string? etag)
-        => server.Api.ConditionalGetAsync(path, token, etag, server.Token);
+        object? body = null)
+        => server.Api.SendAsync(method, path, token, body, server.Token);
 
     private Task<(string Token, long Id)> LoginAsync(string phone, string role)
         => server.Api.LoginAsync(phone, Password, role, server.Token);
 
     private Task<object?> SqlAsync(string sql, params object[] values) => server.SqlAsync(sql, values);
-
-    private Task<(HttpStatusCode Status, string Text)[]> SubmitConcurrentlyAsync(string lockSql, object[] lockParameters,
-        Func<Task<(HttpStatusCode Status, string Text)>> send, Func<Task<(HttpStatusCode Status, string Text)>>? sendOther = null)
-        => server.SubmitConcurrentlyAsync(lockSql, lockParameters, send, sendOther);
 
     // Tùy chọn dịch vụ cho chó 1-10 kg của dịch vụ tạo ở bước Catalog; mã dịch vụ nằm trên đường dẫn.
     private static object Option(decimal unitPrice, int durationMinutes) => new

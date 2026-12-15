@@ -341,11 +341,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("NOW()");
 
-                    b.Property<string>("IdempotencyKey")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("idempotency_key");
-
                     b.Property<string>("Message")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -373,10 +368,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Migrations
                         .HasColumnName("type");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("IdempotencyKey")
-                        .IsUnique()
-                        .HasFilter("idempotency_key IS NOT NULL");
 
                     b.HasIndex("StaffAssignmentId", "ReadAt");
 

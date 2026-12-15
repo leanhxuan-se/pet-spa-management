@@ -17,8 +17,7 @@ internal static class CorsRegistration
             else
                 policy.WithOrigins(allowedOrigins);
 
-            policy.AllowAnyHeader().AllowAnyMethod()
-                .WithExposedHeaders(Observability.CorrelationHeader, "Deprecation", "Link");
+            policy.AllowAnyHeader().AllowAnyMethod();
         }));
     }
 }

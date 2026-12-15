@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PetSpa.Api.Composition;
 using PetSpa.Modules.Auth;
 using PetSpa.Modules.Billing;
@@ -24,11 +23,7 @@ internal static class PetSpaApplication
         builder.Services.AddOperationModule(connectionString);
         builder.Services.AddResourceModule(connectionString);
         builder.Services.AddAuthModule(builder.Configuration, connectionString);
-        builder.Services.AddHealthChecks().Add(new HealthCheckRegistration(
-            "postgres", new PostgreSqlReadinessCheck(connectionString),
-            failureStatus: HealthStatus.Unhealthy, tags: null, timeout: TimeSpan.FromSeconds(5)));
 
-        builder.AddPetSpaObservability();
         builder.Services.AddPetSpaCors(builder.Configuration, builder.Environment);
         builder.Services.AddPetSpaErrorHandling();
         builder.Services.AddPetSpaOpenApi();
@@ -40,7 +35,7 @@ internal static class PetSpaApplication
         });
 
         var app = builder.Build();
-        app.UsePetSpaObservability();
+        app.UseRequestLogging();
         app.UsePetSpaErrorHandling();
         if (app.Environment.IsDevelopment())
         {

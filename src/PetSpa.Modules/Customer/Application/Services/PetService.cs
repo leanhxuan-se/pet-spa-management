@@ -47,16 +47,12 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 3. Trả kết quả xử lý.
             return Result<List<PetResponse>>.Success(petResponse);
         }
-        // Tạo hồ sơ thú cưng dưới khóa của hồ sơ chủ nuôi đang hoạt động.
+        // Tạo hồ sơ thú cưng cho chủ nuôi đang hoạt động.
         public async Task<Result<PetResponse>> CreateAsync(long customerId, CreatePetRequest req, CancellationToken ct)
         {
             // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng CreatePetRequestValidator.
             // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var customer = await db.Customers.FromSql(
-                    $"""SELECT * FROM customer.customer WHERE "Id" = {customerId} FOR SHARE""")
-                .AsNoTracking()
-                .SingleOrDefaultAsync(ct);
+            var customer = await db.Customers.AsNoTracking().SingleOrDefaultAsync(c => c.Id == customerId, ct);
 
             if(customer is null)
             {
@@ -86,7 +82,6 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             db.Pets.Add(pet);
             // 5. Lưu các thay đổi.
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
 
             // 6. Chuyển dữ liệu sang dạng trả về.
             var petResponse = pet.Adapt<PetResponse>();
@@ -94,15 +89,12 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             return Result<PetResponse>.Success(petResponse);
         }
 
-        // Khóa hồ sơ thú cưng rồi cập nhật các trường được gửi.
+        // Cập nhật các trường được gửi của hồ sơ thú cưng.
         public async Task<Result<PetResponse>> UpdateAsync(long petId, UpdatePetRequest req, CancellationToken ct)
         {
             // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng UpdatePetRequestValidator.
             // 2. Lấy thông tin thú cưng từ cơ sở dữ liệu.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var pet = await db.Pets.FromSql(
-                    $"""SELECT * FROM customer.pet WHERE "Id" = {petId} FOR UPDATE""")
-                .SingleOrDefaultAsync(ct);
+            var pet = await db.Pets.SingleOrDefaultAsync(p => p.Id == petId, ct);
             if (pet is null)
             {
                 return Result<PetResponse>.NotFound($"Pet with id {petId} not found");
@@ -126,7 +118,6 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
 
             // 4. Lưu các thay đổi.
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
             // 5. Chuyển dữ liệu sang dạng trả về.
             var petResponse = pet.Adapt<PetResponse>();
 

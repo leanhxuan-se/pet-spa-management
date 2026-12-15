@@ -100,9 +100,9 @@
 | BR-OPS-09 | Hoàn tất: `status=COMPLETED` bởi nhân viên có phân công hiệu lực; phiên IN_PROGRESS. Ghi `finished_at`, đồng bộ dòng COMPLETED cùng giao dịch; đồng bộ thất bại → hoàn tác. Booking vẫn CONFIRMED. | Operation + Booking contract |
 | BR-OPS-10 **[Đổi, D-10, D-22]** | Vào/kết thúc ca: `PATCH /api/staff-shifts/{id}` với `status=WORKING` (từ SCHEDULED) hoặc `COMPLETED` (từ WORKING), **chỉ bởi chính nhân viên của ca** để giờ thực tế không bị ghi hộ (quản lý/admin → 403). Ghi mốc thực tế một lần; lặp lại → 200. Không kết thúc ca khi còn phiên IN_PROGRESS được giao. | Operation |
 | BR-OPS-11 **[Đổi, D-22]** | Lễ tân và quản lý ghi `specialNote` qua Customer (`PATCH /api/pets/{id}`). Nhân viên phòng đọc ghi chú trong phiên của mình và báo nội dung cần cập nhật cho quầy. | Customer |
-| BR-OPS-12 **[Đổi, D-22]** | Nhắc việc (`POST /api/service-sessions/{id}/notifications`): **chỉ quầy** (nhân viên và admin → 403); phiên WAITING; phân công đích còn hiệu lực. `Idempotency-Key` tùy chọn (≤ 150 ký tự) chống ghi trùng khi thử lại. Nhân viên chỉ đọc thông báo của mình (staff_id từ JWT) và đánh dấu đã đọc bằng `PATCH /api/me/notifications/{id}` `{ "isRead": true }` (lặp lại → 204). | Operation |
+| BR-OPS-12 **[Đổi, D-22, D-26]** | Nhắc việc (`POST /api/service-sessions/{id}/notifications`): **chỉ quầy** (nhân viên và admin → 403); phiên WAITING; phân công đích còn hiệu lực. Mỗi lần gửi tạo một thông báo mới. Nhân viên chỉ đọc thông báo của mình (staff_id từ JWT) và đánh dấu đã đọc bằng `PATCH /api/me/notifications/{id}` `{ "isRead": true }` (lặp lại → 204). | Operation |
 | BR-OPS-13 | OPS-22 trả nhóm theo `bookingId`, gồm cả phiên đã kết thúc, đối chiếu đủ tập bàn giao và loại nhóm đã có hóa đơn hiệu lực (Billing contract). | Operation + Billing |
-| BR-OPS-14 **[Đổi]** | WPF tải OPS-22 mỗi 15 giây, thông báo mỗi 30 giây (mặc định, cấu hình được), tạm dừng khi rời màn hình, bỏ nhịp nếu request trước chưa xong. Hai route trả `ETag`; gửi `If-None-Match` để nhận 304 khi không đổi. Thông báo trả từng trang (mặc định 50); phiên và ca cá nhân lọc theo `from`/`to`, mặc định 7 ngày trước đến 30 ngày sau, việc chưa xong luôn có mặt (D-18). | WPF + API |
+| BR-OPS-14 **[Đổi, D-26]** | WPF tải OPS-22 mỗi 15 giây, thông báo mỗi 30 giây (mặc định, cấu hình được), tạm dừng khi rời màn hình, bỏ nhịp nếu request trước chưa xong. Mỗi nhịp nhận 200 kèm dữ liệu. Thông báo trả từng trang (mặc định 50); phiên và ca cá nhân lọc theo `from`/`to`, mặc định 7 ngày trước đến 30 ngày sau, việc chưa xong luôn có mặt (D-18). | WPF + API |
 | BR-OPS-15 **[Mới, D-06]** | Ghi phòng (tạo, sửa) chỉ quản lý. Tên phòng và loại phòng bắt buộc, trim, tối đa 100/50 ký tự; trùng tên → 409. Đổi `status` bị chặn (409) khi phòng còn phiên IN_PROGRESS hoặc WAITING chưa hết giờ dự kiến. | Operation |
 | BR-OPS-16 **[Đổi]** | Hồ sơ nhân viên do quản lý/admin quản lý (quản lý chỉ với STAFF/RECEPTIONIST). `DELETE /api/staff/{id}` chuyển INACTIVE (204, lặp lại vẫn 204) và thu hồi token; **hiện không** chặn khi nhân viên còn ca/phân công — quầy phải tự bố trí lại. Họ tên, email, số di động Việt Nam và chức vụ phải hợp lệ khi tạo và khi sửa (400). Đổi `phone` thì số đăng nhập đổi theo (D-17). | Operation |
 | BR-OPS-17 **[Mới, D-22]** | Phiên của nhân viên được giao (`GET /api/me/service-sessions`, `GET /api/service-sessions/{id}`) kèm `care`: `petName`, `species`, `weightKg`, `serviceName`, `specialNote` (chỉ đọc). Nhân viên không được giao hoặc đã bị thu hồi phân công → 403, không thấy `care`. `care` không có tên hay số điện thoại khách. Operation lấy dữ liệu qua `IBookingModule.GetDetailCareContextsAsync` (Booking ghép Customer và Resource), không gọi thẳng Customer. | Operation + Booking contract |
@@ -118,8 +118,8 @@
 | BR-BILL-05 **[Đổi, D-10, D-21]** | Giảm giá qua `PATCH /api/invoices/{id}` `{ discountAmount }`, lễ tân hoặc quản lý, chỉ hóa đơn UNPAID. Đặt lại cùng mức → kết quả cũ, không ghi. Mức sai → 422. Giảm hết tạm tính thì hóa đơn chuyển PAID ngay, không ghi Payment (D-16); booking vẫn COMPLETED (D-23). | Billing |
 | BR-BILL-06 | Hóa đơn mới UNPAID. Không thu tiền cho hóa đơn không còn UNPAID hoặc đã có lần thu SUCCESS (409). Hóa đơn có tổng bằng 0 được đóng PAID ngay khi lập (D-16). | Billing |
 | BR-BILL-07 | `amount > 0` và **bằng đúng** `total_amount`; `paymentMethod` chỉ CASH hoặc BANK_TRANSFER; `transactionReference` ≤ 255 ký tự. Sai → 422. | Billing |
-| BR-BILL-08 **[Đổi, D-23]** | Ghi Payment SUCCESS và Invoice PAID (`paid_at`) trong một giao dịch, dưới khóa hóa đơn; lỗi ghi tạm thời → 503 và hoàn tác cả lần thu. Booking không đổi trạng thái. | Billing |
-| BR-BILL-09 | `Idempotency-Key` **bắt buộc** (1–255 ký tự ASCII hiển thị, không có dấu phẩy). Cùng khóa + cùng nội dung đã commit → trả biên nhận cũ; cùng khóa khác nội dung → 409. `transactionReference` duy nhất khi có giá trị. | Billing + DB |
+| BR-BILL-08 **[Đổi, D-23]** | Ghi Payment SUCCESS và Invoice PAID (`paid_at`) trong một giao dịch; lỗi ghi tạm thời → 503 và hoàn tác cả lần thu. Booking không đổi trạng thái. | Billing |
+| BR-BILL-09 **[Đổi, D-26]** | Chỉ thu khi hóa đơn UNPAID; gửi lại khi hóa đơn đã PAID → 409, không ghi thêm lần thu. `transactionReference` duy nhất khi có giá trị. | Billing + DB |
 | BR-BILL-10 | Chi tiết hóa đơn trả dòng snapshot, mức giảm, tổng và các lần thu; danh sách lọc theo `bookingId`, `status`, thời gian, phân trang. | Billing query |
 
 ## 8. Contract liên module (cùng tiến trình)
@@ -227,12 +227,12 @@ stateDiagram-v2
 | Mã | Quy tắc |
 |---|---|
 | BR-TX-01 | Thao tác một module dùng transaction cục bộ của DbContext module. |
-| BR-TX-02 | OPS-11: Booking contract khóa booking; UNIQUE(booking_details_id); ghi phiên và mốc bàn giao chung một giao dịch; gửi lại đúng nhóm trả các phiên đã có. |
+| BR-TX-02 **[Đổi, D-26]** | OPS-11: Booking contract chạy trong giao dịch của Operation; UNIQUE(booking_details_id); ghi phiên và mốc bàn giao chung một giao dịch; gửi lại đúng nhóm trả các phiên đã có. |
 | BR-TX-03 | BILL-01: unique partial index chặn hóa đơn trùng khi tạo đồng thời; bên thua trả hóa đơn đã có. |
-| BR-TX-04 | BILL-03: khóa hóa đơn + `Idempotency-Key`; Payment và Invoice PAID cùng giao dịch PostgreSQL. |
+| BR-TX-04 **[Đổi, D-26]** | BILL-03: Payment và Invoice PAID cùng giao dịch PostgreSQL. |
 | BR-TX-05 | Giao dịch liên module ở OPS-11, OPS-13/18/20, OPS-14/15 (phân công + thông báo), BILL-03: lỗi ở một bước hoàn tác toàn bộ. |
 | BR-TX-06 | `updated_at` do ứng dụng cập nhật. |
-| BR-TX-07 **[Mới]** | PATCH booking khóa hàng booking (`SELECT … FOR UPDATE`) cho cả ba phần; PATCH thú cưng khóa hàng thú cưng; sửa nhân viên khóa chung với Auth. |
+| BR-TX-07 **[Mới, D-26]** | PATCH booking chạy cả ba phần trong một giao dịch; sửa số điện thoại nhân viên đổi cả số đăng nhập ở Auth trong cùng giao dịch. Không dùng khóa advisory hay khóa hàng. |
 
 ## 12. Mã phản hồi lỗi
 
@@ -282,4 +282,4 @@ Lỗi trả ProblemDetails, không lộ stack trace, SQL, password, token, conne
 | 4 | OPS-14, OPS-17, OPS-18/20 | Phân công có thông báo; nhân viên bắt đầu, hoàn tất; dòng đồng bộ; booking vẫn CONFIRMED. |
 | 5 | OPS-22, BOOK-06, BILL-01 | Nhóm kết thúc → chốt COMPLETED → lập hóa đơn UNPAID (thử lại chỉ gửi BILL-01). |
 | 6 | OPS-13, BOOK-06 | Dịch vụ không làm được vì sự cố: báo sự cố trên phiên (dòng INTERRUPTED, không tính tiền); booking đã check-in không hủy mà vẫn chốt COMPLETED. Mọi dòng INTERRUPTED thì không lập hóa đơn. |
-| 7 | BILL-02/03/04 | Lễ tân hoặc quản lý giảm giá nếu có; thu đủ tiền với `Idempotency-Key`; Payment SUCCESS và Invoice PAID cùng giao dịch, booking giữ COMPLETED; in biên nhận. |
+| 7 | BILL-02/03/04 | Lễ tân hoặc quản lý giảm giá nếu có; thu đủ tiền; Payment SUCCESS và Invoice PAID cùng giao dịch, booking giữ COMPLETED; in biên nhận. |

@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Billing.Application.Dtos;
 using PetSpa.Modules.Billing.Application.Services;
@@ -36,7 +35,7 @@ internal static class BillingEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         group.MapPost("/{id:long}/payments", RecordPaymentAsync).WithName("RecordInvoicePayment")
-            .Produces<PaymentReceiptDto>().Produces<PaymentReceiptDto>(StatusCodes.Status201Created)
+            .Produces<PaymentReceiptDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem().ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -77,18 +76,10 @@ internal static class BillingEndpoints
         => (await service.SetDiscountAsync(id, request.DiscountAmount, ct)).ToHttpResult();
 
     private static async Task<IResult> RecordPaymentAsync(long id, RecordInvoicePaymentRequest request,
-        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey, BillingService service, ClaimsPrincipal user,
-        CancellationToken ct)
+        BillingService service, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (idempotencyKey is not { Length: > 0 and <= 255 } ||
-            idempotencyKey.Any(character => character is < '!' or > '~' or ','))
-            return ApiProblems.Validation(new Dictionary<string, string[]>
-            {
-                ["Idempotency-Key"] = ["Cần một khóa hợp lệ từ 1 đến 255 ký tự ASCII hiển thị, không chứa dấu phẩy."]
-            });
-
         var reference = request.TransactionReference?.Trim();
-        var result = await service.RecordPaymentAsync(id, idempotencyKey, request.Amount,
+        var result = await service.RecordPaymentAsync(id, request.Amount,
             ParseEnum<PaymentMethod>(request.PaymentMethod), string.IsNullOrEmpty(reference) ? null : reference,
             user.GetAccountId(), ct);
         return result.ToHttpResult(onCreated: receipt => Results.CreatedAtRoute(InvoiceById, new { id }, receipt));

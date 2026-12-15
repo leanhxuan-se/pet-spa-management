@@ -126,9 +126,8 @@ internal sealed class AccountService(
     // Tạo tài khoản đăng nhập cho nhân viên thuộc phạm vi quản lý.
     public async Task<AccountChange> CreateStaffAsync(long staffId, string password, ClaimsPrincipal actor, CancellationToken ct)
     {
-        // Mở giao dịch và khóa các thay đổi quyền nhân viên.
+        // Mở giao dịch trước khi kiểm tra lại quyền người thao tác.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockStaffChangesAsync(ct);
         if (!await CanActAsync(actor, ct))
             return new(AccountChangeStatus.Forbidden);
 
@@ -156,9 +155,8 @@ internal sealed class AccountService(
     public async Task<AccountChangeStatus> UpdateStaffAsync(
         long staffId, string? password, bool? isEnabled, ClaimsPrincipal actor, CancellationToken ct)
     {
-        // Lấy khóa trước khi kiểm tra lại quyền người thao tác.
+        // Mở giao dịch trước khi kiểm tra lại quyền người thao tác.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockStaffChangesAsync(ct);
         if (!await CanActAsync(actor, ct))
             return AccountChangeStatus.Forbidden;
 
@@ -221,10 +219,6 @@ internal sealed class AccountService(
     // Kiểm tra lại quyền quản lý tài khoản bằng hồ sơ và tài khoản hiện tại.
     public async Task<bool> CanActAsync(ClaimsPrincipal actor, CancellationToken ct) =>
         actor.CanManageStaff() && await sessions.ValidateAsync(actor, ct);
-
-    // Dùng khóa giao dịch PostgreSQL để tuần tự hóa thay đổi quyền nhân viên.
-    private Task LockStaffChangesAsync(CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
-        $"SELECT pg_advisory_xact_lock({StaffAccountAdministration.AdvisoryLockKey})", ct);
 
     // Băm mật khẩu, lưu tài khoản và trả xung đột nếu vi phạm ràng buộc duy nhất.
     private async Task<AccountChange> InsertAsync(Account account, string password, CancellationToken ct)

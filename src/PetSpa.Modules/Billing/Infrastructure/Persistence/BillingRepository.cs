@@ -50,20 +50,16 @@ internal sealed class BillingRepository(BillingDbContext db, ILogger<BillingRepo
         }
     }
 
-    public Task<Payment?> FindPaymentAsync(string idempotencyKey, CancellationToken ct)
-        => db.Payments.AsNoTracking().SingleOrDefaultAsync(payment => payment.IdempotencyKey == idempotencyKey, ct);
-
-    public async Task<Result<T>> WithLockedInvoiceAsync<T>(long id, Func<Invoice, Task<Result<T>>> action, CancellationToken ct)
+    // Mở giao dịch, tải hóa đơn kèm dòng dịch vụ và khoản thu rồi chạy thao tác; chỉ commit khi thao tác thành công.
+    public async Task<Result<T>> WithInvoiceAsync<T>(long id, Func<Invoice, Task<Result<T>>> action, CancellationToken ct)
     {
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var locked = await db.Database.SqlQuery<long>(
-                $"""SELECT id AS "Value" FROM billing.invoice WHERE id = {id} FOR UPDATE""").ToListAsync(ct);
-            if (locked.Count == 0)
+            var invoice = await Details().SingleOrDefaultAsync(invoice => invoice.Id == id, ct);
+            if (invoice is null)
                 return Result<T>.NotFound("Không tìm thấy hóa đơn.");
 
-            var invoice = await Details().SingleAsync(invoice => invoice.Id == id, ct);
             var result = await action(invoice);
             if (result.Status is ResultStatus.Success or ResultStatus.Created)
                 await transaction.CommitAsync(ct);
@@ -72,12 +68,11 @@ internal sealed class BillingRepository(BillingDbContext db, ILogger<BillingRepo
         catch (DbUpdateException error) when (error.InnerException is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: PaymentConfiguration.IdempotencyIndex or PaymentConfiguration.TransactionReferenceIndex
+            ConstraintName: PaymentConfiguration.TransactionReferenceIndex
         })
         {
-            logger.LogWarning("Payment for invoice {InvoiceId} rolled back: {Constraint} already used by another payment.",
-                id, ((PostgresException)error.InnerException!).ConstraintName);
-            return Result<T>.Conflict("Idempotency-Key hoặc mã giao dịch đã được sử dụng.");
+            logger.LogWarning("Payment for invoice {InvoiceId} rolled back: transaction reference already used by another payment.", id);
+            return Result<T>.Conflict("Mã giao dịch đã được sử dụng.");
         }
         catch (Exception error) when (IsTransient(error))
         {

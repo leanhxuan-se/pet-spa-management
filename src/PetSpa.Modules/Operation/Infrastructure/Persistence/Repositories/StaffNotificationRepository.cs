@@ -17,14 +17,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(n => n.Id == id, ct);
         }
 
-        // Tra cứu thông báo theo IdempotencyKey để tránh tạo trùng khi client gửi lại.
-        public async Task<StaffNotification?> GetByIdempotencyKeyAsync(string idempotencyKey, CancellationToken ct)
-        {
-            return await db.StaffNotifications
-                .AsNoTracking()
-                .FirstOrDefaultAsync(n => n.IdempotencyKey == idempotencyKey, ct);
-        }
-
         // Truy vấn một trang thông báo của nhân viên; mã tăng theo thời điểm tạo nên dùng làm khóa phân trang.
         public async Task<IReadOnlyList<StaffNotificationResponse>> GetPageByStaffIdAsync(
             long staffId, long? beforeId, int limit, CancellationToken ct)

@@ -61,7 +61,7 @@
 | service_session.status | WAITING, IN_PROGRESS, COMPLETED, CANCELLED, INTERRUPTED | `ck_service_session_status` | **[Đổi, D-24]** CANCELLED chỉ còn ở dữ liệu cũ; phiên dừng vì sự cố là INTERRUPTED. |
 | staff_notification.type **[Mới]** | ASSIGNED, REASSIGNED, REMINDER | `ck_staff_notification_type` | Thay cho `event_key` của bản 3.0. |
 | invoice.status | DRAFT, UNPAID, PARTIALLY_PAID, PAID, CANCELLED | `ck_invoice_status` | Luồng hiện tại chỉ dùng UNPAID → PAID; các giá trị còn lại để dành (D-15). |
-| payment.payment_method | CASH, BANK_TRANSFER (CARD, E_WALLET chỉ cho dữ liệu cũ) | `ck_payment_method` | CARD/E_WALLET chỉ hợp lệ khi `idempotency_key IS NULL`; API mới chỉ nhận CASH, BANK_TRANSFER. |
+| payment.payment_method | CASH, BANK_TRANSFER (CARD, E_WALLET chỉ cho dữ liệu cũ) | `ck_payment_method` | CHECK nhận cả bốn giá trị; API mới chỉ nhận CASH, BANK_TRANSFER (D-26). |
 | payment.status | PENDING, SUCCESS, FAILED, REFUNDED | `ck_payment_status` | BILL-03 ghi SUCCESS; FAILED/REFUNDED để dành (D-15). |
 
 ## 5. ERD tổng thể
@@ -198,7 +198,6 @@ erDiagram
         varchar title
         varchar message
         timestamptz read_at
-        varchar idempotency_key UK
     }
     billing_invoice {
         bigint id PK
@@ -223,7 +222,6 @@ erDiagram
         varchar payment_method
         varchar status
         varchar transaction_reference UK
-        varchar idempotency_key UK
         timestamptz paid_at
         bigint collected_by_account_id "logic"
     }
@@ -501,10 +499,9 @@ UNIQUE (service_session_id, staff_id) WHERE revoked_at IS NULL. INDEX: service_s
 | title | varchar(200) | NN | Do server sinh. |
 | message | varchar(1000) | NN | Do server sinh (mã phiên, tên phòng). |
 | read_at | timestamptz | NULL | Đã đọc khi có giá trị (D-23 bỏ cột `is_read`). |
-| idempotency_key | varchar(150) | NULL | UNIQUE khi có giá trị; chống ghi trùng lần nhắc (OPS-17). |
 | created_at | timestamptz | NN, D now() | |
 
-INDEX (staff_assignment_id, read_at). Bản 3.0 dùng `event_key` + UNIQUE(staff_assignment_id, event_key); code thay bằng `idempotency_key` toàn cục và chống trùng giao việc bằng logic ứng dụng.
+INDEX (staff_assignment_id, read_at). Bản 3.0 dùng `event_key` + UNIQUE(staff_assignment_id, event_key); code bỏ cả hai, chống trùng giao việc bằng logic ứng dụng; mỗi lần nhắc việc tạo một thông báo mới (D-26).
 
 ### 7.5 Schema `billing`
 
@@ -543,7 +540,6 @@ UNIQUE `ux_invoice_active_booking` (booking_id) WHERE status <> 'CANCELLED'.
 | payment_method | varchar | NN | `ck_payment_method`. |
 | status | varchar | NN | `ck_payment_status`. |
 | transaction_reference | varchar | NULL | UNIQUE khi có giá trị (`ux_payment_transaction_reference`). |
-| idempotency_key **[Mới]** | varchar(255) | NULL | UNIQUE khi có giá trị (`ux_payment_idempotency_key`). |
 | paid_at | timestamptz | NULL | |
 | collected_by_account_id **[Mới]** | bigint | NULL | Tài khoản ghi nhận lần thu (logic). |
 | created_at, updated_at | timestamptz | NN | Ứng dụng ghi. |
@@ -563,9 +559,9 @@ UNIQUE `ux_invoice_active_booking` (booking_id) WHERE status <> 'CANCELLED'.
 | operation.staff_shift | INDEX(staff_id, shift_date), CHECK time order, status | |
 | operation.service_session | UNIQUE(booking_details_id), INDEX room_id, status; CHECK thời gian, sự cố | Chống phiên trùng, gom nhóm, tra phòng. |
 | operation.staff_assignment | UNIQUE(session, staff) WHERE revoked_at IS NULL | Chống phân công trùng. |
-| operation.staff_notification | UNIQUE(idempotency_key) WHERE NOT NULL, CHECK type | Chống nhắc trùng khi thử lại. |
+| operation.staff_notification | CHECK type | Loại thông báo hợp lệ. |
 | billing.invoice | UNIQUE(booking_id) WHERE status <> 'CANCELLED', CHECK totals | Một hóa đơn hiệu lực/booking. |
-| billing.payment | UNIQUE(idempotency_key), UNIQUE(transaction_reference) khi có giá trị | Chống ghi trùng lần thu. |
+| billing.payment | UNIQUE(transaction_reference) khi có giá trị | Một mã giao dịch chỉ dùng cho một lần thu. |
 
 **Chưa có trong DB (chỉ kiểm tra ở ứng dụng):** INDEX(service_options_id) của `booking_details` (bản 3.0 có liệt kê); FK/UNIQUE của `staff_assignment.replaced_by_assignment_id`.
 
@@ -592,7 +588,7 @@ Quy tắc: không sửa migration đã dùng chung; thay đổi schema mới ph�
 | 4 | booking.status thiếu PAID, còn CHECKED_IN | 4 trạng thái, bỏ CHECKED_IN và PAID (D-23) |
 | 5 | service_session có FK qua schema | Chỉ còn tham chiếu logic |
 | 6 | staff_assignment.replaces_assignment_id (FK, UNIQUE) | `revoked_at` + `replaced_by_assignment_id` (không FK) |
-| 7 | staff_notification: event_key, read_at | type, title, message, read_at, idempotency_key |
+| 7 | staff_notification: event_key, read_at | type, title, message, read_at |
 | 8 | invoice.finalized_at | Bỏ hẳn (D-23); CHECK total = subtotal − discount ở DB |
-| 9 | payment.idempotency_key là đề xuất | Đã có, UNIQUE |
+| 9 | payment.idempotency_key là đề xuất | Đã bỏ (D-26) |
 | 10 | room_type, staff.phone, staff.gender cho phép NULL | NOT NULL |

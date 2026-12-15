@@ -132,7 +132,7 @@ public sealed class BookingService(
         return BookingResult<BookingDto>.Success(ToDto(booking));
     }
 
-    // PATCH: cập nhật thông tin lịch, thay dịch vụ và chuyển trạng thái trong cùng một giao dịch dưới khóa lịch.
+    // PATCH: cập nhật thông tin lịch, thay dịch vụ và chuyển trạng thái trong cùng một giao dịch.
     // Mỗi phần chỉ chạy khi body có trường tương ứng; một phần thất bại thì không lưu phần nào.
     public async Task<BookingResult<BookingDto>> UpdateAsync(
         long id, UpdateBookingCommand command, BookingActor actor, CancellationToken ct)
@@ -140,7 +140,7 @@ public sealed class BookingService(
         if (!actor.IsFrontDesk)
             return BookingResult<BookingDto>.Forbidden();
 
-        // Kiểm tra body có trường cần sửa và trạng thái đích hợp lệ trước khi khóa lịch.
+        // Kiểm tra body có trường cần sửa và trạng thái đích hợp lệ trước khi mở giao dịch.
         var targetStatus = UpdateBookingCommand.ParseStatus(command.Status);
         var errors = new Dictionary<string, string[]>();
         if (!command.HasDetails && !command.HasServiceOptionIds && !command.HasStatus)
@@ -154,7 +154,7 @@ public sealed class BookingService(
 
         try
         {
-            return await UpdateLockedAsync(id, actor, async (booking, token) =>
+            return await UpdateInTransactionAsync(id, actor, async (booking, token) =>
             {
                 var changed = false;
                 if (command.HasDetails)
@@ -305,7 +305,7 @@ public sealed class BookingService(
 
     // Hủy lịch hẹn và các dòng dịch vụ. D-24: chỉ lịch PENDING (chưa check-in) được hủy.
     public Task<BookingResult<BookingDto>> CancelAsync(long id, BookingActor actor, CancellationToken ct)
-        => UpdateLockedAsync(id, actor, async (booking, token) =>
+        => UpdateInTransactionAsync(id, actor, async (booking, token) =>
         {
             // Trả lại kết quả hiện tại nếu lịch đã hủy.
             if (booking.Status == BookingStatus.CANCELLED)
@@ -325,8 +325,8 @@ public sealed class BookingService(
             return await SaveAsync(booking, now, token);
         }, ct);
 
-    // Kiểm tra quyền rồi cập nhật lịch hẹn dưới khóa trong một giao dịch.
-    private Task<BookingResult<BookingDto>> UpdateLockedAsync(
+    // Kiểm tra quyền rồi cập nhật lịch hẹn trong một giao dịch.
+    private Task<BookingResult<BookingDto>> UpdateInTransactionAsync(
         long id, BookingActor actor, Func<BookingEntity, CancellationToken, Task<BookingResult<BookingDto>>> update,
         CancellationToken ct)
     {
@@ -335,7 +335,7 @@ public sealed class BookingService(
 
         return repository.InTransactionAsync(async token =>
         {
-            var booking = await repository.GetForUpdateAsync(id, token);
+            var booking = await repository.GetTrackedAsync(id, token);
             return booking is null ? BookingResult<BookingDto>.NotFound() : await update(booking, token);
         }, ct);
     }

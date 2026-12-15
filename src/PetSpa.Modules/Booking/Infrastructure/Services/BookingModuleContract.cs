@@ -67,10 +67,10 @@ internal sealed class BookingModuleContract(
             .ToDictionary();
     }
 
-    // Đọc lịch đã khóa và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
+    // Đọc lịch và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
     public Task<BookingContractResult<BookingHandoffCandidate>> GetHandoffCandidateAsync(
         long bookingId, DbTransaction transaction, CancellationToken ct = default)
-        => WithLockedBookingAsync(bookingId, transaction, (booking, _, _) =>
+        => WithBookingAsync(bookingId, transaction, (booking, _, _) =>
         {
             var result = CanStartHandoff(booking) || booking.HasCompleteHandoff()
                 ? BookingContractResult<BookingHandoffCandidate>.Success(new(booking.Id, booking.PetId, booking.BookingTime,
@@ -83,7 +83,7 @@ internal sealed class BookingModuleContract(
     // Ghi mốc đã tạo phiên và tập chi tiết bàn giao trong giao dịch của module gọi.
     public Task<BookingContractResult<BookingHandoff>> MarkSessionsCreatedAsync(
         long bookingId, IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default)
-        => WithLockedBookingAsync(bookingId, transaction, async (booking, repository, token) =>
+        => WithBookingAsync(bookingId, transaction, async (booking, repository, token) =>
         {
             // Kiểm tra danh sách bàn giao có phần tử, không trùng và có mã hợp lệ.
             var selected = bookingDetailIds.ToHashSet();
@@ -115,7 +115,7 @@ internal sealed class BookingModuleContract(
     public Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(
         long bookingDetailId, BookingDetailStatus status, DbTransaction transaction,
         CancellationToken ct = default)
-        => WithLockedBookingAsync(
+        => WithBookingAsync(
             db => db.BookingDetails.Where(d => d.Id == bookingDetailId).Select(d => (long?)d.BookingId).SingleOrDefaultAsync(ct),
             transaction, async (booking, repository, token) =>
         {
@@ -147,15 +147,15 @@ internal sealed class BookingModuleContract(
         return booking is null ? BookingContractResult<BillableBooking>.NotFound() : GetBillableResult(booking);
     }
 
-    // Dùng giao dịch PostgreSQL của module gọi để khóa lịch hẹn trước khi xử lý.
-    private static Task<BookingContractResult<T>> WithLockedBookingAsync<T>(
+    // Chạy thao tác trên lịch hẹn trong cùng giao dịch PostgreSQL của module gọi.
+    private static Task<BookingContractResult<T>> WithBookingAsync<T>(
         long bookingId, DbTransaction transaction,
         Func<BookingEntity, IBookingRepository, CancellationToken, Task<BookingContractResult<T>>> action,
         CancellationToken ct)
-        => WithLockedBookingAsync(_ => Task.FromResult<long?>(bookingId), transaction, action, ct);
+        => WithBookingAsync(_ => Task.FromResult<long?>(bookingId), transaction, action, ct);
 
-    // Xác định mã lịch trong cùng giao dịch rồi khóa lịch hẹn trước khi xử lý.
-    private static async Task<BookingContractResult<T>> WithLockedBookingAsync<T>(
+    // Xác định mã lịch trong cùng giao dịch rồi tải lịch hẹn để xử lý.
+    private static async Task<BookingContractResult<T>> WithBookingAsync<T>(
         Func<BookingDbContext, Task<long?>> findBookingId, DbTransaction transaction,
         Func<BookingEntity, IBookingRepository, CancellationToken, Task<BookingContractResult<T>>> action,
         CancellationToken ct)
@@ -168,11 +168,11 @@ internal sealed class BookingModuleContract(
         var options = new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(connection).Options;
         await using var db = new BookingDbContext(options);
         await using var enlisted = await db.Database.UseTransactionAsync(transaction, ct);
-        // Lấy khóa lịch hẹn trước khi chạy thao tác nghiệp vụ.
+        // Tải lịch hẹn rồi chạy thao tác nghiệp vụ.
         var repository = new BookingRepository(db);
         if (await findBookingId(db) is not { } bookingId)
             return BookingContractResult<T>.NotFound();
-        var booking = await repository.GetForUpdateAsync(bookingId, ct);
+        var booking = await repository.GetTrackedAsync(bookingId, ct);
         return booking is null ? BookingContractResult<T>.NotFound() : await action(booking, repository, ct);
     }
 

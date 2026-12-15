@@ -25,9 +25,9 @@ namespace PetSpa.Modules.Operation.Endpoints
                 .Produces<IReadOnlyList<StaffShiftResponse>>().ProducesValidationProblem();
             group.MapGet("/service-sessions", GetMyServiceSessionsAsync).WithName("GetMyServiceSessions").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<IReadOnlyList<MyServiceSessionResponse>>().ProducesValidationProblem();
-            // OPS-17/21: nhân viên hỏi lại mỗi 30 giây; ETag giúp trả 304 khi không có thông báo mới.
+            // OPS-17/21: nhân viên hỏi lại mỗi 30 giây.
             group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly)
-                .Produces<MyNotificationListResponse>().ProducesValidationProblem().WithETag();
+                .Produces<MyNotificationListResponse>().ProducesValidationProblem();
             group.MapPatch("/notifications/{id:long}", UpdateNotificationAsync).WithName("UpdateMyNotification").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces(StatusCodes.Status204NoContent);
 

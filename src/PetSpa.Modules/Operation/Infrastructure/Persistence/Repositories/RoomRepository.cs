@@ -52,11 +52,11 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             return Result<RoomResponse>.Created(ToResponse(room));
         }
 
-        // Cập nhật phòng dưới khóa ghi lịch và kiểm tra các phiên còn sử dụng phòng.
+        // Cập nhật phòng trong một giao dịch và kiểm tra các phiên còn sử dụng phòng.
         public async Task<Result<RoomResponse>> UpdateAsync(long id, UpdateRoomRequest request, CancellationToken ct)
         {
-            // Lấy khóa ghi lịch và đọc phòng cần cập nhật.
-            await using var transaction = await db.BeginScheduleWriteAsync(ct);
+            // Mở giao dịch và đọc phòng cần cập nhật.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var room = await db.Rooms.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (room is null)
                 return Result<RoomResponse>.NotFound("Không tìm thấy phòng.");

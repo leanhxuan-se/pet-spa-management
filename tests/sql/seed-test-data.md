@@ -61,7 +61,6 @@ Mốc giờ của lịch và ca làm được tính từ lần nạp đầu tiê
 -- Chạy trên database PetSpa thử nghiệm sau khi áp dụng migration của cả sáu module.
 -- Mật khẩu chung của các tài khoản mẫu: PetSpa-Test-only!2026
 BEGIN;
-SELECT pg_advisory_xact_lock(17451, 1);
 
 DO $seed$
 DECLARE

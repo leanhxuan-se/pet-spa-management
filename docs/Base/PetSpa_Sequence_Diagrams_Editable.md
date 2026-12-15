@@ -89,7 +89,7 @@
 
 **Xác thực.** Khách và nhân sự dùng chung `POST /api/auth/login` (D-02), trả accessToken, tokenType, expiresAtUtc, role và user (id, fullName, phone). Auth tra tài khoản trong `petspa_auth.accounts` (D-01), kiểm tra hồ sơ ACTIVE qua Customer hoặc Operation rồi phát JWT có hạn 15 phút, không có refresh token. Sai 5 lần liên tiếp thì tài khoản bị chặn 15 phút nhưng vẫn trả 401 (D-08). `POST /api/auth/logout` thu hồi mọi token cũ (D-04). WPF gửi Bearer cho API cần quyền, khi nhận 401 thì quay lại đăng nhập. Với 403, thông báo thiếu quyền.
 
-**Ranh giới.** Server PetSpa là một ứng dụng ASP.NET Core. Cột module biểu diễn contract nội bộ cùng tiến trình (ví dụ `IBookingModule.MarkPaidAsync`), không phải lời gọi HTTP. Cột PostgreSQL chỉ thể hiện dữ liệu do module tương ứng quản lý. Những truy vấn nội bộ đơn giản được lược bớt khi hợp đồng HTTP là trọng tâm.
+**Ranh giới.** Server PetSpa là một ứng dụng ASP.NET Core. Cột module biểu diễn contract nội bộ cùng tiến trình (ví dụ `IBookingModule.GetHandoffCandidateAsync`), không phải lời gọi HTTP. Cột PostgreSQL chỉ thể hiện dữ liệu do module tương ứng quản lý. Những truy vấn nội bộ đơn giản được lược bớt khi hợp đồng HTTP là trọng tâm.
 
 **Cập nhật một phần.** Mọi thao tác sửa dùng `PATCH` và chỉ gửi trường cần đổi (D-10). Body rỗng hoặc có trường ngoài hợp đồng trả 400. ID tài nguyên nằm trên URL.
 
@@ -335,7 +335,7 @@ sequenceDiagram
     P3-->>P2: 403 • Từ chối tạo và ghi chú
     P2-->>P1: Hướng dẫn liên hệ lễ tân
     else Yêu cầu hợp lệ và chủ đang ACTIVE
-    P3->>P4: Khóa hồ sơ chủ (FOR SHARE) và tạo thú cưng
+    P3->>P4: Đọc hồ sơ chủ và tạo thú cưng
     P3-->>P2: 201 • Thú cưng mới và Location
     P2-->>P1: Thêm thú cưng vào danh sách trên màn hình
     else Sai dữ liệu hoặc khách không hợp lệ
@@ -588,7 +588,7 @@ sequenceDiagram
     P3-->>P2: 200 • Chi tiết lịch và các tùy chọn đang chọn
     P1->>P2: Xác nhận danh sách mới
     P2->>P3: PATCH /api/bookings/{id}<br/>{"serviceOptionIds":[...]}
-    P3->>P4: Khóa lịch, đọc trạng thái và các dòng hiện tại
+    P3->>P4: Mở giao dịch, đọc trạng thái và các dòng hiện tại
     P3->>P3: Chặn thay danh sách sau mốc bàn giao
     alt Lịch cho sửa và dữ liệu hợp lệ
     P3->>P3: Kiểm tra chủ thú cưng và các tùy<br/>chọn ACTIVE
@@ -668,7 +668,7 @@ sequenceDiagram
     participant P4 as PostgreSQL
     P1->>P2: Chọn lịch PENDING và xác nhận hủy
     P2->>P3: DELETE /api/bookings/{id}
-    P3->>P4: Khóa lịch và đọc trạng thái
+    P3->>P4: Đọc trạng thái lịch
     alt PENDING
     P3->>P4: Hủy lịch cùng các dòng dịch vụ và lưu thời<br/>điểm, người hủy
     P3-->>P2: 204 • Đã hủy lịch
@@ -682,7 +682,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Booking khóa lịch và ghi CANCELLED đúng một lần. Lịch PENDING chưa bàn giao nên không có phiên cần đối soát. WPF chỉ bật nút hủy khi lịch PENDING.
+Booking chỉ hủy lịch đang PENDING; lịch đã hủy gửi lại trả 409. Lịch PENDING chưa bàn giao nên không có phiên cần đối soát. WPF chỉ bật nút hủy khi lịch PENDING.
 
 ---
 
@@ -1476,15 +1476,15 @@ sequenceDiagram
     participant P5 as Nhân viên
     opt Người có quyền chủ động nhắc việc
     P1->>P2: Chọn phân công và nhấn Gửi<br/>nhắc
-    P2->>P3: POST /api/service-sessions/{id}/notifications<br/>(assignmentId) + Idempotency-Key
-    P3->>P3: Kiểm tra quyền, phiên WAITING và<br/>khóa gửi lại
-    P3-->>P2: 201 • Thông báo nhắc mới / 200 đã ghi cùng khóa / 403 sai quyền
+    P2->>P3: POST /api/service-sessions/{id}/notifications<br/>(assignmentId)
+    P3->>P3: Kiểm tra quyền, phiên WAITING và<br/>phân công còn hiệu lực
+    P3-->>P2: 201 • Thông báo nhắc mới / 403 sai quyền
     P2-->>P1: Hiển thị kết quả gửi
     end
     par Nhận thông báo nền
     loop Ngay sau đăng nhập và mỗi 30 giây khi còn phiên WPF
-    P4->>P3: GET /api/me/notifications<br/>+ If-None-Match: {ETag}
-    P3-->>P4: 200 • Thông báo của staff_id trong JWT và<br/>ETag / 304 nếu không đổi
+    P4->>P3: GET /api/me/notifications
+    P3-->>P4: 200 • Thông báo của staff_id trong JWT
     P4-->>P5: Cập nhật số chưa đọc và các<br/>thông báo mới
     end
     and Xử lý thao tác trên màn hình
@@ -1500,7 +1500,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-GET chỉ đọc, POST tạo một lần nhắc mới cho mỗi thao tác có chủ ý. WPF sinh Idempotency-Key mới cho mỗi lần nhấn và dùng lại đúng khóa, đúng nội dung khi thử lại; cùng khóa khác nội dung trả 409. Thăm dò mặc định mỗi 30 giây, gửi lại ETag trong If-None-Match để nhận 304 khi không đổi, dừng khi đăng xuất và bỏ qua nhịp nếu request trước chưa xong. Đánh dấu đã đọc dùng PATCH với isRead (D-10).
+GET chỉ đọc, POST tạo một lần nhắc mới cho mỗi thao tác có chủ ý. WPF khóa nút trong lúc chờ phản hồi để không gửi trùng (D-26). Thăm dò mặc định mỗi 30 giây, dừng khi đăng xuất và bỏ qua nhịp nếu request trước chưa xong. Đánh dấu đã đọc dùng PATCH với isRead (D-10).
 
 ---
 
@@ -1670,7 +1670,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Dùng chung `POST /api/auth/login` (D-02). Các API /api/me/... suy ra người nhận từ staff_id trong JWT; nhân viên cũng xem ca của mình qua `GET /api/me/staff-shifts`. Vòng thông báo là cùng vòng thăm dò của OPS-17, có ETag/304. Lỗi tải công việc được xử lý ở màn hình công việc, độc lập với kết quả xác thực.
+Dùng chung `POST /api/auth/login` (D-02). Các API /api/me/... suy ra người nhận từ staff_id trong JWT; nhân viên cũng xem ca của mình qua `GET /api/me/staff-shifts`. Vòng thông báo là cùng vòng thăm dò của OPS-17. Lỗi tải công việc được xử lý ở màn hình công việc, độc lập với kết quả xác thực.
 
 ---
 
@@ -1694,27 +1694,22 @@ sequenceDiagram
     participant P4 as PostgreSQL
     P1->>P2: Mở màn hình Phiên dịch vụ tại quầy
     loop Tải ngay và mỗi 15 giây khi màn hình còn mở
-    P2->>P3: GET /api/service-sessions/current?<br/>afterBookingId=&pageSize= + If-None-Match
+    P2->>P3: GET /api/service-sessions/current?<br/>afterBookingId=&pageSize=
     P3->>P4: Lấy nhóm hiện tại và mọi phiên trong từng<br/>nhóm
     P4-->>P3: booking_id, phiên, trạng thái, phòng và<br/>người thực hiện
     P3->>P3: Đếm phiên theo trạng thái, tính cờ<br/>canCompleteBooking, canCreateInvoice
-    alt Dữ liệu không đổi so với ETag đã gửi
-    P3-->>P2: 304 • Không có body
-    P2-->>P1: Giữ nguyên màn hình
-    else Có thay đổi
-    P3-->>P2: 200 • items nhóm, cờ thao tác, nextAfterBookingId<br/>và ETag mới
+    P3-->>P2: 200 • items nhóm, cờ thao tác, nextAfterBookingId
     alt canCompleteBooking hoặc canCreateInvoice
     P2-->>P1: Mở thao tác chốt (BOOK-06) hoặc lập hóa đơn<br/>(BILL-01)
     else Còn phiên đang chờ, đang làm hoặc thiếu phiên bàn giao
     P2-->>P1: Hiển thị các phiên còn việc và khóa nút
     end
     end
-    end
 ```
 
 **Ghi chú thiết kế:**
 
-Hai cờ canCompleteBooking, canCreateInvoice do server tính; WPF dùng trực tiếp để mở hoặc khóa nút, không tự suy ra từ trạng thái phiên. Route trả ETag; WPF gửi lại trong If-None-Match để nhận 304 khi không đổi. Quầy lấy cả nhóm chuyển ca/ngày và phân trang theo bookingId (afterBookingId, nextAfterBookingId) trước khi tải phiên. Đối chiếu đủ tập dòng đã bàn giao. Booking CONFIRMED đủ điều kiện mở BOOK-06 rồi BILL-01. Booking đã COMPLETED nhưng chưa có hóa đơn chỉ mở BILL-01. Tra hóa đơn hiệu lực qua contract Billing để đưa nhóm đã lập hóa đơn ra khỏi hàng chờ. Nhóm mà mọi phiên INTERRUPTED vẫn mở BOOK-06 và rời hàng chờ sau khi chốt vì không có gì để lập hóa đơn (D-24). Chỉ báo một lần cho mỗi nhóm sẵn sàng.
+Hai cờ canCompleteBooking, canCreateInvoice do server tính; WPF dùng trực tiếp để mở hoặc khóa nút, không tự suy ra từ trạng thái phiên. Quầy lấy cả nhóm chuyển ca/ngày và phân trang theo bookingId (afterBookingId, nextAfterBookingId) trước khi tải phiên. Đối chiếu đủ tập dòng đã bàn giao. Booking CONFIRMED đủ điều kiện mở BOOK-06 rồi BILL-01. Booking đã COMPLETED nhưng chưa có hóa đơn chỉ mở BILL-01. Tra hóa đơn hiệu lực qua contract Billing để đưa nhóm đã lập hóa đơn ra khỏi hàng chờ. Nhóm mà mọi phiên INTERRUPTED vẫn mở BOOK-06 và rời hàng chờ sau khi chốt vì không có gì để lập hóa đơn (D-24). Chỉ báo một lần cho mỗi nhóm sẵn sàng.
 
 ---
 
@@ -1812,7 +1807,7 @@ Route riêng `PUT /api/invoices/{id}/discount` đã gộp vào `PATCH /api/invoi
 **Người tham gia:** Lễ tân, quản lý  
 **Trang PDF gốc:** 43/46
 
-Quầy ghi nhận toàn bộ số tiền đã nhận bằng tiền mặt hoặc chuyển khoản. Billing gọi contract Booking với mã booking lấy từ hóa đơn. Máy chủ trả biên nhận sau khi cả hai module đã ghi thành công.
+Quầy ghi nhận toàn bộ số tiền đã nhận bằng tiền mặt hoặc chuyển khoản. Billing ghi Payment và chuyển hóa đơn sang PAID trong một giao dịch; booking giữ COMPLETED (D-23).
 
 **Sơ đồ trình tự (Mermaid, có thể chỉnh sửa):**
 
@@ -1828,31 +1823,26 @@ sequenceDiagram
     P2->>P3: GET /api/invoices/{id}
     P3-->>P2: 200 • Hóa đơn và tổng phải thu
     P1->>P2: Chọn phương thức, nhập số tiền<br/>và xác nhận đã nhận
-    P2->>P3: POST /api/invoices/{id}/payments +<br/>Idempotency-Key
-    P3->>P5: Billing mở giao dịch, khóa hóa đơn và tra khóa chống lặp
-    alt Cùng khóa và nội dung với giao dịch đã commit
-    P3-->>P2: 200 • Biên nhận đã ghi
-    else Hóa đơn UNPAID, khoản thu mới bằng tổng phải thu
+    P2->>P3: POST /api/invoices/{id}/payments
+    P3->>P5: Billing mở giao dịch và đọc hóa đơn
+    alt Hóa đơn UNPAID, khoản thu bằng tổng phải thu
     P3->>P5: Ghi Payment SUCCESS, paidAt và Invoice PAID
-    P3->>P4: IBookingModule.MarkPaidAsync(bookingId)
-    P4->>P5: Chuyển COMPLETED sang PAID<br/>trong cùng giao dịch
-    alt Booking đã ghi PAID cho đúng lần thu
-    P4-->>P3: Đã cập nhật booking
+    alt Lưu thành công
     P3->>P5: Commit giao dịch
-    P3-->>P2: 201 • Biên nhận, hóa đơn và<br/>booking PAID
-    else Booking từ chối hoặc gặp lỗi lưu dữ liệu
+    P3-->>P2: 201 • Biên nhận và hóa đơn PAID
+    else Lỗi lưu dữ liệu tạm thời
     P3->>P5: Rollback cả lần ghi nhận
-    P3-->>P2: 409 sai trạng thái / 503 lỗi tạm<br/>thời
+    P3-->>P2: 503 lỗi tạm thời
     end
-    else Sai số tiền, xung đột khóa hoặc hóa đơn đã đóng
-    P3-->>P2: 422 sai số tiền / 409 xung đột
+    else Sai số tiền hoặc hóa đơn đã PAID
+    P3-->>P2: 422 sai số tiền / 409 hóa đơn đã đóng
     end
     P2-->>P1: Hiển thị biên nhận hoặc kết quả<br/>để đối soát
 ```
 
 **Ghi chú thiết kế:**
 
-Quầy gửi amount, paymentMethod và transactionReference nếu có. Billing truyền invoice.bookingId vào contract nội bộ `IBookingModule.MarkPaidAsync`; API PATCH booking của quầy không nhận status paid. Nếu mất phản hồi hoặc gặp lỗi tạm thời, đối soát rồi gửi lại cùng Idempotency-Key và nội dung để lấy biên nhận. Lần gửi lại chỉ ghi nhận số tiền đã nhận.
+Quầy gửi amount, paymentMethod và transactionReference nếu có. Booking không đổi trạng thái khi thu tiền; lịch đã thanh toán là lịch có hóa đơn PAID (D-23). Nếu mất phản hồi hoặc gặp lỗi tạm thời, tải lại hóa đơn: còn UNPAID thì gửi lại, đã PAID thì lần trước đã ghi và chỉ cần in biên nhận (D-26).
 
 ---
 
@@ -1943,10 +1933,8 @@ sequenceDiagram
     P3-->>P2: 201 hóa đơn mới / 200<br/>hóa đơn đã có
     P2-->>P1: Hiển thị hóa đơn và số<br/>tiền cần thu
     P1->>P2: Xác nhận đã nhận tiền
-    P2->>P3: POST /api/invoices/{id}/<br/>payments + Idempotency-Key
-    P3->>P4: Billing gọi contract<br/>MarkPaidAsync(bookingId)
-    P4-->>P3: Booking PAID
-    P3-->>P2: 201 • Đã commit, trả biên<br/>nhận và trạng thái PAID
+    P2->>P3: POST /api/invoices/{id}/<br/>payments
+    P3-->>P2: 201 • Đã commit, trả biên<br/>nhận và hóa đơn PAID
 ```
 
 **Ghi chú thiết kế:**
@@ -1961,7 +1949,7 @@ Màn hình quầy lấy phiên từ Operation theo bookingId. Khi mọi phiên k
 - **UseCase_v4.md, 03_Quy_tac_nghiep_vu_v4.md, 02_ERD_v4.md:** bản 4.0 thay cho UseCase.docx và hai tệp .docx ERD/Quy tắc nghiệp vụ (bản 3.0 vẫn giữ để tham khảo).
 - **UseCase.docx:** danh mục, actor, đặc tả, BR01–BR14 và kịch bản demo (bản 3.0).
 - **docs/decisions.md:** các điểm cố ý lệch thiết kế gốc (D-01 đến D-10), gồm kho tài khoản riêng, đăng nhập chung, mã kích hoạt, đăng xuất thu hồi token, phân quyền admin, phân trang cursor và chuẩn hóa PATCH.
-- **openapi.yaml và docs/wpf-client-contract.md:** route, body, mã phản hồi, ETag/304, Idempotency-Key và luồng nút trên màn hình quầy.
+- **openapi.yaml và docs/wpf-client-contract.md:** route, body, mã phản hồi và luồng nút trên màn hình quầy.
 - **AuthEndpoints.cs, LoginService.cs, AuthorizationPolicies.cs:** route đăng nhập, kết quả đăng nhập, role và policy.
 - **Customer, Resource, BookingService.cs, OperationModule.cs và Billing:** đối chiếu endpoint, điều kiện và trạng thái hiện hành.
 - **Enum BookingStatus và cấu hình Booking:** đã có PENDING, CONFIRMED, COMPLETED, PAID, CANCELLED; ràng buộc ck_booking_status và ck_booking_handoff chặn trạng thái và mốc bàn giao sai. StaffShiftStatus đã có WORKING.

@@ -15,18 +15,16 @@ namespace PetSpa.Modules.Operation.Application.Services
     // Xử lý tạo thông báo giao việc/đổi người/nhắc việc, tải thông báo và đánh dấu đã đọc.
     internal class StaffNotificationService(IStaffNotificationRepository notificationRepository)
     {
-        private const int MaxIdempotencyKeyLength = 100;
         private const int DefaultPageSize = 50;
         private const int MaxPageSize = 100;
 
-        // Nghiệp vụ nội bộ tạo đúng 1 thông báo chưa đọc gắn khóa chống trùng; tham gia cùng transaction hiện tại nếu có.
+        // Nghiệp vụ nội bộ tạo đúng 1 thông báo chưa đọc; tham gia cùng transaction hiện tại nếu có.
         public async Task<StaffNotification> CreateAssignmentNotificationAsync(
             long serviceSessionId,
             long staffAssignmentId,
             string roomName,
             DateTime? expectedStartAt,
             StaffNotificationType type,
-            string? idempotencyKey,
             CancellationToken ct)
         {
             // Tạo tiêu đề và nội dung nhắc tới phiên và phòng.
@@ -39,7 +37,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                 Title = title,
                 Message = message,
                 ReadAt = null,
-                IdempotencyKey = idempotencyKey,
                 CreatedAt = DateTime.UtcNow
             };
 
@@ -54,7 +51,6 @@ namespace PetSpa.Modules.Operation.Application.Services
         public async Task<Result<StaffNotificationResponse>> SendReminderAsync(
             long serviceSessionId,
             RemindAssignmentRequest? request,
-            string? idempotencyKeyHeader,
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
@@ -62,16 +58,12 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!currentUser.CanManageOperations())
                 return Result<StaffNotificationResponse>.Forbidden("Chỉ lễ tân và quản lý mới có quyền gửi nhắc việc.");
 
-            // 2. Validate tham số đầu vào và độ dài khóa chống lặp tùy chọn.
+            // 2. Validate tham số đầu vào.
             if (serviceSessionId <= 0)
                 return Result<StaffNotificationResponse>.BadRequest("id", "Mã phiên dịch vụ phải lớn hơn 0.");
 
             if (request is null || request.AssignmentId <= 0)
                 return Result<StaffNotificationResponse>.BadRequest("assignmentId", "Mã phân công phải lớn hơn 0.");
-
-            var trimmedKey = string.IsNullOrWhiteSpace(idempotencyKeyHeader) ? null : idempotencyKeyHeader.Trim();
-            if (trimmedKey is { Length: > MaxIdempotencyKeyLength })
-                return Result<StaffNotificationResponse>.BadRequest("idempotencyKey", $"Header Idempotency-Key không được vượt quá {MaxIdempotencyKeyLength} ký tự.");
 
             // 3. Đọc thông tin phiên dịch vụ kèm các phân công để kiểm tra quyền và người nhận.
             var session = await notificationRepository.GetSessionWithAssignmentsAsync(serviceSessionId, ct);
@@ -91,24 +83,13 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (assignment.RevokedAt != null)
                 return Result<StaffNotificationResponse>.Conflict("Phân công đã bị thu hồi hoặc thay thế, không thể gửi nhắc việc.");
 
-            // 7. Kiểm tra Idempotency-Key nếu client gửi lại cùng một lần nhấn nhắc việc.
-            string? scopedKey = null;
-            if (trimmedKey is not null)
-            {
-                scopedKey = $"remind:{serviceSessionId}:{assignment.Id}:{trimmedKey}";
-                var existing = await notificationRepository.GetByIdempotencyKeyAsync(scopedKey, ct);
-                if (existing is not null)
-                    return Result<StaffNotificationResponse>.Success(ToResponse(existing, assignment.StaffId, session.Id));
-            }
-
-            // 8. Dùng lại nghiệp vụ tạo thông báo nội bộ để ghi một thông báo nhắc mới (chưa đọc).
+            // 7. Dùng lại nghiệp vụ tạo thông báo nội bộ để ghi một thông báo nhắc mới (chưa đọc).
             var created = await CreateAssignmentNotificationAsync(
                 session.Id,
                 assignment.Id,
                 session.Room.RoomName,
                 session.ExpectedStartAt,
                 StaffNotificationType.REMINDER,
-                scopedKey,
                 ct);
 
             return Result<StaffNotificationResponse>.Created(ToResponse(created, assignment.StaffId, session.Id));

@@ -6,8 +6,8 @@ namespace PetSpa.Modules.Booking.Contracts;
 
 public interface IBookingModule
 {
-    // Operation giữ khóa lịch bằng giao dịch này trước khi tạo nhóm phiên.
-    // Đọc lịch đã khóa và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
+    // Chạy trong giao dịch của Operation để lịch và nhóm phiên được lưu cùng nhau.
+    // Đọc lịch và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
     Task<BookingContractResult<BookingHandoffCandidate>> GetHandoffCandidateAsync(
         long bookingId, DbTransaction transaction, CancellationToken ct = default);
 
