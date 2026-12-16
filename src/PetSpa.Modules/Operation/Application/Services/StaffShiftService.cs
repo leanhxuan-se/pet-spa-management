@@ -19,6 +19,8 @@ namespace PetSpa.Modules.Operation.Application.Services
         private const int DefaultPageSize = 20;
         private const int MaxPageSize = 100;
 
+        // Tên trạng thái client được gửi trong bộ lọc (không phân biệt hoa thường).
+        // Dùng bảng tra thay cho Enum.TryParse vì Enum.TryParse còn nhận cả số như "1".
         private static readonly Dictionary<string, StaffShiftStatus> AllowedStatuses = new(StringComparer.OrdinalIgnoreCase)
         {
             [nameof(StaffShiftStatus.SCHEDULED)] = StaffShiftStatus.SCHEDULED,
@@ -34,13 +36,17 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            if (currentUser.GetStaffId() is not { } staffId)
+            // 1. Chỉ tài khoản nhân viên (có mã nhân viên) mới xem được ca của mình.
+            var staffId = currentUser.GetStaffId();
+            if (staffId is null)
                 return Result<IReadOnlyList<StaffShiftResponse>>.Forbidden("Chỉ tài khoản nhân viên mới có quyền xem ca làm của mình.");
 
+            // 2. Kiểm tra khoảng ngày (mặc định quanh hôm nay).
             if (!PersonalDateWindow.TryRead(from, to, BusinessTime.Today, out var window, out var errors))
                 return Result<IReadOnlyList<StaffShiftResponse>>.ValidationFailed(errors);
 
-            var shifts = await staffShiftRepository.GetByStaffIdAsync(staffId, window, ct);
+            // 3. Đọc ca trong khoảng ngày.
+            var shifts = await staffShiftRepository.GetByStaffIdAsync(staffId.Value, window, ct);
             return Result<IReadOnlyList<StaffShiftResponse>>.Success(shifts);
         }
 
@@ -56,16 +62,17 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
+            // 1. Chỉ quản lý/admin được xem danh sách ca.
             if (!currentUser.CanManageStaff())
                 return Result<PagedStaffShiftResponse>.Forbidden("Bạn không có quyền xem danh sách ca làm.");
 
+            // 2. Kiểm tra ngày, mã nhân viên, trạng thái, kích thước trang và cursor.
             var errors = new Dictionary<string, string[]>();
             var effectivePageSize = pageSize ?? DefaultPageSize;
             StaffShiftStatus? parsedStatus = null;
             StaffShiftCursor? after = null;
 
-            // Kiểm tra ngày, mã nhân viên, trạng thái, kích thước trang và cursor.
-            if (date is { } day && (day == DateOnly.MinValue || day == DateOnly.MaxValue))
+            if (date.HasValue && (date.Value == DateOnly.MinValue || date.Value == DateOnly.MaxValue))
                 errors["date"] = ["Ngày làm việc không hợp lệ."];
 
             if (staffId.HasValue && staffId.Value <= 0)
@@ -73,10 +80,10 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             if (status is not null)
             {
-                if (!TryParseShiftStatus(status, out var validStatus))
-                    errors["status"] = ["Trạng thái ca làm không hợp lệ. Chỉ chấp nhận: SCHEDULED, WORKING, COMPLETED, CANCELLED."];
-                else
+                if (TryParseShiftStatus(status, out var validStatus))
                     parsedStatus = validStatus;
+                else
+                    errors["status"] = ["Trạng thái ca làm không hợp lệ. Chỉ chấp nhận: SCHEDULED, WORKING, COMPLETED, CANCELLED."];
             }
 
             if (pageSize.HasValue && (pageSize.Value <= 0 || pageSize.Value > MaxPageSize))
@@ -88,6 +95,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (errors.Count > 0)
                 return Result<PagedStaffShiftResponse>.ValidationFailed(errors);
 
+            // 3. Đọc dư một dòng (pageSize + 1) để biết còn trang sau hay không.
             var rows = await staffShiftRepository.GetPageAsync(
                 date,
                 staffId,
@@ -96,15 +104,12 @@ namespace PetSpa.Modules.Operation.Application.Services
                 effectivePageSize + 1,
                 ct);
 
-            // Cắt số ca trả về và tạo cursor khi còn dữ liệu.
-            var items = rows.Count > effectivePageSize
-                ? rows.Take(effectivePageSize).ToArray()
-                : rows;
+            // 4. Còn trang sau thì bỏ dòng dư và tạo cursor từ dòng cuối của trang này.
+            if (rows.Count <= effectivePageSize)
+                return Result<PagedStaffShiftResponse>.Success(new PagedStaffShiftResponse(rows, null));
 
-            var nextCursor = rows.Count > effectivePageSize
-                ? EncodeCursor(items[^1])
-                : null;
-
+            var items = rows.Take(effectivePageSize).ToArray();
+            var nextCursor = EncodeCursor(items[^1]);
             return Result<PagedStaffShiftResponse>.Success(new PagedStaffShiftResponse(items, nextCursor));
         }
 
@@ -116,10 +121,11 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Kiểm tra quyền quản lý và dữ liệu ca mới.
+            // 1. Kiểm tra quyền quản lý.
             if (!currentUser.CanManageStaff())
                 return Result<StaffShiftResponse>.Forbidden("Bạn không có quyền tạo ca làm.");
 
+            // 2. Kiểm tra dữ liệu ca mới.
             if (request is null)
                 return Result<StaffShiftResponse>.BadRequest("message", "Dữ liệu tạo ca làm không được để trống.");
 
@@ -132,7 +138,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (errors.Count > 0)
                 return Result<StaffShiftResponse>.ValidationFailed(errors);
 
-            // Chỉ lập ca cho nhân viên đang hoạt động.
+            // 3. Mở giao dịch; chỉ lập ca cho nhân viên đang hoạt động có vai trò STAFF (người thực hiện dịch vụ).
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
             var staffInfo = await staffShiftRepository.GetStaffInfoAsync(request.StaffId, ct);
             if (staffInfo is null)
@@ -141,11 +147,10 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (staffInfo.Status != StaffStatus.ACTIVE)
                 return Result<StaffShiftResponse>.UnActive("staffId", "Chỉ có thể tạo ca làm cho nhân viên đang hoạt động (ACTIVE).");
 
-            // Chỉ nhân viên thực hiện dịch vụ (STAFF) mới có ca làm.
             if (staffInfo.Role != StaffRole.STAFF)
                 return Result<StaffShiftResponse>.Conflict("staffId", "Chỉ nhân viên có vai trò STAFF mới được xếp ca làm.");
 
-            // Kiểm tra ca mới không trùng với ca hiện có.
+            // 4. Ca mới không được trùng giờ với ca hiện có của nhân viên.
             var hasOverlap = await staffShiftRepository.HasOverlappingShiftAsync(
                 request.StaffId,
                 request.ShiftDate,
@@ -157,7 +162,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (hasOverlap)
                 return Result<StaffShiftResponse>.Conflict("Nhân viên đã có ca làm trùng khung giờ trong ngày này.");
 
-            // Tạo ca đã lên lịch, ghi thời điểm tạo rồi lưu.
+            // 5. Tạo ca ở trạng thái SCHEDULED, lưu và xác nhận giao dịch.
             var now = DateTime.UtcNow;
             var shift = new StaffShift
             {
@@ -189,23 +194,27 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
+            // 1. Body phải có ít nhất một trường.
             if (request is null || (!request.HasSchedule && request.Status is null))
                 return Task.FromResult(Result<StaffShiftResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa."));
 
-            if (request.Status is not { } status)
+            // 2. Không có status: đây là yêu cầu điều chỉnh lịch ca.
+            if (request.Status is null)
                 return UpdateAsync(id, request, currentUser, ct);
 
+            // 3. Có status: không được gửi kèm ngày/giờ.
             if (request.HasSchedule)
                 return Task.FromResult(Result<StaffShiftResponse>.BadRequest(
                     "status", "Không gửi status cùng ngày hoặc giờ ca; điều chỉnh lịch và chuyển trạng thái là hai yêu cầu riêng."));
 
-            return status switch
-            {
-                StaffShiftStatus.WORKING => StartAsync(id, currentUser, ct),
-                StaffShiftStatus.COMPLETED => FinishAsync(id, currentUser, ct),
-                _ => Task.FromResult(Result<StaffShiftResponse>.BadRequest(
-                    "status", "Trạng thái phải là WORKING (vào ca) hoặc COMPLETED (kết thúc ca); hủy ca dùng DELETE."))
-            };
+            // 4. Chuyển trạng thái: WORKING = vào ca, COMPLETED = kết thúc ca.
+            if (request.Status == StaffShiftStatus.WORKING)
+                return StartAsync(id, currentUser, ct);
+            if (request.Status == StaffShiftStatus.COMPLETED)
+                return FinishAsync(id, currentUser, ct);
+
+            return Task.FromResult(Result<StaffShiftResponse>.BadRequest(
+                "status", "Trạng thái phải là WORKING (vào ca) hoặc COMPLETED (kết thúc ca); hủy ca dùng DELETE."));
         }
 
         /// <summary>
@@ -217,7 +226,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Kiểm tra quyền quản lý, mã ca và nội dung yêu cầu.
+            // 1. Kiểm tra quyền quản lý, mã ca và nội dung yêu cầu.
             if (!currentUser.CanManageStaff())
                 return Result<StaffShiftResponse>.Forbidden("Bạn không có quyền điều chỉnh ca làm.");
 
@@ -227,13 +236,13 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (request is null)
                 return Result<StaffShiftResponse>.BadRequest("message", "Dữ liệu điều chỉnh ca làm không được để trống.");
 
-            // Đọc ca và kiểm tra ca vẫn ở trạng thái đã lên lịch.
+            // 2. Mở giao dịch và đọc ca.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
             var shift = await staffShiftRepository.GetByIdWithStaffAsync(id, ct);
             if (shift is null)
                 return Result<StaffShiftResponse>.NotFound("Không tìm thấy ca làm.");
 
-            // Ghép giá trị mới với lịch đang lưu.
+            // 3. Ghép giá trị mới với lịch đang lưu rồi kiểm tra.
             var shiftDate = request.ShiftDate ?? shift.ShiftDate;
             var startTime = request.StartTime ?? shift.StartTime;
             var endTime = request.EndTime ?? shift.EndTime;
@@ -243,15 +252,15 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (errors.Count > 0)
                 return Result<StaffShiftResponse>.ValidationFailed(errors);
 
+            // 4. Chỉ ca SCHEDULED (chưa vào ca) mới được điều chỉnh.
+            if (shift.Status == StaffShiftStatus.WORKING)
+                return Result<StaffShiftResponse>.Conflict(
+                    "Ca làm đang thực hiện (WORKING) không thể điều chỉnh để giữ nguyên mốc giờ bắt đầu thực tế.");
             if (shift.Status != StaffShiftStatus.SCHEDULED)
-            {
-                var reason = shift.Status == StaffShiftStatus.WORKING
-                    ? "Ca làm đang thực hiện (WORKING) không thể điều chỉnh để giữ nguyên mốc giờ bắt đầu thực tế."
-                    : $"Chỉ có thể điều chỉnh ca làm ở trạng thái SCHEDULED (trạng thái hiện tại: {shift.Status}).";
-                return Result<StaffShiftResponse>.Conflict(reason);
-            }
+                return Result<StaffShiftResponse>.Conflict(
+                    $"Chỉ có thể điều chỉnh ca làm ở trạng thái SCHEDULED (trạng thái hiện tại: {shift.Status}).");
 
-            // Kiểm tra trùng ca, loại ca đang chỉnh sửa khỏi phép so sánh.
+            // 5. Kiểm tra trùng ca, loại ca đang chỉnh sửa khỏi phép so sánh.
             var hasOverlap = await staffShiftRepository.HasOverlappingShiftAsync(
                 shift.StaffId,
                 shiftDate,
@@ -263,7 +272,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (hasOverlap)
                 return Result<StaffShiftResponse>.Conflict("Nhân viên đã có ca làm khác trùng khung giờ trong ngày này.");
 
-            // Kiểm tra khung giờ mới vẫn bao phủ các phiên đã được giao trong ca cũ.
+            // 6. Khung giờ mới phải vẫn bao phủ các phiên đã được giao trong ca cũ.
+            //    Ca lưu theo giờ Việt Nam còn phiên lưu UTC, nên đổi giờ ca sang UTC trước khi so sánh (D-12).
             var oldStartUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.StartTime);
             var oldEndUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.EndTime);
             var newStartUtc = BusinessTime.ToUtc(shiftDate, startTime);
@@ -283,7 +293,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     $"Khung giờ ca làm mới không còn bao phủ đầy đủ các phiên dịch vụ đã phân công (mã phiên: {string.Join(", ", conflictingSessionIds)}). Vui lòng bố trí lại phiên trước khi điều chỉnh ca.");
             }
 
-            // Áp dụng lịch mới và lưu thay đổi.
+            // 7. Áp dụng lịch mới, lưu và xác nhận giao dịch.
             shift.ShiftDate = shiftDate;
             shift.StartTime = startTime;
             shift.EndTime = endTime;
@@ -303,19 +313,20 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Kiểm tra quyền quản lý và mã ca cần hủy.
+            // 1. Kiểm tra quyền quản lý và mã ca cần hủy.
             if (!currentUser.CanManageStaff())
                 return Result<bool>.Forbidden("Bạn không có quyền hủy ca làm.");
 
             if (id <= 0)
                 return Result<bool>.BadRequest("id", "Mã ca làm phải lớn hơn 0.");
 
-            // Đọc ca và kiểm tra trạng thái hiện tại.
+            // 2. Mở giao dịch và đọc ca.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
             var shift = await staffShiftRepository.GetByIdAsync(id, ct);
             if (shift is null)
                 return Result<bool>.NotFound("Không tìm thấy ca làm.");
 
+            // 3. Kiểm tra trạng thái: đã hủy thì trả thành công luôn; ca đang làm hoặc đã xong thì không hủy được.
             if (shift.Status == StaffShiftStatus.CANCELLED)
                 return Result<bool>.NoContent();
 
@@ -325,7 +336,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (shift.Status == StaffShiftStatus.COMPLETED)
                 return Result<bool>.Conflict("Ca làm đã hoàn tất (COMPLETED), không thể hủy.");
 
-            // Kiểm tra ca không còn phiên được phân công trong khung giờ.
+            // 4. Ca không được còn phiên đã phân công trong khung giờ.
             var shiftStartUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.StartTime);
             var shiftEndUtc = BusinessTime.ToUtc(shift.ShiftDate, shift.EndTime);
 
@@ -338,7 +349,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (hasActiveAssignments)
                 return Result<bool>.Conflict("Ca vẫn còn phiên phân công, chưa thể hủy.");
 
-            // Đánh dấu đã hủy và lưu thay đổi.
+            // 5. Đánh dấu đã hủy, lưu và xác nhận giao dịch.
             shift.Status = StaffShiftStatus.CANCELLED;
             shift.UpdatedAt = DateTime.UtcNow;
 
@@ -356,14 +367,14 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Kiểm tra tài khoản nhân viên và mã ca.
+            // 1. Kiểm tra tài khoản nhân viên và mã ca.
             if (!currentUser.HasStaffRole())
                 return Result<StaffShiftResponse>.Forbidden("Bạn không có quyền ghi nhận vào ca.");
 
             if (id <= 0)
                 return Result<StaffShiftResponse>.BadRequest("id", "Mã ca làm phải lớn hơn 0.");
 
-            // Đọc ca và kiểm tra người thao tác có quyền ghi nhận vào ca.
+            // 2. Mở giao dịch, đọc ca và kiểm tra người thao tác có quyền ghi nhận cho ca này.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
             var shift = await staffShiftRepository.GetByIdWithStaffAsync(id, ct);
             if (shift is null)
@@ -372,14 +383,14 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!currentUser.CanRecordStaffShift(shift.StaffId))
                 return Result<StaffShiftResponse>.Forbidden("Bạn không có quyền ghi nhận vào ca cho ca làm này.");
 
-            // Chấp nhận yêu cầu lặp nếu đã vào ca, kiểm tra ca đang chờ bắt đầu ở lần đầu.
+            // 3. Đã vào ca rồi thì trả kết quả hiện tại (gọi lại vẫn an toàn); lần đầu thì ca phải SCHEDULED.
             if (shift.Status == StaffShiftStatus.WORKING)
                 return Result<StaffShiftResponse>.Success(ToResponse(shift));
 
             if (shift.Status != StaffShiftStatus.SCHEDULED)
                 return Result<StaffShiftResponse>.Conflict($"Không thể vào ca khi ca làm đang ở trạng thái {shift.Status}.");
 
-            // Chuyển sang đang làm và lưu thời điểm vào ca.
+            // 4. Chuyển sang WORKING, ghi thời điểm vào ca, lưu và xác nhận giao dịch.
             var now = DateTime.UtcNow;
             shift.Status = StaffShiftStatus.WORKING;
             shift.StartedAt ??= now;
@@ -399,14 +410,14 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Kiểm tra tài khoản nhân viên và mã ca.
+            // 1. Kiểm tra tài khoản nhân viên và mã ca.
             if (!currentUser.HasStaffRole())
                 return Result<StaffShiftResponse>.Forbidden("Bạn không có quyền ghi nhận kết thúc ca.");
 
             if (id <= 0)
                 return Result<StaffShiftResponse>.BadRequest("id", "Mã ca làm phải lớn hơn 0.");
 
-            // Đọc ca và kiểm tra quyền ghi nhận kết thúc.
+            // 2. Mở giao dịch, đọc ca và kiểm tra quyền ghi nhận kết thúc.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
             var shift = await staffShiftRepository.GetByIdWithStaffAsync(id, ct);
             if (shift is null)
@@ -415,24 +426,25 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!currentUser.CanRecordStaffShift(shift.StaffId))
                 return Result<StaffShiftResponse>.Forbidden("Bạn không có quyền ghi nhận kết thúc ca cho ca làm này.");
 
-            // Xử lý yêu cầu lặp và kiểm tra ca đang làm.
+            // 3. Đã kết thúc rồi thì trả kết quả hiện tại; lần đầu thì ca phải đang WORKING.
             if (shift.Status == StaffShiftStatus.COMPLETED)
                 return Result<StaffShiftResponse>.Success(ToResponse(shift));
 
             if (shift.Status != StaffShiftStatus.WORKING)
                 return Result<StaffShiftResponse>.Conflict($"Chỉ có thể kết thúc ca đang ở trạng thái WORKING (trạng thái hiện tại: {shift.Status}).");
 
-            // Chặn kết thúc nếu vẫn còn phiên đang thực hiện.
+            // 4. Không cho kết thúc ca khi nhân viên vẫn còn phiên đang thực hiện.
             var hasInProgressSessions = await staffShiftRepository.HasInProgressAssignedSessionsAsync(shift.StaffId, ct);
             if (hasInProgressSessions)
                 return Result<StaffShiftResponse>.Conflict("Còn phiên dịch vụ đang làm, chưa thể kết thúc ca.");
 
-            // Ghi thời điểm kết thúc từ lúc bắt đầu trở đi rồi lưu.
+            // 5. Giờ kết thúc không được sớm hơn giờ vào ca (phòng khi đồng hồ máy chủ lệch).
             var now = DateTime.UtcNow;
-            var finishedAt = shift.StartedAt.HasValue && now < shift.StartedAt.Value
-                ? shift.StartedAt.Value
-                : now;
+            var finishedAt = now;
+            if (shift.StartedAt.HasValue && now < shift.StartedAt.Value)
+                finishedAt = shift.StartedAt.Value;
 
+            // 6. Chuyển sang COMPLETED, lưu và xác nhận giao dịch.
             shift.Status = StaffShiftStatus.COMPLETED;
             shift.FinishedAt ??= finishedAt;
             shift.UpdatedAt = now;
@@ -461,10 +473,12 @@ namespace PetSpa.Modules.Operation.Application.Services
         private static bool TryParseShiftStatus(string raw, out StaffShiftStatus status)
         {
             status = default;
-            return !string.IsNullOrWhiteSpace(raw) && AllowedStatuses.TryGetValue(raw.Trim(), out status);
+            if (string.IsNullOrWhiteSpace(raw))
+                return false;
+            return AllowedStatuses.TryGetValue(raw.Trim(), out status);
         }
 
-        // Mã hóa ngày, giờ bắt đầu và mã ca thành khóa phân trang.
+        // Mã hóa ngày, giờ bắt đầu và mã ca thành khóa phân trang dạng "yyyy-MM-dd|HH:mm:ss.fffffff|id" (Base64Url).
         private static string EncodeCursor(StaffShiftResponse item)
         {
             var payload = string.Create(
@@ -473,45 +487,49 @@ namespace PetSpa.Modules.Operation.Application.Services
             return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(payload));
         }
 
-        // Giải mã và kiểm tra ngày, giờ bắt đầu và mã ca trong cursor.
+        // Giải mã cursor và kiểm tra ba phần: ngày, giờ bắt đầu và mã ca.
         private static bool TryDecodeCursor(string value, out StaffShiftCursor? cursor)
         {
             cursor = null;
-            if (value.Length is 0 or > 256)
+            if (value.Length == 0 || value.Length > 256)
                 return false;
 
+            // 1. Giải mã Base64Url thành chuỗi và tách theo dấu '|'.
+            string decoded;
             try
             {
-                var decoded = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(value));
-                var parts = decoded.Split('|');
-                if (parts.Length != 3)
-                    return false;
-
-                // Kiểm tra định dạng ngày, giờ bắt đầu và mã ca.
-                if (!DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var shiftDate)
-                    || shiftDate == DateOnly.MinValue
-                    || shiftDate == DateOnly.MaxValue)
-                {
-                    return false;
-                }
-
-                if (!TimeOnly.TryParseExact(parts[1], "HH:mm:ss.fffffff", CultureInfo.InvariantCulture, DateTimeStyles.None, out var startTime))
-                    return false;
-
-                if (!long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
-                    return false;
-
-                // Tạo cursor từ ba giá trị hợp lệ.
-                cursor = new StaffShiftCursor(shiftDate, startTime, id);
-                return true;
+                decoded = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(value));
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException)
             {
                 return false;
             }
+
+            var parts = decoded.Split('|');
+            if (parts.Length != 3)
+                return false;
+
+            // 2. Kiểm tra định dạng ngày, giờ bắt đầu và mã ca.
+            if (!DateOnly.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var shiftDate)
+                || shiftDate == DateOnly.MinValue
+                || shiftDate == DateOnly.MaxValue)
+            {
+                return false;
+            }
+
+            if (!TimeOnly.TryParseExact(parts[1], "HH:mm:ss.fffffff", CultureInfo.InvariantCulture, DateTimeStyles.None, out var startTime))
+                return false;
+
+            if (!long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
+                return false;
+
+            // 3. Tạo cursor từ ba giá trị hợp lệ.
+            cursor = new StaffShiftCursor(shiftDate, startTime, id);
+            return true;
         }
 
         // Ánh xạ ca làm, thông tin nhân viên và các mốc làm việc sang phản hồi.
+        // Tên nhân viên lấy từ tham số nếu có, nếu không thì từ Staff đã nạp kèm ca.
         private static StaffShiftResponse ToResponse(StaffShift shift, string? staffName = null) =>
             new(
                 shift.Id,
@@ -525,6 +543,5 @@ namespace PetSpa.Modules.Operation.Application.Services
                 shift.Status,
                 shift.CreatedAt,
                 shift.UpdatedAt);
-        
     }
 }

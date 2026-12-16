@@ -24,21 +24,33 @@ internal sealed class BookingModuleContract(
         if (bookingDetailIds.Count == 0)
             return [];
 
+        // 1. Đọc mã tùy chọn và mã thú cưng của từng dòng dịch vụ.
         var rows = await readDb.BookingDetails.AsNoTracking()
             .Where(detail => bookingDetailIds.Contains(detail.Id))
             .Select(detail => new { detail.Id, detail.ServiceOptionsId, detail.Booking.PetId })
+            .OrderBy(detail => detail.Id)
             .ToListAsync(ct);
-        var pets = (await customers.GetPetCareInfosAsync(rows.Select(r => r.PetId).Distinct().ToArray(), ct))
-            .ToDictionary(pet => pet.PetId);
-        var services = (await resources.GetServiceOptionDescriptionsAsync(
-                rows.Select(r => r.ServiceOptionsId).Distinct().ToArray(), ct))
-            .ToDictionary(service => service.Id);
 
-        return rows.Where(r => pets.ContainsKey(r.PetId) && services.ContainsKey(r.ServiceOptionsId))
-            .OrderBy(r => r.Id)
-            .Select(r => new BookingDetailCareContext(r.Id, pets[r.PetId].Name, pets[r.PetId].Species,
-                pets[r.PetId].WeightKg, services[r.ServiceOptionsId].ServiceName, pets[r.PetId].SpecialNote))
-            .ToArray();
+        // 2. Hỏi module Customer thông tin thú cưng, module Resource tên dịch vụ (mỗi module một lần).
+        var petIds = rows.Select(r => r.PetId).Distinct().ToArray();
+        var petList = await customers.GetPetCareInfosAsync(petIds, ct);
+        var pets = petList.ToDictionary(pet => pet.PetId);
+
+        var optionIds = rows.Select(r => r.ServiceOptionsId).Distinct().ToArray();
+        var serviceList = await resources.GetServiceOptionDescriptionsAsync(optionIds, ct);
+        var services = serviceList.ToDictionary(service => service.Id);
+
+        // 3. Ghép lại; dòng thiếu thú cưng hoặc dịch vụ thì bỏ qua.
+        var result = new List<BookingDetailCareContext>();
+        foreach (var row in rows)
+        {
+            if (!pets.TryGetValue(row.PetId, out var pet) || !services.TryGetValue(row.ServiceOptionsId, out var service))
+                continue;
+
+            result.Add(new BookingDetailCareContext(
+                row.Id, pet.Name, pet.Species, pet.WeightKg, service.ServiceName, pet.SpecialNote));
+        }
+        return result;
     }
 
     // Ánh xạ mỗi mã dòng dịch vụ sang nhóm bàn giao của lịch chứa nó để vận hành theo dõi (D-25).
@@ -46,25 +58,31 @@ internal sealed class BookingModuleContract(
     public async Task<IReadOnlyDictionary<long, BookingSessionGroup>> GetSessionGroupsByDetailIdsAsync(
         IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct)
     {
+        var result = new Dictionary<long, BookingSessionGroup>();
         if (bookingDetailIds.Count == 0)
-            return new Dictionary<long, BookingSessionGroup>();
+            return result;
 
+        // 1. Đọc các lịch hẹn có chứa ít nhất một dòng được hỏi, kèm mọi dòng của lịch.
         var ids = bookingDetailIds.ToArray();
         var bookings = await readDb.Set<BookingEntity>().AsNoTracking()
             .Where(booking => booking.BookingDetails.Any(detail => ids.Contains(detail.Id)))
             .Include(booking => booking.BookingDetails)
             .ToListAsync(ct);
 
+        // 2. Với mỗi lịch, tạo một nhóm rồi gắn nhóm đó cho từng dòng được hỏi.
         var requested = ids.ToHashSet();
-        return bookings
-            .SelectMany(booking =>
+        foreach (var booking in bookings)
+        {
+            long[] handedOffIds = booking.HasCompleteHandoff() ? booking.HandedOffDetailIds() : [];
+            var group = new BookingSessionGroup(booking.Id, booking.Status, booking.SessionsCreatedAt, handedOffIds);
+
+            foreach (var detail in booking.BookingDetails)
             {
-                var group = new BookingSessionGroup(booking.Id, booking.Status, booking.SessionsCreatedAt,
-                    booking.HasCompleteHandoff() ? booking.HandedOffDetailIds() : []);
-                return booking.BookingDetails.Where(detail => requested.Contains(detail.Id))
-                    .Select(detail => KeyValuePair.Create(detail.Id, group));
-            })
-            .ToDictionary();
+                if (requested.Contains(detail.Id))
+                    result.Add(detail.Id, group);
+            }
+        }
+        return result;
     }
 
     // Đọc lịch và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
@@ -72,12 +90,14 @@ internal sealed class BookingModuleContract(
         long bookingId, DbTransaction transaction, CancellationToken ct = default)
         => WithBookingAsync(bookingId, transaction, (booking, _, _) =>
         {
-            var result = CanStartHandoff(booking) || booking.HasCompleteHandoff()
-                ? BookingContractResult<BookingHandoffCandidate>.Success(new(booking.Id, booking.PetId, booking.BookingTime,
-                    SelectHandoffDetails(booking).OrderBy(detail => detail.Id).Select(ToSessionDetail).ToArray(),
-                    booking.SessionsCreatedAt))
-                : BookingContractResult<BookingHandoffCandidate>.Conflict("Lịch chưa đủ điều kiện bàn giao.");
-            return Task.FromResult(result);
+            // Lịch phải sẵn sàng bàn giao, hoặc đã bàn giao xong (để yêu cầu gửi lại nhận kết quả cũ).
+            if (!CanStartHandoff(booking) && !booking.HasCompleteHandoff())
+                return Task.FromResult(BookingContractResult<BookingHandoffCandidate>.Conflict("Lịch chưa đủ điều kiện bàn giao."));
+
+            var details = SelectHandoffDetails(booking).OrderBy(detail => detail.Id).Select(ToSessionDetail).ToArray();
+            var candidate = new BookingHandoffCandidate(
+                booking.Id, booking.PetId, booking.BookingTime, details, booking.SessionsCreatedAt);
+            return Task.FromResult(BookingContractResult<BookingHandoffCandidate>.Success(candidate));
         }, ct);
 
     // Ghi mốc đã tạo phiên và tập chi tiết bàn giao trong giao dịch của module gọi.
@@ -85,27 +105,32 @@ internal sealed class BookingModuleContract(
         long bookingId, IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default)
         => WithBookingAsync(bookingId, transaction, async (booking, repository, token) =>
         {
-            // Kiểm tra danh sách bàn giao có phần tử, không trùng và có mã hợp lệ.
+            // 1. Danh sách bàn giao phải có phần tử, không trùng và có mã hợp lệ.
             var selected = bookingDetailIds.ToHashSet();
             if (selected.Count == 0 || selected.Count != bookingDetailIds.Count || selected.Any(id => id <= 0))
                 return BookingContractResult<BookingHandoff>.Conflict("Tập dòng bàn giao phải có ID hợp lệ và không trùng.");
 
-            // Đối chiếu tập chi tiết đã bàn giao nếu yêu cầu được gửi lại.
+            // 2. Lịch đã bàn giao rồi (yêu cầu gửi lại): chỉ thành công nếu đúng tập dòng cũ.
             if (booking.SessionsCreatedAt.HasValue)
             {
-                return booking.HasCompleteHandoff() && selected.SetEquals(booking.HandedOffDetailIds())
-                    ? BookingContractResult<BookingHandoff>.Success(ToHandoff(booking))
-                    : BookingContractResult<BookingHandoff>.Conflict("Lịch đã bàn giao với tập dòng khác hoặc thiếu dữ liệu.");
+                if (booking.HasCompleteHandoff() && selected.SetEquals(booking.HandedOffDetailIds()))
+                    return BookingContractResult<BookingHandoff>.Success(ToHandoff(booking));
+                return BookingContractResult<BookingHandoff>.Conflict("Lịch đã bàn giao với tập dòng khác hoặc thiếu dữ liệu.");
             }
-            // Kiểm tra lịch đủ điều kiện và tập chi tiết đúng với lịch.
-            if (!CanStartHandoff(booking) || !selected.SetEquals(SelectHandoffDetails(booking).Select(d => d.Id)))
+
+            // 3. Lịch phải đủ điều kiện và tập dòng phải đúng bằng các dòng còn hiệu lực của lịch.
+            var expectedIds = SelectHandoffDetails(booking).Select(d => d.Id);
+            if (!CanStartHandoff(booking) || !selected.SetEquals(expectedIds))
                 return BookingContractResult<BookingHandoff>.Conflict("Bàn giao yêu cầu lịch CONFIRMED và đủ tập dòng còn hiệu lực.");
 
-            // Ghi thời điểm bàn giao cho lịch và từng chi tiết được bàn giao rồi lưu.
+            // 4. Ghi thời điểm bàn giao cho lịch và từng dòng được bàn giao rồi lưu.
             var now = BookingEntity.UtcNow();
             booking.SessionsCreatedAt = now;
-            foreach (var detail in booking.BookingDetails.Where(d => selected.Contains(d.Id)))
-                detail.HandedOffAt = now;
+            foreach (var detail in booking.BookingDetails)
+            {
+                if (selected.Contains(detail.Id))
+                    detail.HandedOffAt = now;
+            }
             booking.UpdatedAt = now;
             await repository.SaveChangesAsync(token);
             return BookingContractResult<BookingHandoff>.Success(ToHandoff(booking));
@@ -115,78 +140,110 @@ internal sealed class BookingModuleContract(
     public Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(
         long bookingDetailId, BookingDetailStatus status, DbTransaction transaction,
         CancellationToken ct = default)
-        => WithBookingAsync(
-            db => db.BookingDetails.Where(d => d.Id == bookingDetailId).Select(d => (long?)d.BookingId).SingleOrDefaultAsync(ct),
-            transaction, async (booking, repository, token) =>
+    {
+        // Tìm mã lịch hẹn chứa dòng dịch vụ này (chạy trong cùng giao dịch).
+        Task<long?> FindBookingIdAsync(BookingDbContext db) => db.BookingDetails
+            .Where(d => d.Id == bookingDetailId)
+            .Select(d => (long?)d.BookingId)
+            .SingleOrDefaultAsync(ct);
+
+        return WithBookingAsync(FindBookingIdAsync, transaction, async (booking, repository, token) =>
         {
-            // Kiểm tra chi tiết đã được bàn giao và trạng thái đích được hỗ trợ.
+            // 1. Dòng phải thuộc tập đã bàn giao của lịch.
             var detail = booking.BookingDetails.SingleOrDefault(d => d.Id == bookingDetailId);
-            if (!booking.HasCompleteHandoff() || detail?.HandedOffAt is null)
+            if (!booking.HasCompleteHandoff() || detail is null || detail.HandedOffAt is null)
                 return BookingContractResult<BookingSessionDetail>.Conflict("Dòng dịch vụ không thuộc tập đã bàn giao của lịch.");
-            if (status is not (BookingDetailStatus.WORKING or BookingDetailStatus.COMPLETED or BookingDetailStatus.INTERRUPTED))
+
+            // 2. Chỉ nhận ba trạng thái do phiên dịch vụ gửi sang.
+            var supported = status == BookingDetailStatus.WORKING
+                || status == BookingDetailStatus.COMPLETED
+                || status == BookingDetailStatus.INTERRUPTED;
+            if (!supported)
                 return BookingContractResult<BookingSessionDetail>.Conflict("Trạng thái đồng bộ không hợp lệ.");
 
-            // Kiểm tra quy tắc chuyển trạng thái của chi tiết.
+            // 3. Đã ở đúng trạng thái thì trả kết quả luôn (gọi lại vẫn an toàn).
             if (detail.Status == status)
                 return BookingContractResult<BookingSessionDetail>.Success(ToSessionDetail(detail));
+
+            // 4. Kiểm tra quy tắc chuyển trạng thái của dòng.
             if (booking.Status != BookingStatus.CONFIRMED || !detail.CanSyncTo(status))
                 return BookingContractResult<BookingSessionDetail>.Conflict("Dòng dịch vụ không thể chuyển sang trạng thái yêu cầu.");
 
-            // Lưu tiến độ mới của chi tiết và cập nhật thời điểm sửa lịch.
+            // 5. Lưu tiến độ mới của dòng và cập nhật thời điểm sửa lịch.
             detail.Status = status;
             booking.UpdatedAt = BookingEntity.UtcNow();
             await repository.SaveChangesAsync(token);
             return BookingContractResult<BookingSessionDetail>.Success(ToSessionDetail(detail));
         }, ct);
+    }
 
     // Đọc lịch hẹn và trả các chi tiết đủ điều kiện tính tiền.
     public async Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(
         long bookingId, CancellationToken ct = default)
     {
         var booking = await reader.GetByIdAsync(bookingId, ct);
-        return booking is null ? BookingContractResult<BillableBooking>.NotFound() : GetBillableResult(booking);
+        if (booking is null)
+            return BookingContractResult<BillableBooking>.NotFound();
+        return GetBillableResult(booking);
     }
 
-    // Chạy thao tác trên lịch hẹn trong cùng giao dịch PostgreSQL của module gọi.
+    // Chạy thao tác trên lịch hẹn đã biết mã, trong cùng giao dịch PostgreSQL của module gọi.
     private static Task<BookingContractResult<T>> WithBookingAsync<T>(
         long bookingId, DbTransaction transaction,
         Func<BookingEntity, IBookingRepository, CancellationToken, Task<BookingContractResult<T>>> action,
         CancellationToken ct)
         => WithBookingAsync(_ => Task.FromResult<long?>(bookingId), transaction, action, ct);
 
-    // Xác định mã lịch trong cùng giao dịch rồi tải lịch hẹn để xử lý.
+    // Mở BookingDbContext dùng chung giao dịch của module gọi, tìm và tải lịch hẹn, rồi chạy `action` trên lịch đó.
+    // Nhờ dùng chung giao dịch, nếu module gọi quay lui thì thay đổi ở Booking cũng quay lui theo.
     private static async Task<BookingContractResult<T>> WithBookingAsync<T>(
         Func<BookingDbContext, Task<long?>> findBookingId, DbTransaction transaction,
         Func<BookingEntity, IBookingRepository, CancellationToken, Task<BookingContractResult<T>>> action,
         CancellationToken ct)
     {
-        // Xác minh giao dịch được mở trên kết nối Npgsql.
+        // 1. Giao dịch phải là giao dịch Npgsql đang mở trên một kết nối.
         if (transaction is not NpgsqlTransaction { Connection: NpgsqlConnection connection })
             throw new ArgumentException("An active PostgreSQL transaction is required.", nameof(transaction));
 
-        // Tạo DbContext tham gia cùng giao dịch của module gọi.
+        // 2. Tạo DbContext trên cùng kết nối và tham gia giao dịch đó.
         var options = new DbContextOptionsBuilder<BookingDbContext>().UseNpgsql(connection).Options;
         await using var db = new BookingDbContext(options);
         await using var enlisted = await db.Database.UseTransactionAsync(transaction, ct);
-        // Tải lịch hẹn rồi chạy thao tác nghiệp vụ.
+
+        // 3. Tìm mã lịch rồi tải lịch hẹn (có theo dõi thay đổi để lưu được).
         var repository = new BookingRepository(db);
-        if (await findBookingId(db) is not { } bookingId)
+        var bookingId = await findBookingId(db);
+        if (bookingId is null)
             return BookingContractResult<T>.NotFound();
-        var booking = await repository.GetTrackedAsync(bookingId, ct);
-        return booking is null ? BookingContractResult<T>.NotFound() : await action(booking, repository, ct);
+
+        var booking = await repository.GetTrackedAsync(bookingId.Value, ct);
+        if (booking is null)
+            return BookingContractResult<T>.NotFound();
+
+        // 4. Chạy thao tác nghiệp vụ.
+        return await action(booking, repository, ct);
     }
 
-    // Kiểm tra lịch đã xác nhận, chưa bàn giao và chỉ có chi tiết chờ thực hiện hoặc đã hủy.
+    // Lịch bắt đầu bàn giao được khi: đã CONFIRMED, chưa bàn giao, có ít nhất một dòng chờ thực hiện (ASSIGNED)
+    // và các dòng còn lại đều đã hủy.
     private static bool CanStartHandoff(BookingEntity booking)
-        => booking.Status == BookingStatus.CONFIRMED && booking.SessionsCreatedAt is null
-            && booking.BookingDetails.Any(d => d.Status == BookingDetailStatus.ASSIGNED)
-            && booking.BookingDetails.All(d => d.Status is BookingDetailStatus.ASSIGNED or BookingDetailStatus.CANCELLED);
+    {
+        if (booking.Status != BookingStatus.CONFIRMED || booking.SessionsCreatedAt is not null)
+            return false;
+
+        var hasAssigned = booking.BookingDetails.Any(d => d.Status == BookingDetailStatus.ASSIGNED);
+        var onlyAssignedOrCancelled = booking.BookingDetails.All(d =>
+            d.Status == BookingDetailStatus.ASSIGNED || d.Status == BookingDetailStatus.CANCELLED);
+        return hasAssigned && onlyAssignedOrCancelled;
+    }
 
     // Lấy các chi tiết đã bàn giao, hoặc các chi tiết còn chờ nếu chưa bàn giao.
     private static IEnumerable<BookingDetail> SelectHandoffDetails(BookingEntity booking)
-        => booking.SessionsCreatedAt is not null
-            ? booking.BookingDetails.Where(d => d.HandedOffAt is not null)
-            : booking.BookingDetails.Where(d => d.Status == BookingDetailStatus.ASSIGNED);
+    {
+        if (booking.SessionsCreatedAt is not null)
+            return booking.BookingDetails.Where(d => d.HandedOffAt is not null);
+        return booking.BookingDetails.Where(d => d.Status == BookingDetailStatus.ASSIGNED);
+    }
 
     // Chuyển chi tiết lịch hẹn sang dữ liệu đồng bộ phiên.
     private static BookingSessionDetail ToSessionDetail(BookingDetail detail)
@@ -199,15 +256,23 @@ internal sealed class BookingModuleContract(
     // Kiểm tra điều kiện tính tiền và xuất các dòng dịch vụ đã hoàn tất.
     internal static BookingContractResult<BillableBooking> GetBillableResult(BookingEntity booking)
     {
+        // 1. Lịch phải đã chốt (COMPLETED) và đã bàn giao đủ dòng.
         if (booking.Status != BookingStatus.COMPLETED || !booking.HasCompleteHandoff())
             return BookingContractResult<BillableBooking>.Conflict("Lịch chưa chốt đủ các dòng đã bàn giao.");
 
-        var details = booking.BookingDetails.Where(d => d.Status == BookingDetailStatus.COMPLETED)
-            .OrderBy(d => d.Id).Select(d => new BillableBookingDetail(d.Id, d.ServiceOptionsId, d.UnitPrice)).ToArray();
+        // 2. Mọi dòng phải đã có kết quả (hoàn tất, dừng vì sự cố hoặc đã hủy).
         if (booking.BookingDetails.Any(d => !d.IsFinished()))
             return BookingContractResult<BillableBooking>.Conflict("Lịch không có đủ kết quả dịch vụ để lập hóa đơn.");
-        return details.Length == 0
-            ? BookingContractResult<BillableBooking>.Conflict("Lịch không có dịch vụ hoàn thành (mọi dòng dừng vì sự cố hoặc đã hủy) nên không lập hóa đơn.")
-            : BookingContractResult<BillableBooking>.Success(new(booking.Id, booking.CustomerId, booking.Status, details));
+
+        // 3. Chỉ tính tiền các dòng hoàn tất; không có dòng nào thì không lập hóa đơn (D-24).
+        var details = booking.BookingDetails
+            .Where(d => d.Status == BookingDetailStatus.COMPLETED)
+            .OrderBy(d => d.Id)
+            .Select(d => new BillableBookingDetail(d.Id, d.ServiceOptionsId, d.UnitPrice))
+            .ToArray();
+        if (details.Length == 0)
+            return BookingContractResult<BillableBooking>.Conflict("Lịch không có dịch vụ hoàn thành (mọi dòng dừng vì sự cố hoặc đã hủy) nên không lập hóa đơn.");
+
+        return BookingContractResult<BillableBooking>.Success(new(booking.Id, booking.CustomerId, booking.Status, details));
     }
 }

@@ -27,9 +27,10 @@ namespace PetSpa.Modules.Operation.Application.Services
             StaffNotificationType type,
             CancellationToken ct)
         {
-            // Tạo tiêu đề và nội dung nhắc tới phiên và phòng.
+            // 1. Tạo tiêu đề và nội dung nhắc tới phiên và phòng.
             var (title, message) = BuildNotificationContent(serviceSessionId, roomName, expectedStartAt, type);
 
+            // 2. Dựng thông báo chưa đọc (ReadAt = null) gắn với phân công.
             var notification = new StaffNotification
             {
                 StaffAssignmentId = staffAssignmentId,
@@ -40,7 +41,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 CreatedAt = DateTime.UtcNow
             };
 
-            // Lưu bản ghi chưa đọc gắn với phân công.
+            // 3. Lưu; nếu bên gọi đang mở giao dịch thì bản ghi nằm trong giao dịch đó.
             await notificationRepository.AddAsync(notification, ct);
             await notificationRepository.SaveChangesAsync(ct);
 
@@ -65,17 +66,16 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (request is null || request.AssignmentId <= 0)
                 return Result<StaffNotificationResponse>.BadRequest("assignmentId", "Mã phân công phải lớn hơn 0.");
 
-            // 3. Đọc thông tin phiên dịch vụ kèm các phân công để kiểm tra quyền và người nhận.
+            // 3. Đọc thông tin phiên dịch vụ kèm các phân công để xác định người nhận.
             var session = await notificationRepository.GetSessionWithAssignmentsAsync(serviceSessionId, ct);
             if (session is null)
                 return Result<StaffNotificationResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
-            // 4. Quyền đã kiểm tra ở bước 1.
-            // 5. Kiểm tra trạng thái phiên: chỉ cho phép nhắc việc khi phiên còn ở trạng thái WAITING.
+            // 4. Kiểm tra trạng thái phiên: chỉ cho phép nhắc việc khi phiên còn ở trạng thái WAITING.
             if (session.Status != ServiceSessionStatus.WAITING)
                 return Result<StaffNotificationResponse>.Conflict($"Chỉ có thể gửi nhắc việc khi phiên đang ở trạng thái WAITING (trạng thái hiện tại: {session.Status}).");
 
-            // 6. Tìm đúng phân công thuộc phiên và kiểm tra còn hiệu lực (server tự xác định người nhận từ assignment.StaffId).
+            // 5. Tìm đúng phân công thuộc phiên và kiểm tra còn hiệu lực (server tự xác định người nhận từ assignment.StaffId).
             var assignment = session.StaffAssignments.FirstOrDefault(sa => sa.Id == request.AssignmentId);
             if (assignment is null)
                 return Result<StaffNotificationResponse>.NotFound("Không tìm thấy phân công thuộc phiên dịch vụ này.");
@@ -83,7 +83,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (assignment.RevokedAt != null)
                 return Result<StaffNotificationResponse>.Conflict("Phân công đã bị thu hồi hoặc thay thế, không thể gửi nhắc việc.");
 
-            // 7. Dùng lại nghiệp vụ tạo thông báo nội bộ để ghi một thông báo nhắc mới (chưa đọc).
+            // 6. Dùng lại nghiệp vụ tạo thông báo nội bộ để ghi một thông báo nhắc mới (chưa đọc).
             var created = await CreateAssignmentNotificationAsync(
                 session.Id,
                 assignment.Id,
@@ -102,26 +102,33 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Suy ra staff_id từ JWT, chỉ cho phép tài khoản nhân viên hợp lệ.
-            if (!currentUser.HasStaffRole() || currentUser.GetStaffId() is not { } staffId)
+            // 1. Lấy staff_id từ JWT; chỉ tài khoản nhân viên hợp lệ mới xem được.
+            var staffId = currentUser.GetStaffId();
+            if (!currentUser.HasStaffRole() || staffId is null)
                 return Result<MyNotificationListResponse>.Forbidden("Chỉ tài khoản nhân viên mới có quyền xem thông báo.");
 
+            // 2. Kiểm tra tham số phân trang.
             var errors = new Dictionary<string, string[]>();
-            if (cursor is <= 0)
+            if (cursor.HasValue && cursor.Value <= 0)
                 errors["cursor"] = ["Cursor phải lớn hơn 0."];
-            if (pageSize is < 1 or > MaxPageSize)
+            if (pageSize.HasValue && (pageSize.Value < 1 || pageSize.Value > MaxPageSize))
                 errors["pageSize"] = [$"Kích thước trang phải từ 1 đến {MaxPageSize}."];
             if (errors.Count > 0)
                 return Result<MyNotificationListResponse>.ValidationFailed(errors);
 
-            // Đọc dư một dòng để biết còn trang sau; số chưa đọc tính trên mọi thông báo, không chỉ trang này.
+            // 3. Đọc dư một dòng (size + 1) để biết còn trang sau hay không.
             var size = pageSize ?? DefaultPageSize;
-            var rows = await notificationRepository.GetPageByStaffIdAsync(staffId, cursor, size + 1, ct);
+            var rows = await notificationRepository.GetPageByStaffIdAsync(staffId.Value, cursor, size + 1, ct);
             var items = rows.Take(size).ToArray();
-            var unreadCount = await notificationRepository.CountUnreadAsync(staffId, ct);
 
-            return Result<MyNotificationListResponse>.Success(new MyNotificationListResponse(
-                unreadCount, items, rows.Count > size ? items[^1].Id : null));
+            long? nextCursor = null;
+            if (rows.Count > size)
+                nextCursor = items[^1].Id;
+
+            // 4. Số chưa đọc tính trên mọi thông báo của nhân viên, không chỉ trang này.
+            var unreadCount = await notificationRepository.CountUnreadAsync(staffId.Value, ct);
+
+            return Result<MyNotificationListResponse>.Success(new MyNotificationListResponse(unreadCount, items, nextCursor));
         }
 
         // OPS-07C: PATCH thông báo của nhân viên sở hữu; hiện chỉ hỗ trợ isRead = true (đánh dấu đã đọc).
@@ -132,13 +139,14 @@ namespace PetSpa.Modules.Operation.Application.Services
             CancellationToken ct)
         {
             // 1. Kiểm tra quyền nhân viên và lấy staffId từ JWT.
-            if (!currentUser.HasStaffRole() || currentUser.GetStaffId() is not { } staffId)
+            var staffId = currentUser.GetStaffId();
+            if (!currentUser.HasStaffRole() || staffId is null)
                 return Result<bool>.Forbidden("Chỉ tài khoản nhân viên mới có quyền đánh dấu đã đọc thông báo.");
 
             if (notificationId <= 0)
                 return Result<bool>.BadRequest("id", "Mã thông báo phải lớn hơn 0.");
 
-            if (request?.IsRead is not true)
+            if (request is null || request.IsRead != true)
                 return Result<bool>.BadRequest("isRead", "Chỉ hỗ trợ đánh dấu đã đọc: gửi isRead = true.");
 
             // 2. Tìm thông báo và xác minh quyền sở hữu của người nhận.
@@ -149,10 +157,11 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (notification.StaffAssignment.StaffId != staffId)
                 return Result<bool>.Forbidden("Bạn không có quyền thao tác trên thông báo của nhân viên khác.");
 
-            // 3. Idempotent: nếu đã đọc trước đó thì giữ nguyên ReadAt và trả 204 ngay.
+            // 3. Gọi lại an toàn (idempotent): nếu đã đọc trước đó thì giữ nguyên ReadAt và trả 204 ngay.
             if (notification.ReadAt != null)
                 return Result<bool>.NoContent();
 
+            // 4. Ghi thời điểm đọc và lưu.
             notification.ReadAt = DateTime.UtcNow;
             await notificationRepository.SaveChangesAsync(ct);
 

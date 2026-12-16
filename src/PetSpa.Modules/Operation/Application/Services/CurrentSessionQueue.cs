@@ -23,13 +23,29 @@ internal static class CurrentSessionQueue
     // (D-24, không lập hóa đơn) hoặc hóa đơn đã PAID (chưa có nghiệp vụ hủy hay hoàn tiền hóa đơn PAID, D-15).
     public static QueueDecision Classify(BookingSessionGroup group,
         IReadOnlyCollection<ServiceSessionStatus> sessionStatuses, BookingInvoiceState? invoice)
-        => group.Status switch
+    {
+        // 1. Lịch đang thực hiện (đã check-in): luôn hiện.
+        if (group.Status == BookingStatus.CONFIRMED)
+            return QueueDecision.Show;
+
+        // 2. Lịch đã hủy: không còn việc gì nữa.
+        if (group.Status == BookingStatus.CANCELLED)
+            return QueueDecision.Close;
+
+        // 3. Lịch đã chốt (COMPLETED).
+        if (group.Status == BookingStatus.COMPLETED)
         {
-            BookingStatus.CONFIRMED => QueueDecision.Show,
-            BookingStatus.COMPLETED when invoice is { Paid: true }
-                || sessionStatuses.All(status => status != ServiceSessionStatus.COMPLETED) => QueueDecision.Close,
-            BookingStatus.COMPLETED => invoice is null ? QueueDecision.Show : QueueDecision.Hide,
-            BookingStatus.CANCELLED => QueueDecision.Close,
-            _ => QueueDecision.Hide
-        };
+            // Hóa đơn đã thu tiền, hoặc không có phiên nào hoàn tất (không lập hóa đơn): rời hàng chờ.
+            var invoicePaid = invoice is not null && invoice.Paid;
+            var hasCompletedSession = sessionStatuses.Any(status => status == ServiceSessionStatus.COMPLETED);
+            if (invoicePaid || !hasCompletedSession)
+                return QueueDecision.Close;
+
+            // Chưa có hóa đơn: hiện để quầy lập hóa đơn. Hóa đơn đang chờ thu: ẩn.
+            return invoice is null ? QueueDecision.Show : QueueDecision.Hide;
+        }
+
+        // 4. Trạng thái khác (PENDING): chưa hiện.
+        return QueueDecision.Hide;
+    }
 }

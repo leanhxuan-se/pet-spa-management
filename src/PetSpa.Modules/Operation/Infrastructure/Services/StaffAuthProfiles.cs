@@ -13,8 +13,13 @@ internal sealed class StaffAuthProfiles(OperationDbContext db) : IStaffAuthProfi
     {
         var staff = await db.Staffs.AsNoTracking().Where(x => x.Id == staffId)
             .Select(x => new { x.Id, x.FullName, x.Phone, x.Status, x.Role, x.AccessStamp }).SingleOrDefaultAsync(ct);
-        return staff is null ? null : new(staff.Id, staff.FullName, staff.Phone,
-            staff.Status == StaffStatus.ACTIVE, staff.Role.ToString().ToLowerInvariant(), staff.AccessStamp);
+        if (staff is null)
+            return null;
+
+        // Vai trò trong JWT viết thường (ví dụ "admin"), còn enum trong Operation viết hoa (ADMIN).
+        var isActive = staff.Status == StaffStatus.ACTIVE;
+        var role = staff.Role.ToString().ToLowerInvariant();
+        return new AccountProfile(staff.Id, staff.FullName, staff.Phone, isActive, role, staff.AccessStamp);
     }
 
     // Lấy danh sách mã quản trị viên đang hoạt động.

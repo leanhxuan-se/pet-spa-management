@@ -19,10 +19,14 @@ internal sealed class BillingModuleContract(BillingDbContext db) : IBillingModul
 
     // Lấy trạng thái hóa đơn còn hiệu lực của từng lịch hẹn; ux_invoice_active_booking bảo đảm mỗi lịch có tối đa một.
     public async Task<IReadOnlyList<BookingInvoiceState>> GetActiveInvoiceStatesAsync(long[] bookingIds, CancellationToken ct)
-        => bookingIds.Length == 0
-            ? []
-            : await db.Set<Invoice>().AsNoTracking()
-                .Where(Invoice.ActiveForBookings(bookingIds))
-                .Select(invoice => new BookingInvoiceState(invoice.BookingId, invoice.Status == InvoiceStatus.PAID))
-                .ToListAsync(ct);
+    {
+        // Không có lịch nào thì không cần hỏi DB.
+        if (bookingIds.Length == 0)
+            return [];
+
+        return await db.Set<Invoice>().AsNoTracking()
+            .Where(Invoice.ActiveForBookings(bookingIds))
+            .Select(invoice => new BookingInvoiceState(invoice.BookingId, invoice.Status == InvoiceStatus.PAID))
+            .ToListAsync(ct);
+    }
 }

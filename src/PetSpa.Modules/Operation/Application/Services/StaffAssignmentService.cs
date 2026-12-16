@@ -41,7 +41,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 if (session is null)
                     return Result<StaffAssignmentResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
-                // 4. Idempotent: Nếu nhân viên này đã có phân công còn hiệu lực trên phiên -> trả 200 OK ngay, không tạo thông báo mới.
+                // 4. Gọi lại an toàn (idempotent): Nếu nhân viên này đã có phân công còn hiệu lực trên phiên -> trả 200 OK ngay, không tạo thông báo mới.
                 var existingActive = session.StaffAssignments
                     .FirstOrDefault(sa => sa.RevokedAt == null && sa.StaffId == request.StaffId);
                 if (existingActive is not null)
@@ -57,7 +57,6 @@ namespace PetSpa.Modules.Operation.Application.Services
                     return eligibilityError;
 
                 // 7. Ghi phân công mới và thông báo nội bộ lần đầu trong cùng một database transaction.
-
                 var assignment = new StaffAssignment
                 {
                     ServiceSessionId = session.Id,
@@ -121,7 +120,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 if (session.Status != ServiceSessionStatus.WAITING)
                     return Result<StaffAssignmentResponse>.Conflict($"Phiên đã qua trạng thái WAITING ({session.Status}), không thể đổi phân công.");
 
-                // 5. Idempotent: Nếu chọn đúng nhân viên đang phụ trách -> trả 200 OK và KHÔNG tạo thông báo mới.
+                // 5. Gọi lại an toàn (idempotent): Nếu chọn đúng nhân viên đang phụ trách -> trả 200 OK và KHÔNG tạo thông báo mới.
                 if (oldAssignment.StaffId == request.StaffId)
                     return Result<StaffAssignmentResponse>.Success(ToResponse(oldAssignment, oldAssignment.Staff.FullName, notificationId: null));
 
@@ -137,7 +136,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     return eligibilityError;
 
                 // 8. Trong cùng transaction: tạo phân công mới, vô hiệu hóa phân công cũ (lưu lịch sử) và gửi thông báo cho người mới.
-
+                // 8a. Lưu phân công mới trước để có Id của nó.
                 var now = DateTime.UtcNow;
                 var newAssignment = new StaffAssignment
                 {
@@ -150,11 +149,13 @@ namespace PetSpa.Modules.Operation.Application.Services
                 await assignmentRepository.AddAsync(newAssignment, token);
                 await assignmentRepository.SaveChangesAsync(token);
 
+                // 8b. Thu hồi phân công cũ và trỏ nó tới phân công thay thế.
                 oldAssignment.RevokedAt = now;
                 oldAssignment.RevokedByAccountId = currentUser.GetAccountId();
                 oldAssignment.ReplacedByAssignmentId = newAssignment.Id;
                 await assignmentRepository.SaveChangesAsync(token);
 
+                // 8c. Báo cho người mới.
                 var notification = await notificationService.CreateAssignmentNotificationAsync(
                     session.Id,
                     newAssignment.Id,
@@ -196,7 +197,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                 if (assignment is null)
                     return Result<bool>.NotFound("Không tìm thấy phân công thuộc phiên dịch vụ này.");
 
-                // 4. Idempotent: Phân công đã vô hiệu hóa trước đó -> trả thẳng 204 NoContent không ghi lại DB.
+                // 4. Gọi lại an toàn (idempotent): Phân công đã vô hiệu hóa trước đó -> trả thẳng 204 NoContent không ghi lại DB.
                 if (assignment.RevokedAt != null)
                     return Result<bool>.NoContent();
 
@@ -207,34 +208,35 @@ namespace PetSpa.Modules.Operation.Application.Services
                 // 6. Vô hiệu hóa phân công (soft cancel) để giữ lịch sử ai từng được giao và giải phóng nhân viên.
                 assignment.RevokedAt = DateTime.UtcNow;
                 assignment.RevokedByAccountId = currentUser.GetAccountId();
-                await assignmentRepository.SaveChangesAsync(ct);
+                await assignmentRepository.SaveChangesAsync(token);
 
                 return Result<bool>.NoContent();
             }, ct);
         }
 
         // Kiểm tra nhân viên đang hoạt động, có ca bao phủ và không trùng phân công.
+        // Trả về một cặp (tuple) gồm hai giá trị: đủ điều kiện thì (nhân viên, null); không đủ thì (null, kết quả lỗi).
         private async Task<(Staff? Staff, Result<StaffAssignmentResponse>? Error)> ValidateStaffEligibilityAsync(
             ServiceSession session,
             long staffId,
             CancellationToken ct)
         {
-            // Kiểm tra phiên có đủ hai mốc giờ và khung giờ hợp lệ.
+            // 1. Kiểm tra phiên có đủ hai mốc giờ và khung giờ hợp lệ.
             if (!session.ExpectedStartAt.HasValue || !session.ExpectedFinishAt.HasValue)
             {
                 return (null, Result<StaffAssignmentResponse>.Conflict(
                     "Phiên dịch vụ chưa có đầy đủ thời gian dự kiến bắt đầu và kết thúc nên chưa thể phân công."));
             }
 
-            var startUtc = NormalizeUtc(session.ExpectedStartAt.Value);
-            var endUtc = NormalizeUtc(session.ExpectedFinishAt.Value);
+            var startUtc = UtcTime.Normalize(session.ExpectedStartAt.Value);
+            var endUtc = UtcTime.Normalize(session.ExpectedFinishAt.Value);
             if (startUtc >= endUtc)
             {
                 return (null, Result<StaffAssignmentResponse>.Conflict(
                     "Khung giờ dự kiến của phiên dịch vụ không hợp lệ."));
             }
 
-            // Xác minh nhân viên tồn tại và còn hoạt động.
+            // 2. Xác minh nhân viên tồn tại và còn hoạt động.
             var staff = await assignmentRepository.GetStaffByIdAsync(staffId, ct);
             if (staff is null)
             {
@@ -248,14 +250,14 @@ namespace PetSpa.Modules.Operation.Application.Services
                     $"Nhân viên '{staff.FullName}' hiện không ở trạng thái hoạt động ({staff.Status})."));
             }
 
-            // Chỉ nhân viên thực hiện dịch vụ (STAFF) mới nhận phân công.
+            // 3. Chỉ nhân viên thực hiện dịch vụ (STAFF) mới nhận phân công.
             if (staff.Role != StaffRole.STAFF)
             {
                 return (null, Result<StaffAssignmentResponse>.Conflict(
                     $"'{staff.FullName}' không có vai trò STAFF nên không thể nhận phân công."));
             }
 
-            // Yêu cầu khung giờ nằm trong cùng một ngày nghiệp vụ (giờ Việt Nam).
+            // 4. Yêu cầu khung giờ nằm trong cùng một ngày nghiệp vụ (giờ Việt Nam), vì ca làm tính theo ngày.
             var startDate = BusinessTime.DateOf(startUtc);
             var endDate = BusinessTime.DateOf(endUtc);
             if (startDate != endDate)
@@ -264,7 +266,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     "Khung giờ phiên vượt qua ranh giới ngày nên không có ca làm việc bao phủ trọn phiên."));
             }
 
-            // Kiểm tra ca làm bao phủ trọn khung giờ của phiên.
+            // 5. Kiểm tra ca làm bao phủ trọn khung giờ của phiên.
             var hasShift = await assignmentRepository.HasCoveringShiftAsync(
                 staff.Id,
                 startDate,
@@ -277,7 +279,7 @@ namespace PetSpa.Modules.Operation.Application.Services
                     $"Nhân viên '{staff.FullName}' không có ca làm (SCHEDULED/WORKING) bao phủ trọn khoảng thời gian của phiên."));
             }
 
-            // Kiểm tra nhân viên không có phân công còn hiệu lực bị trùng giờ.
+            // 6. Kiểm tra nhân viên không có phân công còn hiệu lực bị trùng giờ (bỏ qua chính phiên này).
             var hasOverlap = await assignmentRepository.HasOverlappingActiveAssignmentAsync(
                 staff.Id,
                 startUtc,
@@ -307,13 +309,5 @@ namespace PetSpa.Modules.Operation.Application.Services
                 assignment.RevokedAt,
                 assignment.ReplacedByAssignmentId,
                 notificationId);
-
-        // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
-        private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
     }
 }
