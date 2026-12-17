@@ -31,7 +31,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .UseIdentityByDefaultColumn();
 
             // 4. Cấu hình quan hệ hoặc chỉ mục.
-            Builder.HasIndex(x => x.StaffId);
             Builder.HasIndex(x => x.ShiftDate);
             Builder.HasIndex(x => new { x.StaffId, x.ShiftDate });
 

@@ -116,7 +116,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
             DateTime startUtc, DateTime? endUtc, bool available, CancellationToken ct)
         {
             // Xác định nhân viên bận từ các phân công còn hiệu lực.
-            var assignments = db.StaffAssignments.Where(assignment => assignment.IsActive
+            var assignments = db.StaffAssignments.Where(assignment => assignment.RevokedAt == null
                 && (assignment.ServiceSession.Status == ServiceSessionStatus.WAITING
                     || assignment.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS));
             var busyIds = endUtc is { } end

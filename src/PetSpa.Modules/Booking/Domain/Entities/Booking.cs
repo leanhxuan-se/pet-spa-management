@@ -16,11 +16,9 @@ namespace PetSpa.Modules.Booking.Domain.Entities
         public string? ContactName { get; set; }
         public string? ContactPhone { get; set; }
         public DateTime? SessionsCreatedAt { get; set; }
-        public long[]? HandedOffDetailIds { get; set; }
         public DateTime? CancelledAt { get; set; }
         // Tài khoản hủy lịch (ID logic sang Auth, không FK).
         public long? CancelledByAccountId { get; set; }
-        public bool LegacyHandoffNeedsReview { get; set; }
         public string? Note { get; set; }
         public BookingStatus Status { get; set; } = BookingStatus.PENDING;
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -28,19 +26,15 @@ namespace PetSpa.Modules.Booking.Domain.Entities
 
         public ICollection<BookingDetail> BookingDetails { get; set; } = [];
 
-        // Kiểm tra dấu bàn giao và danh sách chi tiết bàn giao có nhất quán với lịch.
-        public bool HasCompleteHandoff()
-        {
-            // Kiểm tra thời điểm bàn giao và dấu cần rà soát.
-            if (LegacyHandoffNeedsReview || SessionsCreatedAt is null || HandedOffDetailIds is not { Length: > 0 } ids)
-                return false;
+        // Lấy mã các chi tiết đã bàn giao, tăng dần.
+        public long[] HandedOffDetailIds()
+            => BookingDetails.Where(detail => detail.HandedOffAt is not null).Select(detail => detail.Id).Order().ToArray();
 
-            // Đối chiếu tập mã đã bàn giao với các chi tiết hiện có.
-            var handedOff = ids.ToHashSet();
-            var current = BookingDetails.Select(detail => detail.Id).ToHashSet();
-            return handedOff.Count == ids.Length && handedOff.IsSubsetOf(current)
-                && BookingDetails.All(detail => detail.Status == BookingDetailStatus.CANCELLED || handedOff.Contains(detail.Id));
-        }
+        // Kiểm tra lịch đã bàn giao và mọi chi tiết chưa hủy đều nằm trong tập bàn giao.
+        public bool HasCompleteHandoff()
+            => SessionsCreatedAt is not null
+                && BookingDetails.Any(detail => detail.HandedOffAt is not null)
+                && BookingDetails.All(detail => detail.Status == BookingDetailStatus.CANCELLED || detail.HandedOffAt is not null);
 
         // Cắt phần nhỏ hơn micro giây để khớp độ chính xác của PostgreSQL.
         public static DateTime AtDatabasePrecision(DateTime time) => time.AddTicks(-(time.Ticks % 10));

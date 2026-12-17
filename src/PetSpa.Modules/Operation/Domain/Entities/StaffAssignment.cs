@@ -10,8 +10,6 @@ namespace PetSpa.Modules.Operation.Domain.Entities
         public ServiceSession ServiceSession { get; set; } = null!;
         public long StaffId { get; set; }
         public Staff Staff { get; set; } = null!;
-        // Đánh dấu phân công còn hiệu lực; phân công bị đổi hoặc hủy sẽ đặt IsActive = false để giữ lịch sử.
-        public bool IsActive { get; set; } = true;
         public DateTime AssignedAt { get; set; } = DateTime.UtcNow;
         // Thời điểm thu hồi/hủy phân công khi đổi người hoặc rút nhân viên.
         public DateTime? RevokedAt { get; set; }

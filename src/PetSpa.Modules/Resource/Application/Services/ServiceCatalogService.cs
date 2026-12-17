@@ -20,12 +20,12 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
     public async Task<ResourceResult<IReadOnlyList<ServiceDto>>> ListAsync(
         long? categoryId, string? keyword, CancellationToken ct, bool activeOnly = false, PageWindow? window = null)
     {
+        // 1. Có lọc theo danh mục thì danh mục đó phải tồn tại.
         if (categoryId.HasValue && await categories.GetByIdAsync(categoryId.Value, ct) is null)
             return ResourceResult<IReadOnlyList<ServiceDto>>.NotFound("Không tìm thấy danh mục.");
 
-        // 1. Lấy thông tin dịch vụ.
+        // 2. Lấy danh sách dịch vụ và chuyển sang DTO.
         var services = await repository.ListAsync(categoryId, keyword, ct, activeOnly, window);
-        // 2. Trả kết quả xử lý.
         return ResourceResult<IReadOnlyList<ServiceDto>>.Success(services.Select(ToDto).ToList());
     }
 
@@ -33,9 +33,9 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
     public async Task<ResourceResult<ServiceDto>> GetByIdAsync(long id, CancellationToken ct)
     {
         var service = await repository.GetByIdAsync(id, ct);
-        return service is null
-            ? ResourceResult<ServiceDto>.NotFound("Không tìm thấy dịch vụ.")
-            : ResourceResult<ServiceDto>.Success(ToDto(service));
+        if (service is null)
+            return ResourceResult<ServiceDto>.NotFound("Không tìm thấy dịch vụ.");
+        return ResourceResult<ServiceDto>.Success(ToDto(service));
     }
 
     // Tạo và lưu dịch vụ trong danh mục ở đường dẫn.
@@ -43,19 +43,27 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
         long categoryId, CreateServiceRequest request, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
+        // 1. Danh mục cha phải tồn tại.
         if (await categories.GetByIdAsync(categoryId, ct) is null)
             return ResourceResult<ServiceDto>.NotFound("Không tìm thấy danh mục.");
+
+        // 2. Tên dịch vụ không được trùng trong cùng danh mục.
         var serviceName = request.ServiceName.Trim();
         if (await repository.NameExistsAsync(categoryId, serviceName, null, ct))
             return ResourceResult<ServiceDto>.Conflict(DuplicateName);
 
+        // 3. Tạo dịch vụ và lưu.
         var service = new Service
         {
-            CategoryId = categoryId, ServiceName = serviceName, Description = request.Description, Status = request.Status
+            CategoryId = categoryId,
+            ServiceName = serviceName,
+            Description = request.Description,
+            Status = request.Status
         };
         repository.Add(service);
         if (!await repository.TrySaveChangesAsync(ct))
             return ResourceResult<ServiceDto>.Conflict(DuplicateName);
+
         return ResourceResult<ServiceDto>.Success(ToDto(service));
     }
 
@@ -64,28 +72,36 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
         long id, UpdateServiceRequest request, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
+        // 1. Đọc dịch vụ.
         var service = await repository.GetByIdAsync(id, ct);
         if (service is null)
             return ResourceResult<ServiceDto>.NotFound("Không tìm thấy dịch vụ.");
 
-        // Ghép giá trị mới với giá trị đang lưu rồi kiểm tra danh mục đích và tên trong danh mục.
+        // 2. Ghép giá trị mới với giá trị đang lưu.
         var categoryId = request.CategoryId ?? service.CategoryId;
         var serviceName = request.ServiceName?.Trim() ?? service.ServiceName;
-        if (categoryId != service.CategoryId && await categories.GetByIdAsync(categoryId, ct) is null)
+        var categoryChanged = categoryId != service.CategoryId;
+        var nameChanged = serviceName != service.ServiceName;
+
+        // 3. Chuyển sang danh mục khác thì danh mục đích phải tồn tại.
+        if (categoryChanged && await categories.GetByIdAsync(categoryId, ct) is null)
             return ResourceResult<ServiceDto>.NotFound("Không tìm thấy danh mục.");
-        if ((categoryId != service.CategoryId || serviceName != service.ServiceName) &&
-            await repository.NameExistsAsync(categoryId, serviceName, id, ct))
+
+        // 4. Đổi tên hoặc đổi danh mục thì tên không được trùng trong danh mục đích.
+        if ((categoryChanged || nameChanged) && await repository.NameExistsAsync(categoryId, serviceName, id, ct))
             return ResourceResult<ServiceDto>.Conflict(DuplicateName);
 
+        // 5. Áp dụng thay đổi và lưu.
         service.CategoryId = categoryId;
         service.ServiceName = serviceName;
         if (request.HasDescription)
             service.Description = request.Description;
-        if (request.Status is { } status)
-            service.Status = status;
+        if (request.Status.HasValue)
+            service.Status = request.Status.Value;
         service.UpdatedAt = DateTime.UtcNow;
         if (!await repository.TrySaveChangesAsync(ct))
             return ResourceResult<ServiceDto>.Conflict(DuplicateName);
+
         return ResourceResult<ServiceDto>.Success(ToDto(service));
     }
 
@@ -102,7 +118,6 @@ public class ServiceCatalogService(IServiceRepository repository, ICategoryRepos
         service.UpdatedAt = DateTime.UtcNow;
         // 3. Lưu các thay đổi.
         await repository.SaveChangesAsync(ct);
-        // 4. Trả kết quả xử lý.
         return ResourceResult<bool>.Success(true);
     }
 }

@@ -18,8 +18,6 @@ public class Payment
 
     public string? TransactionReference { get; set; }
 
-    public string? IdempotencyKey { get; set; }
-
     public DateTime? PaidAt { get; set; }
 
     // Tài khoản thu tiền (ID logic sang Auth, không FK).

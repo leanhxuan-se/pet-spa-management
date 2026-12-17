@@ -5,6 +5,5 @@ public enum BookingStatus
     PENDING,
     CONFIRMED,
     COMPLETED,
-    PAID,
     CANCELLED
 }

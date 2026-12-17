@@ -13,16 +13,33 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     internal class ServiceSessionRepository(OperationDbContext db) : IServiceSessionRepository
     {
         // Bắt đầu giao dịch cho thao tác thay đổi phiên dịch vụ.
-        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
+        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.Database.BeginTransactionAsync(ct);
 
-        // Đọc các phiên thuộc danh sách mã lịch hẹn.
-        public Task<List<ServiceSession>> GetByBookingIdsAsync(long[] bookingIds, CancellationToken ct)
+        // Đọc các phiên của danh sách chi tiết lịch hẹn.
+        public Task<List<ServiceSession>> GetByBookingDetailIdsAsync(long[] bookingDetailIds, CancellationToken ct)
             => db.ServiceSessions.AsNoTracking()
-                .Where(session => session.BookingId.HasValue && bookingIds.Contains(session.BookingId.Value))
+                .Where(session => bookingDetailIds.Contains(session.BookingDetailId))
                 .Include(session => session.Room)
                 .Include(session => session.StaffAssignments)
                 .OrderBy(session => session.BookingDetailId)
                 .ToListAsync(ct);
+
+        // Đọc mã dòng và trạng thái của các phiên còn trong hàng chờ; dùng chỉ mục ix_service_session_open_queue (D-25).
+        public async Task<IReadOnlyList<OpenQueueSession>> GetOpenQueueSessionsAsync(CancellationToken ct)
+            => await db.ServiceSessions.AsNoTracking()
+                .Where(session => session.QueueClosedAt == null)
+                .Select(session => new OpenQueueSession(session.BookingDetailId, session.Status))
+                .ToListAsync(ct);
+
+        // Đánh dấu các phiên đã rời hẳn hàng chờ bằng một câu UPDATE; phiên đã đóng giữ mốc cũ.
+        // Không đổi updated_at vì đây là sổ sách của hàng chờ, không phải thay đổi của phiên.
+        public Task CloseQueueAsync(IReadOnlyCollection<long> bookingDetailIds, DateTime closedAt, CancellationToken ct)
+        {
+            var ids = bookingDetailIds.ToArray();
+            return db.ServiceSessions
+                .Where(session => ids.Contains(session.BookingDetailId) && session.QueueClosedAt == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(session => session.QueueClosedAt, closedAt), ct);
+        }
 
         // Kiểm tra có phiên nào đã được tạo cho các chi tiết lịch hẹn được chỉ định.
         public Task<bool> HasSessionsForDetailsAsync(long[] bookingDetailIds, CancellationToken ct)
@@ -56,16 +73,19 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(s => s.Id == id, ct);
         }
 
-        // Truy vấn phiên gắn với phân công còn hiệu lực của nhân viên: phiên chưa xong và phiên hoàn tất trong khoảng (OPS-11).
+        // Truy vấn phiên gắn với phân công còn hiệu lực của nhân viên: phiên chưa xong, phiên hoàn tất
+        // và phiên dừng vì sự cố trong khoảng (OPS-11). Sự cố giữ phân công nên nhân viên vẫn thấy việc đã nhận (D-24).
         public async Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct)
         {
             var (startUtc, endUtc) = (window.StartUtc, window.EndUtc);
             return await db.StaffAssignments
                 .AsNoTracking()
-                .Where(sa => sa.StaffId == staffId && sa.IsActive
+                .Where(sa => sa.StaffId == staffId && sa.RevokedAt == null
                     && (sa.ServiceSession.Status == ServiceSessionStatus.WAITING
                         || sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS
-                        || (sa.ServiceSession.FinishedAt >= startUtc && sa.ServiceSession.FinishedAt < endUtc)))
+                        || (sa.ServiceSession.FinishedAt >= startUtc && sa.ServiceSession.FinishedAt < endUtc)
+                        || (sa.ServiceSession.Status == ServiceSessionStatus.INTERRUPTED
+                            && sa.ServiceSession.InterruptedAt >= startUtc && sa.ServiceSession.InterruptedAt < endUtc)))
                 .OrderBy(sa => sa.ServiceSession.ExpectedStartAt == null)
                 .ThenBy(sa => sa.ServiceSession.ExpectedStartAt)
                 .ThenBy(sa => sa.ServiceSessionId)
@@ -106,8 +126,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AnyAsync(s =>
                     s.RoomId == roomId
                     && s.Id != excludeSessionId
-                    && s.Status != ServiceSessionStatus.CANCELLED
-                    && s.Status != ServiceSessionStatus.COMPLETED
+                    && (s.Status == ServiceSessionStatus.WAITING || s.Status == ServiceSessionStatus.IN_PROGRESS)
                     && s.ExpectedStartAt != null
                     && s.ExpectedFinishAt != null
                     && s.ExpectedStartAt < endUtc
@@ -154,10 +173,9 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .Where(sa =>
                     staffIds.Contains(sa.StaffId)
-                    && sa.IsActive
+                    && sa.RevokedAt == null
                     && sa.ServiceSessionId != excludeSessionId
-                    && sa.ServiceSession.Status != ServiceSessionStatus.CANCELLED
-                    && sa.ServiceSession.Status != ServiceSessionStatus.COMPLETED
+                    && (sa.ServiceSession.Status == ServiceSessionStatus.WAITING || sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS)
                     && sa.ServiceSession.ExpectedStartAt != null
                     && sa.ServiceSession.ExpectedFinishAt != null
                     && sa.ServiceSession.ExpectedStartAt < endUtc

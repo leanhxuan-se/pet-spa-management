@@ -20,55 +20,80 @@ internal sealed class AccountService(
     LoginService sessions,
     ILogger<AccountService> logger) : IStaffAccountGuard
 {
-    // Phát hành mã kích hoạt cho hồ sơ khách hàng đang hoạt động.
+    // Phát hành mã kích hoạt cho hồ sơ khách hàng đang hoạt động; trả null nếu không đủ điều kiện.
     public async Task<string?> IssueActivationAsync(long customerId, CancellationToken ct)
     {
+        // 1. Hồ sơ khách phải còn hoạt động và có số di động Việt Nam (số này sẽ là số đăng nhập).
         var profile = await customers.GetCustomerForAuthAsync(customerId, ct);
-        if (profile is not { IsActive: true } || !AccountPhone.IsVietnameseMobile(profile.Phone) ||
-            await db.Accounts.AnyAsync(x => x.CustomerId == customerId, ct))
+        if (profile is null || !profile.IsActive || !AccountPhone.IsVietnameseMobile(profile.Phone))
             return null;
 
+        // 2. Khách chưa có tài khoản.
+        if (await db.Accounts.AnyAsync(x => x.CustomerId == customerId, ct))
+            return null;
+
+        // 3. Phát hành mã gắn với mã khách và số điện thoại đã chuẩn hóa.
         return activation.Issue(customerId, AccountPhone.Normalize(profile.Phone));
     }
 
     // Kiểm tra mã kích hoạt và liên kết tài khoản mới với hồ sơ khách hàng.
     public async Task<AccountChange> RegisterAsync(string phone, string password, string token, CancellationToken ct)
     {
+        // 1. Tìm hồ sơ khách theo số điện thoại; hồ sơ phải còn hoạt động và mã phải khớp hồ sơ, số điện thoại.
         var profile = await customers.FindForRegistrationByPhoneAsync(phone, ct);
-        if (profile is not { IsActive: true } || !activation.Matches(token, profile.Id, phone))
+        if (profile is null || !profile.IsActive || !activation.Matches(token, profile.Id, phone))
             return new(AccountChangeStatus.Invalid);
 
+        // 2. Tạo tài khoản (băm mật khẩu và lưu).
         return await InsertAsync(new Account { LoginPhone = phone, CustomerId = profile.Id }, password, ct);
     }
 
     // Phát hành mã đặt lại mật khẩu cho khách đã có tài khoản đang bật; trả null nếu không đủ điều kiện.
     public async Task<string?> IssuePasswordResetAsync(long customerId, ClaimsPrincipal actor, CancellationToken ct)
     {
+        // 1. Khách phải có tài khoản đang bật.
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
-        if (account is not { IsEnabled: true } ||
-            await customers.GetCustomerForAuthAsync(customerId, ct) is not { IsActive: true })
+        if (account is null || !account.IsEnabled)
             return null;
 
-        // Người cấp mã có thể tự đặt mật khẩu mới, nên ghi lại ai đã cấp.
+        // 2. Hồ sơ khách phải còn hoạt động.
+        var profile = await customers.GetCustomerForAuthAsync(customerId, ct);
+        if (profile is null || !profile.IsActive)
+            return null;
+
+        // 3. Người cấp mã có thể tự đặt mật khẩu mới, nên ghi lại ai đã cấp.
         logger.LogInformation("Password reset code for account {AccountId} issued by account {ActorAccountId}.",
             account.Id, actor.GetAccountId());
+
+        // 4. Mã gắn với TokenVersion hiện tại: đặt lại xong thì TokenVersion tăng, mã cũ hết hiệu lực.
         return passwordResets.Issue(account.Id, account.LoginPhone, account.TokenVersion);
     }
 
     // Đặt mật khẩu mới bằng mã còn hiệu lực, gỡ khóa tạm và thu hồi mọi phiên cũ của khách.
     public async Task<AccountChangeStatus> ResetCustomerPasswordAsync(string phone, string password, string token, CancellationToken ct)
     {
+        // 1. Tìm tài khoản khách theo số đăng nhập; tài khoản phải đang bật.
         var account = await db.Accounts.SingleOrDefaultAsync(x => x.LoginPhone == phone && x.CustomerId != null, ct);
-        if (account is not { IsEnabled: true, CustomerId: { } customerId } ||
-            !passwordResets.Matches(token, account.Id, phone, account.TokenVersion) ||
-            await customers.GetCustomerForAuthAsync(customerId, ct) is not { IsActive: true })
+        if (account is null || !account.IsEnabled || account.CustomerId is null)
             return AccountChangeStatus.Invalid;
 
+        // 2. Mã phải khớp tài khoản, số điện thoại và TokenVersion hiện tại.
+        if (!passwordResets.Matches(token, account.Id, phone, account.TokenVersion))
+            return AccountChangeStatus.Invalid;
+
+        // 3. Hồ sơ khách phải còn hoạt động.
+        var profile = await customers.GetCustomerForAuthAsync(account.CustomerId.Value, ct);
+        if (profile is null || !profile.IsActive)
+            return AccountChangeStatus.Invalid;
+
+        // 4. Đổi mật khẩu, gỡ khóa tạm, đếm lại số lần sai và tăng TokenVersion để thu hồi mọi JWT cũ.
         account.PasswordHash = passwords.HashPassword(account, password);
         account.LockedUntilUtc = null;
         account.FailedLoginCount = 0;
         account.TokenVersion++;
         account.UpdatedAt = DateTimeOffset.UtcNow;
+
+        // 5. Lưu. TokenVersion là concurrency token: nếu yêu cầu khác vừa đổi nó thì EF báo xung đột.
         try
         {
             await db.SaveChangesAsync(ct);
@@ -88,27 +113,36 @@ internal sealed class AccountService(
     public async Task<AccountChangeStatus> ChangeOwnPasswordAsync(
         ClaimsPrincipal actor, string currentPassword, string newPassword, CancellationToken ct)
     {
-        if (actor.GetAccountId() is not { } accountId || !await sessions.ValidateAsync(actor, ct))
+        // 1. Phiên đăng nhập (JWT) phải còn hợp lệ.
+        var accountId = actor.GetAccountId();
+        if (accountId is null || !await sessions.ValidateAsync(actor, ct))
             return AccountChangeStatus.Forbidden;
 
-        var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId && x.IsEnabled, ct);
+        // 2. Tài khoản phải còn bật.
+        var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId.Value && x.IsEnabled, ct);
         if (account is null)
             return AccountChangeStatus.Forbidden;
 
-        // Sai mật khẩu hiện tại tính vào bộ đếm sai để token bị lộ không dùng được để dò mật khẩu.
+        // 3. Kiểm tra mật khẩu hiện tại. Sai thì tính vào bộ đếm sai,
+        //    để người cầm token bị lộ không dùng chức năng này để dò mật khẩu.
         var verified = passwords.VerifyHashedPassword(account, account.PasswordHash, currentPassword);
         if (verified == PasswordVerificationResult.Failed)
         {
             await sessions.RecordFailedLoginAsync(account, ct);
             return AccountChangeStatus.Invalid;
         }
+
+        // 4. Mật khẩu mới phải khác mật khẩu cũ.
         if (currentPassword == newPassword)
             return AccountChangeStatus.Invalid;
 
+        // 5. Đổi mật khẩu và tăng TokenVersion để thu hồi các token cũ.
         account.PasswordHash = passwords.HashPassword(account, newPassword);
         account.FailedLoginCount = 0;
         account.TokenVersion++;
         account.UpdatedAt = DateTimeOffset.UtcNow;
+
+        // 6. Lưu và xử lý xung đột phiên bản.
         try
         {
             await db.SaveChangesAsync(ct);
@@ -126,60 +160,61 @@ internal sealed class AccountService(
     // Tạo tài khoản đăng nhập cho nhân viên thuộc phạm vi quản lý.
     public async Task<AccountChange> CreateStaffAsync(long staffId, string password, ClaimsPrincipal actor, CancellationToken ct)
     {
-        // Mở giao dịch và khóa các thay đổi quyền nhân viên.
+        // 1. Mở giao dịch rồi kiểm tra lại quyền người thao tác.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockStaffChangesAsync(ct);
         if (!await CanActAsync(actor, ct))
             return new(AccountChangeStatus.Forbidden);
 
-        // Đọc hồ sơ đích và kiểm tra phạm vi quản lý.
+        // 2. Đọc hồ sơ nhân viên đích; người thao tác phải quản lý được vai trò đó, và hồ sơ phải còn hoạt động.
         var profile = await staff.GetStaffForAuthAsync(staffId, ct);
         if (profile is null)
             return new(AccountChangeStatus.Missing);
-        if (!StaffAccountAdministration.CanManageRole(actor.FindFirst(AuthClaimTypes.Role)?.Value, profile.Role))
+        if (!StaffAccountAdministration.CanManageRole(GetRole(actor), profile.Role))
             return new(AccountChangeStatus.Forbidden);
         if (!profile.IsActive)
             return new(AccountChangeStatus.Conflict);
 
-        // Chuẩn hóa số điện thoại, lưu tài khoản và xác nhận giao dịch khi thành công.
+        // 3. Số điện thoại hồ sơ là số đăng nhập (D-17); chuẩn hóa và kiểm tra độ dài cột.
         var phone = AccountPhone.Normalize(profile.Phone);
-        if (phone.Length is 0 or > 30)
+        if (phone.Length == 0 || phone.Length > 30)
             return new(AccountChangeStatus.Invalid);
 
+        // 4. Lưu tài khoản; chỉ xác nhận giao dịch khi thành công.
         var result = await InsertAsync(new Account { LoginPhone = phone, StaffId = staffId }, password, ct);
         if (result.Status == AccountChangeStatus.Success)
             await transaction.CommitAsync(ct);
         return result;
     }
 
-    // Đổi mật khẩu hoặc trạng thái đăng nhập của tài khoản nhân viên.
+    // Đổi mật khẩu hoặc bật/tắt đăng nhập của tài khoản nhân viên.
     public async Task<AccountChangeStatus> UpdateStaffAsync(
         long staffId, string? password, bool? isEnabled, ClaimsPrincipal actor, CancellationToken ct)
     {
-        // Lấy khóa trước khi kiểm tra lại quyền người thao tác.
+        // 1. Mở giao dịch rồi kiểm tra lại quyền người thao tác.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockStaffChangesAsync(ct);
         if (!await CanActAsync(actor, ct))
             return AccountChangeStatus.Forbidden;
 
-        // Xác minh vai trò, trạng thái hồ sơ và tài khoản đích.
+        // 2. Đọc hồ sơ đích và kiểm tra phạm vi quản lý; chỉ bật lại tài khoản của hồ sơ còn hoạt động.
         var profile = await staff.GetStaffForAuthAsync(staffId, ct);
         if (profile is null)
             return AccountChangeStatus.Missing;
-        if (!StaffAccountAdministration.CanManageRole(actor.FindFirst(AuthClaimTypes.Role)?.Value, profile.Role))
+        if (!StaffAccountAdministration.CanManageRole(GetRole(actor), profile.Role))
             return AccountChangeStatus.Forbidden;
         if (isEnabled == true && !profile.IsActive)
             return AccountChangeStatus.Conflict;
 
+        // 3. Đọc tài khoản đích.
         var account = await db.Accounts.SingleOrDefaultAsync(x => x.StaffId == staffId, ct);
         if (account is null)
             return AccountChangeStatus.Missing;
-        // Giữ ít nhất một quản trị viên có thể đăng nhập.
-        if (isEnabled == false && profile is { Role: AccountRoles.Admin, IsActive: true } &&
-            !await CanDeactivateAdminAsync(staffId, ct))
+
+        // 4. Tắt tài khoản admin: phải còn ít nhất một admin khác đăng nhập được.
+        var disablingActiveAdmin = isEnabled == false && profile.Role == AccountRoles.Admin && profile.IsActive;
+        if (disablingActiveAdmin && !await CanDeactivateAdminAsync(staffId, ct))
             return AccountChangeStatus.Conflict;
 
-        // Áp dụng thay đổi và tăng phiên bản token để thu hồi các phiên cũ.
+        // 5. Áp dụng thay đổi.
         if (password is not null)
             account.PasswordHash = passwords.HashPassword(account, password);
         if (isEnabled.HasValue)
@@ -190,9 +225,12 @@ internal sealed class AccountService(
             account.LockedUntilUtc = null;
             account.FailedLoginCount = 0;
         }
+
+        // 6. Tăng TokenVersion để thu hồi các phiên cũ.
         account.TokenVersion++;
         account.UpdatedAt = DateTimeOffset.UtcNow;
-        // Lưu thay đổi, xử lý xung đột đồng thời và xác nhận giao dịch.
+
+        // 7. Lưu, xử lý xung đột đồng thời và xác nhận giao dịch.
         try
         {
             await db.SaveChangesAsync(ct);
@@ -205,40 +243,50 @@ internal sealed class AccountService(
         return AccountChangeStatus.Success;
     }
 
-    // Kiểm tra hệ thống còn quản trị viên có thể đăng nhập sau khi vô hiệu hóa tài khoản.
+    // Trả true nếu được phép vô hiệu hóa tài khoản admin `staffId` mà hệ thống vẫn còn admin đăng nhập được.
     public async Task<bool> CanDeactivateAdminAsync(long staffId, CancellationToken ct)
     {
-        // Xác định các quản trị viên có hồ sơ và tài khoản còn hiệu lực.
+        // 1. "Admin đăng nhập được" = hồ sơ admin đang hoạt động + tài khoản đang bật + không bị khóa tạm.
         var now = DateTimeOffset.UtcNow;
         var activeAdmins = await staff.GetActiveAdminIdsAsync(ct);
         var enabledAdmins = db.Accounts.Where(x => x.StaffId.HasValue && activeAdmins.Contains(x.StaffId.Value)
             && x.IsEnabled && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now));
-        // Cho phép thay đổi nếu tài khoản đích đã không hợp lệ hoặc còn quản trị viên khác.
-        return !await enabledAdmins.AnyAsync(x => x.StaffId == staffId, ct) ||
-            await enabledAdmins.AnyAsync(x => x.StaffId != staffId, ct);
+
+        // 2. Người bị vô hiệu hóa vốn không đăng nhập được thì không làm giảm số admin: cho phép.
+        var targetCanLogIn = await enabledAdmins.AnyAsync(x => x.StaffId == staffId, ct);
+        if (!targetCanLogIn)
+            return true;
+
+        // 3. Ngược lại, chỉ cho phép khi còn admin khác đăng nhập được.
+        return await enabledAdmins.AnyAsync(x => x.StaffId != staffId, ct);
     }
 
-    // Kiểm tra lại quyền quản lý tài khoản bằng hồ sơ và tài khoản hiện tại.
-    public async Task<bool> CanActAsync(ClaimsPrincipal actor, CancellationToken ct) =>
-        actor.CanManageStaff() && await sessions.ValidateAsync(actor, ct);
+    // Kiểm tra lại quyền quản lý tài khoản: vai trò trong token và phiên đăng nhập còn hợp lệ.
+    public async Task<bool> CanActAsync(ClaimsPrincipal actor, CancellationToken ct)
+    {
+        if (!actor.CanManageStaff())
+            return false;
+        return await sessions.ValidateAsync(actor, ct);
+    }
 
-    // Dùng khóa giao dịch PostgreSQL để tuần tự hóa thay đổi quyền nhân viên.
-    private Task LockStaffChangesAsync(CancellationToken ct) => db.Database.ExecuteSqlInterpolatedAsync(
-        $"SELECT pg_advisory_xact_lock({StaffAccountAdministration.AdvisoryLockKey})", ct);
+    // Đọc vai trò của người thao tác từ JWT.
+    private static string? GetRole(ClaimsPrincipal actor) => actor.FindFirst(AuthClaimTypes.Role)?.Value;
 
     // Băm mật khẩu, lưu tài khoản và trả xung đột nếu vi phạm ràng buộc duy nhất.
     private async Task<AccountChange> InsertAsync(Account account, string password, CancellationToken ct)
     {
-        // Băm mật khẩu trước khi đưa tài khoản vào DbContext.
+        // 1. Băm mật khẩu trước khi đưa tài khoản vào DbContext (không bao giờ lưu mật khẩu gốc).
         account.PasswordHash = passwords.HashPassword(account, password);
         db.Accounts.Add(account);
-        // Ghi tài khoản và ánh xạ lỗi trùng thành kết quả xung đột.
+
+        // 2. Lưu; trùng số đăng nhập hoặc hồ sơ đã có tài khoản thì PostgreSQL báo lỗi unique.
         try
         {
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
+            // Gỡ tài khoản lỗi khỏi DbContext để lần lưu sau không gửi lại nó.
             db.Entry(account).State = EntityState.Detached;
             return new(AccountChangeStatus.Conflict);
         }

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -92,47 +91,6 @@ public sealed class ServerFixture : IAsyncLifetime
     }
 
     internal Task<object?> SqlAsync(string sql, params object[] values) => DatabaseFixture.ScalarAsync(Database, Token, sql, values);
-
-    // Giữ khóa PostgreSQL, gửi hai request cùng lúc và chỉ nhả khóa khi cả hai đang chờ khóa đó.
-    internal async Task<(HttpStatusCode Status, string Text)[]> SubmitConcurrentlyAsync(
-        string lockSql, object[] lockParameters, Func<Task<(HttpStatusCode Status, string Text)>> send,
-        Func<Task<(HttpStatusCode Status, string Text)>>? sendOther = null)
-    {
-        await using var lockConnection = new NpgsqlConnection(connection);
-        await lockConnection.OpenAsync(Token);
-        await using var transaction = await lockConnection.BeginTransactionAsync(Token);
-        await using var command = new NpgsqlCommand(lockSql, lockConnection, transaction);
-        foreach (var value in lockParameters)
-            command.Parameters.Add(new NpgsqlParameter { Value = value });
-        await command.ExecuteNonQueryAsync(Token);
-
-        var requests = Task.WhenAll(send(), (sendOther ?? send)());
-        var timer = Stopwatch.StartNew();
-        var observedOverlap = false;
-        try
-        {
-            // Đợi cả hai request thực sự đến PostgreSQL thay vì dựa vào thời gian sleep cố định.
-            while (timer.Elapsed < TimeSpan.FromSeconds(15) && !requests.IsCompleted)
-            {
-                if (await SqlAsync("""
-                    SELECT count(*) FROM pg_stat_activity
-                    WHERE datname = current_database() AND application_name = $1 AND wait_event_type = 'Lock'
-                    """, TestApplication) is >= 2L)
-                {
-                    observedOverlap = true;
-                    break;
-                }
-                await Task.Delay(50, Token);
-            }
-        }
-        finally
-        {
-            await transaction.RollbackAsync(CancellationToken.None);
-        }
-        var results = await requests;
-        Require(observedOverlap, "Expected both requests to wait on PostgreSQL locks before releasing the transaction.");
-        return results;
-    }
 
     // Cấu hình như môi trường Production, với khóa JWT thử nghiệm và kho khóa Data Protection trong bộ nhớ.
     internal static WebApplicationBuilder CreateServerBuilder(string connectionString)

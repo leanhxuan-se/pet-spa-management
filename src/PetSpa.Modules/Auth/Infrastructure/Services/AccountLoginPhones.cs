@@ -21,16 +21,25 @@ internal sealed class AccountLoginPhones : IAccountLoginPhones
     private static async Task<bool> TryChangeAsync(
         Expression<Func<Account, bool>> owner, string phone, DbTransaction transaction, CancellationToken ct)
     {
+        // 1. Giao dịch phải là giao dịch Npgsql đang mở trên một kết nối (do module gọi mở).
         if (transaction is not NpgsqlTransaction { Connection: NpgsqlConnection connection })
             throw new ArgumentException("An active PostgreSQL transaction is required.", nameof(transaction));
 
+        // 2. Tạo AuthDbContext trên cùng kết nối và tham gia giao dịch đó,
+        //    để hồ sơ (module gọi) và số đăng nhập (Auth) cùng được lưu hoặc cùng quay lui.
         var options = new DbContextOptionsBuilder<AuthDbContext>().UseNpgsql(connection).Options;
         await using var db = new AuthDbContext(options);
         await using var enlisted = await db.Database.UseTransactionAsync(transaction, ct);
+
+        // 3. Đổi số đăng nhập của tài khoản (nếu số khác số hiện tại) bằng một câu UPDATE.
+        //    Số mới đã thuộc tài khoản khác thì PostgreSQL báo vi phạm unique: trả false.
         try
         {
-            await db.Accounts.Where(owner).Where(account => account.LoginPhone != phone)
-                .ExecuteUpdateAsync(set => set.SetProperty(account => account.LoginPhone, phone)
+            await db.Accounts
+                .Where(owner)
+                .Where(account => account.LoginPhone != phone)
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(account => account.LoginPhone, phone)
                     .SetProperty(account => account.UpdatedAt, DateTimeOffset.UtcNow), ct);
             return true;
         }

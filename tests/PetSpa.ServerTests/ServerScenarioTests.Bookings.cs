@@ -107,7 +107,7 @@ public sealed partial class ServerScenarioTests
         Console.WriteLine("PASS Integration Booking: handoff participates in the caller's PostgreSQL transaction.");
     });
 
-    // Chạy sau phần Billing như kịch bản gốc: dùng phòng do bước Operation tạo để thử hủy cả nhóm phiên.
+    // Chạy sau phần Billing như kịch bản gốc: dùng phòng do bước Operation tạo để thử báo sự cố cả nhóm phiên.
     [Fact(Timeout = StepTimeout), Step(140)]
     public Task Bookings_edit_search_and_cancel() => StepAsync(TestContext.Current.CancellationToken, async () =>
     {
@@ -138,22 +138,37 @@ public sealed partial class ServerScenarioTests
             "The next booking page resumes after the first without duplicating the previous entry.");
         // Route số ít cũ đã gỡ.
         await ExpectAsync(Patch, $"/api/booking/{editedBooking}", NotFound, desk, new { status = "confirmed" });
+        // Hủy lịch chỉ khi PENDING (D-24); hủy lặp lại vẫn trả 204 và giữ lịch sử.
+        var pendingBooking = Id(await ExpectAsync(Post, Bookings, Created, desk, S.BookingBody));
+        var pendingPath = $"{Bookings}/{pendingBooking}";
+        await ExpectAsync(Delete, pendingPath, NoContent, desk);
+        await ExpectAsync(Delete, pendingPath, NoContent, desk);
+        Require((await ExpectAsync(Get, pendingPath, OK, desk)).GetProperty("status").GetString() == "CANCELLED",
+            "A pending booking can be cancelled and keeps its history.");
+        Require(await SqlAsync($"SELECT cancelled_by_account_id = {DeskAccount} FROM booking.booking WHERE id = $1",
+            pendingBooking) is true, "The booking records the account that cancelled it.");
+
         await ExpectAsync(Patch, $"{Bookings}/{editedBooking}", OK, desk, new { status = "confirmed" });
-        var cancellationGroup = await ExpectAsync(Post, Sessions, Created, desk, new
+        // Sau check-in: không hủy lịch, không bỏ dịch vụ; dịch vụ không làm được thì báo sự cố trên phiên.
+        await ExpectAsync(Delete, editedPath, Conflict, desk);
+        await ExpectAsync(Patch, editedPath, Conflict, desk, new { serviceOptionIds = new[] { S.SecondOption } });
+        var incidentGroup = await ExpectAsync(Post, Sessions, Created, desk, new
         {
             bookingId = editedBooking, items = new[] { new { bookingDetailId = retainedDetail, roomId = S.RoomId,
                 expectedStartAt = rescheduled, expectedFinishAt = rescheduled.AddHours(1) } }
         });
+        var incidentSession = $"{Sessions}/{Id(incidentGroup.GetProperty("sessions").EnumerateArray().Single())}";
         await ExpectAsync(Delete, editedPath, Conflict, desk);
-        await ExpectAsync(Delete, $"{Sessions}/{Id(cancellationGroup.GetProperty("sessions").EnumerateArray().Single())}", NoContent, desk);
-        await ExpectAsync(Patch, $"{Bookings}/{editedBooking}", Conflict, desk, new { status = "completed" });
-        await ExpectAsync(Delete, editedPath, NoContent, desk);
-        await ExpectAsync(Delete, editedPath, NoContent, desk);
-        Require((await ExpectAsync(Get, editedPath, OK, desk)).GetProperty("status").GetString() == "CANCELLED",
-            "After the whole session group is cancelled, Booking can cancel and retain the history.");
-        Require(await SqlAsync($"SELECT cancelled_by_account_id = {DeskAccount} FROM booking.booking WHERE id = $1",
-            editedBooking) is true, "The booking records the account that cancelled it.");
+        await ExpectAsync(Post, incidentSession + "/incident", OK, desk, new { reason = "The pet is too stressed to continue." });
+        var stopped = await ExpectAsync(Patch, editedPath, OK, desk, new { status = "completed" });
+        Require(stopped.GetProperty("status").GetString() == "COMPLETED" &&
+            Detail(stopped, firstOption).GetProperty("status").GetString() == "INTERRUPTED",
+            "A checked-in booking whose only service stopped for an incident is closed instead of cancelled.");
+        await ExpectAsync(Delete, editedPath, Conflict, desk);
         await ExpectAsync(Post, Invoices, Conflict, desk, new { bookingId = editedBooking });
+        Require((await ExpectAsync(Get, Sessions + "/current", OK, desk)).GetProperty("items").EnumerateArray()
+            .All(group => group.GetProperty("bookingId").GetInt64() != editedBooking),
+            "A closed booking without completed services leaves the work queue.");
         Console.WriteLine("PASS BOOK-01 to BOOK-07: creation, service and metadata edits, cancellation, search, status and pagination.");
     });
 }

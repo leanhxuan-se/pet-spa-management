@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Quản lý vòng đời lịch hẹn và hợp đồng bàn giao, thanh toán. -->
+  <!-- Quản lý vòng đời lịch hẹn và hợp đồng bàn giao, đồng bộ tiến độ, dữ liệu tính tiền. -->
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -23,6 +23,10 @@
     <ProjectReference Include="..\..\PetSpa.SharedKernel\PetSpa.SharedKernel.csproj" />
     <ProjectReference Include="..\Customer\PetSpa.Modules.Customer.csproj" />
     <ProjectReference Include="..\Resource\PetSpa.Modules.Resource.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PetSpa.UnitTests" />
   </ItemGroup>
 
 </Project>

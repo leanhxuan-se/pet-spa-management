@@ -7,7 +7,6 @@ namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Configurations;
 
 public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
-    internal const string IdempotencyIndex = "ux_payment_idempotency_key";
     internal const string TransactionReferenceIndex = "ux_payment_transaction_reference";
 
     // Cấu hình bảng, cột và các ràng buộc cho giao dịch thanh toán.
@@ -18,8 +17,7 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
         {
             table.HasCheckConstraint("ck_payment_amount", "amount > 0");
             table.HasCheckConstraint("ck_payment_status", "status IN ('PENDING', 'SUCCESS', 'FAILED', 'REFUNDED')");
-            table.HasCheckConstraint("ck_payment_method",
-                "payment_method IN ('CASH', 'BANK_TRANSFER') OR (idempotency_key IS NULL AND payment_method IN ('CARD', 'E_WALLET'))");
+            table.HasCheckConstraint("ck_payment_method", "payment_method IN ('CASH', 'BANK_TRANSFER', 'CARD', 'E_WALLET')");
         });
 
         // 2. Cấu hình khóa chính.
@@ -55,10 +53,6 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
             .HasColumnName("transaction_reference")
             .HasColumnType("character varying");
 
-        builder.Property(x => x.IdempotencyKey)
-            .HasColumnName("idempotency_key")
-            .HasMaxLength(255);
-
         builder.Property(x => x.PaidAt)
             .HasColumnName("paid_at")
             .HasColumnType("timestamp with time zone");
@@ -78,8 +72,6 @@ public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 
         // 4. Cấu hình quan hệ hoặc chỉ mục.
         builder.HasIndex(x => x.InvoiceId);
-        builder.HasIndex(x => x.IdempotencyKey).HasDatabaseName(IdempotencyIndex)
-            .IsUnique().HasFilter("idempotency_key IS NOT NULL");
         builder.HasIndex(x => x.TransactionReference).HasDatabaseName(TransactionReferenceIndex)
             .IsUnique().HasFilter("transaction_reference IS NOT NULL");
     }

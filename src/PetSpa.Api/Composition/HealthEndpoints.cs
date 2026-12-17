@@ -1,28 +1,29 @@
 // Đăng ký tuyến kiểm tra tình trạng hoạt động của API.
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
+using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Api.Composition;
 
 public static class HealthEndpoints
 {
-    // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho tuyến kiểm tra tình trạng hoạt động của API.
     public static void MapHealthEndpoint(this IEndpointRouteBuilder app)
     {
+        // API đang chạy.
         app.MapGet("/health", () => TypedResults.Ok(new { status = "ok" })).AllowAnonymous();
-        app.MapHealthChecks("/health/ready").AllowAnonymous();
-    }
-}
 
-internal sealed class PostgreSqlReadinessCheck(string connectionString) : IHealthCheck
-{
-    public async Task<HealthCheckResult> CheckHealthAsync(
-        HealthCheckContext context, CancellationToken cancellationToken = default)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("SELECT 1", connection);
-        await command.ExecuteScalarAsync(cancellationToken);
-        return HealthCheckResult.Healthy();
+        // API đang chạy và kết nối được PostgreSQL; không kết nối được thì trả 503.
+        app.MapGet("/health/ready", async (IConfiguration configuration, CancellationToken ct) =>
+        {
+            try
+            {
+                await using var connection = new NpgsqlConnection(configuration.GetConnectionString("DefaultConnection"));
+                await connection.OpenAsync(ct);
+                return Results.Ok(new { status = "ok" });
+            }
+            catch (NpgsqlException)
+            {
+                return ApiProblems.Unavailable("Không kết nối được cơ sở dữ liệu.");
+            }
+        }).AllowAnonymous();
     }
 }

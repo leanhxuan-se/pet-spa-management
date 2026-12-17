@@ -17,7 +17,7 @@ internal sealed record CurrentServiceSessionGroup(
     int InProgress,
     int Completed,
     int Cancelled,
+    int Interrupted,
     bool CanCompleteBooking,
-    bool CanCancelBooking,
     bool CanCreateInvoice,
     IReadOnlyList<ServiceSessionResponse> Sessions);

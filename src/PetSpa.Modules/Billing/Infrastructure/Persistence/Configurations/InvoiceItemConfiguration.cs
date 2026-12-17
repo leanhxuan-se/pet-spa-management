@@ -13,7 +13,7 @@ public class InvoiceItemConfiguration
     {
         // 1. Cấu hình tên bảng và các ràng buộc.
         builder.ToTable("invoice_item", "billing", table => table.HasCheckConstraint(
-            "ck_invoice_item_amount", "quantity > 0 AND unit_price >= 0 AND amount = quantity * unit_price"));
+            "ck_invoice_item_unit_price", "unit_price >= 0"));
 
         // 2. Cấu hình khóa chính.
         builder.HasKey(x => x.Id);
@@ -36,19 +36,12 @@ public class InvoiceItemConfiguration
             .HasColumnType("text")
             .IsRequired();
 
-        builder.Property(x => x.Quantity)
-            .HasColumnName("quantity")
-            .IsRequired();
 
         builder.Property(x => x.UnitPrice)
             .HasColumnName("unit_price")
             .HasPrecision(18, 2)
             .IsRequired();
 
-        builder.Property(x => x.Amount)
-            .HasColumnName("amount")
-            .HasPrecision(18, 2)
-            .IsRequired();
 
         // 4. Cấu hình quan hệ hoặc chỉ mục.
         builder.HasIndex(x => x.InvoiceId);

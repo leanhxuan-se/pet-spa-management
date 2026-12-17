@@ -22,7 +22,7 @@ Mọi lỗi 4xx/5xx là `application/problem+json` (xem README, mục "Định d
 - `code`: rẽ nhánh xử lý (`ValidationFailed`, `Unprocessable`, `Forbidden`, `ResourceNotFound`, `Conflict`, `Duplicate`, `TemporaryFailure`...).
 - `errors`: gắn thông báo vào từng ô nhập theo tên trường; có thể có tên trường không thuộc hợp đồng (gửi thừa trường bị từ chối 400).
 - `detail`: thông điệp tiếng Việt hiển thị cho người dùng.
-- `traceId`: hiện kèm khi báo lỗi, trùng với header `X-Correlation-ID`. WPF có thể tự gửi `X-Correlation-ID` để nối log client và server.
+- `traceId`: hiện kèm khi báo lỗi để đối chiếu với log server.
 - **409**: trạng thái đã đổi → tải lại dữ liệu rồi cho người dùng thử lại. **503**: lỗi ghi tạm thời, thao tác đã hoàn tác → cho thử lại. Lỗi dữ liệu (trùng, thiếu, quá dài) luôn là 400 hoặc 409, không bao giờ 503, nên không tự thử lại.
 
 ## 3. Hỏi lại định kỳ (BR-OPS-14)
@@ -33,16 +33,16 @@ Mọi lỗi 4xx/5xx là `application/problem+json` (xem README, mục "Định d
 | Nhân viên đọc thông báo (OPS-17/21) | `GET /api/me/notifications` | 30 giây |
 
 - Chu kỳ là cấu hình phía client. Tạm dừng khi rời màn hình hoặc đăng xuất; bỏ nhịp nếu request trước chưa xong.
-- Hai route này trả header `ETag`. Lưu ETag và gửi lại trong `If-None-Match`: nếu dữ liệu không đổi, server trả **304** không có body và WPF giữ nguyên màn hình.
+- Mỗi nhịp nhận 200 kèm toàn bộ trang; WPF so với dữ liệu đang hiện để quyết định có vẽ lại không.
 - Báo "nhóm sẵn sàng" một lần cho mỗi `bookingId`, không báo lại ở mỗi nhịp.
 
-## 4. Chống ghi trùng khi thử lại
+## 4. Thử lại khi lỗi
 
-Thu tiền (`POST /api/invoices/{id}/payments`) và nhắc việc (`POST /api/service-sessions/{id}/notifications`) nhận header `Idempotency-Key`:
+Server không dùng `Idempotency-Key` (D-26). Khi thử lại thu tiền (`POST /api/invoices/{id}/payments`) sau timeout, mất mạng hoặc 503:
 
-- Sinh một GUID mới cho mỗi lần người dùng bấm nút.
-- Khi timeout, mất mạng hoặc nhận 503, gửi lại **đúng khóa và đúng nội dung**: server trả biên nhận hoặc thông báo đã ghi.
-- Cùng khóa nhưng khác nội dung trả 409.
+- Nhận 201: lần thu được ghi.
+- Nhận 409: hóa đơn đã `PAID`, nghĩa là lần gửi trước đã thành công. Tải lại `GET /api/invoices/{id}` để lấy khoản thu và in biên nhận.
+- Nhắc việc (`POST /api/service-sessions/{id}/notifications`) gửi lại sẽ tạo thêm một thông báo. WPF khóa nút cho đến khi request trước xong.
 
 ## 5. Phân trang
 
@@ -65,18 +65,18 @@ Cursor là chuỗi mờ: chỉ gửi lại giá trị server đã trả, không 
 | Bước | Thao tác | Route | Điều kiện bật nút |
 | --- | --- | --- | --- |
 | 1 | Tạo lịch | `POST /api/bookings` | Khách và thú cưng ACTIVE; tùy chọn đúng loài/cân nặng; giờ hẹn không ở quá khứ |
-| 2 | Tiếp nhận khách | `PATCH /api/bookings/{id}` `{ status: "confirmed" }` | Lịch PENDING |
+| 2 | Tiếp nhận khách | `PATCH /api/bookings/{id}` `{ status: "confirmed" }` | Lịch PENDING. Hủy lịch (`DELETE /api/bookings/{id}`) chỉ bật khi PENDING |
 | 3 | Tra phòng, nhân viên | `GET /api/rooms/available`, `GET /api/staff/available` | — |
 | 4 | Bàn giao nhóm phiên | `POST /api/service-sessions` | Lịch CONFIRMED, chưa bàn giao |
 | 5 | Phân công | `POST /api/service-sessions/{id}/assignments` | Phiên WAITING |
 | 6 | Nhân viên bắt đầu/hoàn tất | `PATCH /api/service-sessions/{id}` `{ status: "IN_PROGRESS" }` / `{ status: "COMPLETED" }` | Nhân viên có phân công còn hiệu lực |
-| 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` |
-| 8 | Hủy lịch cả nhóm hủy | `DELETE /api/bookings/{id}` | Nhóm có `canCancelBooking = true` |
+| 7 | Chốt lịch | `PATCH /api/bookings/{id}` `{ status: "completed" }` | Nhóm có `canCompleteBooking = true` (kể cả khi mọi phiên INTERRUPTED; khi đó không lập hóa đơn) |
+| 8 | Báo sự cố (dịch vụ không làm được) | `POST /api/service-sessions/{id}/incident` `{ reason }` | Phiên WAITING hoặc IN_PROGRESS; quầy hoặc nhân viên đang được giao. Lịch đã check-in không có nút hủy (D-24) |
 | 9 | Lập hóa đơn | `POST /api/invoices` | Nhóm có `canCreateInvoice = true`; lỗi thì chỉ thử lại bước này |
 | 10 | Giảm giá (receptionist, manager) | `PATCH /api/invoices/{id}` `{ discountAmount }` | Hóa đơn UNPAID; giảm hết tạm tính thì hóa đơn chuyển PAID ngay và bỏ qua bước 11, nên hỏi xác nhận trước |
-| 11 | Thu tiền | `POST /api/invoices/{id}/payments` + `Idempotency-Key` | Hóa đơn UNPAID |
+| 11 | Thu tiền | `POST /api/invoices/{id}/payments` | Hóa đơn UNPAID |
 
-Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
+Các cờ `canCompleteBooking`, `canCreateInvoice` trong `GET /api/service-sessions/current` do server tính; WPF dùng trực tiếp để khóa hoặc mở nút, không tự suy ra từ trạng thái phiên.
 
 ## 7. Quyền theo vai trò trên giao diện
 
@@ -92,3 +92,4 @@ Các cờ `canCompleteBooking`, `canCancelBooking`, `canCreateInvoice` trong `GE
 
 - `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ `/api/room` và `PATCH /api/booking/{id}` đã gỡ, trả 404), và các danh sách đã chuyển sang dạng trang.
 - `docs/decisions.md` mục D-10: mọi cập nhật chuyển sang `PATCH` một phần (chỉ gửi trường cần sửa); gộp sửa lịch, đổi dịch vụ và chuyển trạng thái booking vào `PATCH /api/bookings/{id}`; vào/kết thúc ca và bắt đầu/hoàn tất phiên chuyển thành `PATCH` với `status`; dịch vụ và tùy chọn dịch vụ dùng route lồng dưới danh mục và dịch vụ; `POST /api/rooms` trả 201 kèm phòng vừa tạo và `PATCH /api/rooms/{id}` trả phòng sau cập nhật, không còn trả cả danh sách phòng; phòng trả về có thêm `status`, có thêm `GET /api/rooms/{id}` và 201 có header `Location`; tên phòng trùng trả 409 `Duplicate`.
+- `docs/decisions.md` mục D-26: bỏ `ETag`/`If-None-Match`/304 ở hai route hỏi lại định kỳ, bỏ header `Idempotency-Key` khi thu tiền và nhắc việc, bỏ header `X-Correlation-ID`. Gửi các header này không gây lỗi; server bỏ qua.

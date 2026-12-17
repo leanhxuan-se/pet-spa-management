@@ -70,7 +70,7 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    dotnet run --project src/PetSpa.Api/PetSpa.Api.csproj --launch-profile http
    ```
 
-5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` chạy một truy vấn PostgreSQL với thời hạn 5 giây và trả `503` nếu kết nối hoặc truy vấn thất bại.
+5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` mở thử một kết nối PostgreSQL và trả `503` nếu không kết nối được.
 
    ```powershell
    curl.exe -i http://localhost:5052/health
@@ -79,7 +79,7 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
 
 CORS chỉ cần cho client chạy trong trình duyệt; WPF không bị CORS chặn. Ở Development mọi nguồn đều được phép. Ở môi trường khác chỉ các nguồn trong `Cors:AllowedOrigins`.
 
-Mỗi phản hồi có header `X-Correlation-ID`, trùng với `traceId` trong ProblemDetails. Client có thể gửi header này để nối log WPF với log server. Ngoài Development, log ghi dạng JSON và mỗi dòng có `CorrelationId`. Log request chỉ gồm phương thức, đường dẫn, mã trạng thái và thời gian; không ghi body, query string, số điện thoại hay mật khẩu.
+Log dùng console mặc định của ASP.NET Core. Mỗi request ghi một dòng gồm phương thức, đường dẫn, mã trạng thái và thời gian xử lý ([RequestLogging.cs](src/PetSpa.Api/Composition/RequestLogging.cs)); không ghi body, query string, số điện thoại hay mật khẩu. `traceId` trong ProblemDetails là mã của request, dùng để tìm dòng log tương ứng.
 
 Ở môi trường Development, mở Swagger UI tại `http://localhost:5052/swagger` hoặc lấy JSON OpenAPI tại `http://localhost:5052/openapi/v1.json`. WPF dùng `http://localhost:5052` làm URL gốc khi chạy cùng máy theo profile HTTP. Có thể thử các request bằng [PetSpa.Api.http](src/PetSpa.Api/PetSpa.Api.http).
 
@@ -154,13 +154,13 @@ Về validation ở server:
 
 - Lễ tân hoặc quản lý chốt lịch sang `COMPLETED` rồi gọi `POST /api/invoices` với `bookingId`. Gửi lại yêu cầu trả hóa đơn đang hiệu lực.
 - Lễ tân hoặc quản lý đặt số tiền giảm qua `PATCH /api/invoices/{id}` với `{ "discountAmount": ... }` khi hóa đơn còn `UNPAID`. Hóa đơn có tổng bằng 0 chuyển sang `PAID` ngay mà không cần ghi nhận thanh toán.
-- Lễ tân hoặc quản lý ghi nhận số tiền đã nhận qua `POST /api/invoices/{id}/payments`. Gửi cùng `Idempotency-Key` và nội dung khi cần thử lại. Giao dịch ghi thanh toán đồng thời chuyển hóa đơn và lịch sang `PAID`.
+- Lễ tân hoặc quản lý ghi nhận số tiền đã nhận qua `POST /api/invoices/{id}/payments`. Giao dịch ghi thanh toán đồng thời chuyển hóa đơn sang `PAID`; lịch giữ `COMPLETED`. Gửi lại khi hóa đơn đã `PAID` trả 409 và không ghi thêm lần thu.
 - Tra cứu theo lịch, trạng thái và thời gian qua `GET /api/invoices`. Chi tiết dòng dịch vụ và khoản thu có tại `GET /api/invoices/{id}`.
 
 ## Tài liệu
 
 - [Hợp đồng OpenAPI](openapi.yaml)
-- [Hợp đồng API cho client WPF](docs/wpf-client-contract.md): đăng nhập, lỗi, hỏi lại định kỳ với ETag, chống ghi trùng, phân trang và luồng quầy
+- [Hợp đồng API cho client WPF](docs/wpf-client-contract.md): đăng nhập, lỗi, hỏi lại định kỳ, thử lại khi lỗi, phân trang và luồng quầy
 - [Tài khoản quản trị ban đầu](#tài-khoản-quản-trị-ban-đầu)
 - [Các quyết định lệch so với thiết kế gốc](docs/decisions.md)
 - [Các thay đổi API dự kiến](docs/plans/api-changes.md)

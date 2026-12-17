@@ -47,18 +47,14 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
             // 3. Trả kết quả xử lý.
             return Result<List<PetResponse>>.Success(petResponse);
         }
-        // Tạo hồ sơ thú cưng dưới khóa của hồ sơ chủ nuôi đang hoạt động.
+        // Tạo hồ sơ thú cưng cho chủ nuôi đang hoạt động.
         public async Task<Result<PetResponse>> CreateAsync(long customerId, CreatePetRequest req, CancellationToken ct)
         {
             // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng CreatePetRequestValidator.
-            // 2. Lấy thông tin khách hàng từ cơ sở dữ liệu.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var customer = await db.Customers.FromSql(
-                    $"""SELECT * FROM customer.customer WHERE "Id" = {customerId} FOR SHARE""")
-                .AsNoTracking()
-                .SingleOrDefaultAsync(ct);
+            // 1. Chủ nuôi phải tồn tại và đang hoạt động.
+            var customer = await db.Customers.AsNoTracking().SingleOrDefaultAsync(c => c.Id == customerId, ct);
 
-            if(customer is null)
+            if (customer is null)
             {
                 return Result<PetResponse>.NotFound($"Customer with id {customerId} not found");
             }
@@ -68,7 +64,7 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
                 return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {customerId} is inactive");
             }
 
-            // 3. Tạo thông tin thú cưng mới.
+            // 2. Tạo thông tin thú cưng mới.
             var pet = new Pet
             {
                 CustomerId = customerId,
@@ -82,37 +78,34 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
                 Status = req.Status
             };
 
-            // 4. Thêm dữ liệu mới để lưu.
+            // 3. Thêm vào DbContext rồi lưu xuống DB.
             db.Pets.Add(pet);
-            // 5. Lưu các thay đổi.
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
 
-            // 6. Chuyển dữ liệu sang dạng trả về.
+            // 4. Chuyển dữ liệu sang dạng trả về (Mapster chép các thuộc tính cùng tên).
             var petResponse = pet.Adapt<PetResponse>();
-            // 7. Trả kết quả xử lý.
             return Result<PetResponse>.Success(petResponse);
         }
 
-        // Khóa hồ sơ thú cưng rồi cập nhật các trường được gửi.
+        // Cập nhật các trường được gửi của hồ sơ thú cưng.
         public async Task<Result<PetResponse>> UpdateAsync(long petId, UpdatePetRequest req, CancellationToken ct)
         {
             // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng UpdatePetRequestValidator.
-            // 2. Lấy thông tin thú cưng từ cơ sở dữ liệu.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var pet = await db.Pets.FromSql(
-                    $"""SELECT * FROM customer.pet WHERE "Id" = {petId} FOR UPDATE""")
-                .SingleOrDefaultAsync(ct);
+            // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
+            var pet = await db.Pets.SingleOrDefaultAsync(p => p.Id == petId, ct);
             if (pet is null)
             {
                 return Result<PetResponse>.NotFound($"Pet with id {petId} not found");
             }
-            if (req.HasSpecialNote && (pet.Status == PetStatus.INACTIVE || req.Status == PetStatus.INACTIVE))
+
+            // 2. Không sửa ghi chú chăm sóc cho thú cưng đã (hoặc đang được chuyển sang) INACTIVE.
+            var petIsOrBecomesInactive = pet.Status == PetStatus.INACTIVE || req.Status == PetStatus.INACTIVE;
+            if (req.HasSpecialNote && petIsOrBecomesInactive)
             {
                 return Result<PetResponse>.UnActive("PetInactive", $"Pet with id {petId} is inactive");
             }
 
-            // 3. Cập nhật thông tin thú cưng.
+            // 3. Cập nhật các trường được gửi; trường không gửi (null) giữ nguyên.
             pet.Name = req.Name?.Trim() ?? pet.Name;
             pet.Species = req.Species ?? pet.Species;
             pet.Gender = req.Gender ?? pet.Gender;
@@ -126,13 +119,10 @@ namespace PetSpa.Modules.Customer.Application.Abstractions
 
             // 4. Lưu các thay đổi.
             await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
+
             // 5. Chuyển dữ liệu sang dạng trả về.
             var petResponse = pet.Adapt<PetResponse>();
-
-            // 6. Trả kết quả xử lý.
             return Result<PetResponse>.Success(petResponse);
-
         }
     }
 }

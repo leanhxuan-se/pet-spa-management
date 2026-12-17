@@ -16,13 +16,9 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
             Builder.ToTable("booking", table =>
             {
                 table.HasCheckConstraint("ck_booking_status",
-                    "status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'PAID', 'CANCELLED')");
+                    "status IN ('PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED')");
                 table.HasCheckConstraint("ck_booking_check_out_order",
                     "check_out IS NULL OR check_in IS NULL OR check_out >= check_in");
-                table.HasCheckConstraint("ck_booking_handoff",
-                    "(sessions_created_at IS NULL AND handed_off_detail_ids IS NULL) OR "
-                    + "(sessions_created_at IS NOT NULL AND handed_off_detail_ids IS NOT NULL "
-                    + "AND cardinality(handed_off_detail_ids) > 0)");
             });
 
             // 2. Cấu hình khóa chính.
@@ -71,9 +67,6 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
                 .HasColumnName("sessions_created_at")
                 .HasColumnType("timestamp with time zone");
 
-            Builder.Property(x => x.HandedOffDetailIds)
-                .HasColumnName("handed_off_detail_ids")
-                .HasColumnType("bigint[]");
 
             Builder.Property(x => x.CancelledAt)
                 .HasColumnName("cancelled_at")
@@ -82,9 +75,6 @@ namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations
             Builder.Property(x => x.CancelledByAccountId)
                 .HasColumnName("cancelled_by_account_id");
 
-            Builder.Property(x => x.LegacyHandoffNeedsReview)
-                .HasColumnName("legacy_handoff_needs_review")
-                .HasDefaultValue(false);
 
             Builder.Property(x => x.Note)
                 .HasColumnName("note")

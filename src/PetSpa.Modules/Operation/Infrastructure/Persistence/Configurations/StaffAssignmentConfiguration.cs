@@ -10,13 +10,8 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
         // Cấu hình bảng, cột và các ràng buộc cho phân công nhân viên.
         public void Configure(EntityTypeBuilder<StaffAssignment> Builder)
         {
-            // 1. Cấu hình tên bảng và ràng buộc nhất quán trạng thái hiệu lực.
-            Builder.ToTable("staff_assignment", table =>
-            {
-                table.HasCheckConstraint(
-                    "ck_staff_assignment_active_state",
-                    "(is_active = TRUE AND revoked_at IS NULL) OR (is_active = FALSE AND revoked_at IS NOT NULL)");
-            });
+            // 1. Cấu hình tên bảng; phân công còn hiệu lực khi revoked_at IS NULL.
+            Builder.ToTable("staff_assignment");
 
             // 2. Cấu hình khóa chính.
             Builder.HasKey(x => x.Id);
@@ -30,13 +25,11 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
             // Chỉ ngăn trùng lặp giữa các phân công còn hiệu lực; giữ lại lịch sử nhân viên cũ nếu đổi người rồi giao lại.
             Builder.HasIndex(x => new { x.ServiceSessionId, x.StaffId })
                 .IsUnique()
-                .HasFilter("is_active = TRUE");
+                .HasFilter("revoked_at IS NULL");
 
-            // 4. Cấu hình quan hệ và chỉ mục truy vấn nhanh theo trạng thái hiệu lực.
+            // 4. Cấu hình quan hệ và chỉ mục theo khóa ngoại.
             Builder.HasIndex(x => x.ServiceSessionId);
             Builder.HasIndex(x => x.StaffId);
-            Builder.HasIndex(x => new { x.StaffId, x.IsActive });
-            Builder.HasIndex(x => new { x.ServiceSessionId, x.IsActive });
 
             Builder.Property(x => x.ServiceSessionId)
                 .HasColumnName("service_session_id");
@@ -57,10 +50,6 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .HasConstraintName("fk_staff_assignment_staff")
                 .OnDelete(DeleteBehavior.Restrict);
 
-            Builder.Property(x => x.IsActive)
-                .HasColumnName("is_active")
-                .HasDefaultValue(true)
-                .IsRequired();
 
             Builder.Property(x => x.AssignedAt)
                 .HasColumnName("assigned_at")

@@ -10,9 +10,6 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
         // Tìm thông báo theo mã (có tracking để cập nhật trạng thái đã đọc).
         Task<StaffNotification?> GetByIdAsync(long id, CancellationToken ct);
 
-        // Kiểm tra thông báo đã được ghi trước đó theo khóa chống trùng lặp (không tracking).
-        Task<StaffNotification?> GetByIdempotencyKeyAsync(string idempotencyKey, CancellationToken ct);
-
         // Lấy tối đa limit thông báo của một nhân viên có mã nhỏ hơn beforeId, mới nhất trước (không tracking).
         Task<IReadOnlyList<StaffNotificationResponse>> GetPageByStaffIdAsync(long staffId, long? beforeId, int limit, CancellationToken ct);
 

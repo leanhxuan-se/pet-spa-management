@@ -17,23 +17,9 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
     public Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct)
         => db.Bookings.AsNoTracking().Include(b => b.BookingDetails).SingleOrDefaultAsync(b => b.Id == id, ct);
 
-    // Khóa dòng lịch hẹn rồi tải chi tiết mới nhất để cập nhật.
-    public async Task<BookingEntity?> GetForUpdateAsync(long id, CancellationToken ct)
-    {
-        // Yêu cầu một giao dịch đang hoạt động trước khi lấy khóa.
-        if (db.Database.CurrentTransaction is null)
-            throw new InvalidOperationException("Booking updates require a database transaction.");
-
-        // Lấy khóa trước khi đọc các dòng chi tiết để nhìn thấy trạng thái vừa được commit.
-        var lockedIds = await db.Database.SqlQuery<long>(
-            $"""SELECT id AS "Value" FROM booking.booking WHERE id = {id} FOR UPDATE""").ToListAsync(ct);
-        if (lockedIds.Count == 0)
-            return null;
-
-        // Xóa dữ liệu đã theo dõi rồi tải lại lịch và chi tiết sau khi có khóa.
-        db.ChangeTracker.Clear();
-        return await db.Bookings.Include(b => b.BookingDetails).SingleAsync(b => b.Id == id, ct);
-    }
+    // Tải lịch hẹn kèm chi tiết (có theo dõi thay đổi) để cập nhật.
+    public Task<BookingEntity?> GetTrackedAsync(long id, CancellationToken ct)
+        => db.Bookings.Include(b => b.BookingDetails).SingleOrDefaultAsync(b => b.Id == id, ct);
 
     // Áp dụng bộ lọc và cursor rồi đọc lịch hẹn cùng các dòng chi tiết.
     public async Task<IReadOnlyList<BookingEntity>> ReadPageAsync(
@@ -59,8 +45,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
             Booking = b,
             StatusOrder = b.Status == BookingStatus.COMPLETED ? 0
                 : b.Status == BookingStatus.CONFIRMED ? 1
-                : b.Status == BookingStatus.PAID ? 2
-                : b.Status == BookingStatus.PENDING ? 3 : 4
+                : b.Status == BookingStatus.PENDING ? 2 : 3
         });
         // Bỏ qua các dòng đứng trước hoặc trùng vị trí cursor.
         if (after is { } cursor)
@@ -89,7 +74,7 @@ public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
     // Mở giao dịch, chạy thao tác được truyền vào và xác nhận giao dịch khi hoàn tất.
     public async Task<T> InTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct)
     {
-        // Mở giao dịch để thao tác có thể giữ khóa đến cuối quá trình ghi.
+        // Mở giao dịch để mọi bước ghi của thao tác được lưu cùng nhau.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var result = await action(ct);
         // Xác nhận giao dịch sau khi thao tác hoàn tất.

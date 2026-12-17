@@ -58,10 +58,9 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .AnyAsync(sa =>
                     sa.StaffId == staffId
-                    && sa.IsActive
+                    && sa.RevokedAt == null
                     && sa.ServiceSessionId != excludeSessionId
-                    && sa.ServiceSession.Status != ServiceSessionStatus.CANCELLED
-                    && sa.ServiceSession.Status != ServiceSessionStatus.COMPLETED
+                    && (sa.ServiceSession.Status == ServiceSessionStatus.WAITING || sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS)
                     && sa.ServiceSession.ExpectedStartAt != null
                     && sa.ServiceSession.ExpectedFinishAt != null
                     && sa.ServiceSession.ExpectedStartAt < endUtc
@@ -84,8 +83,8 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
         // Mở database transaction bảo đảm ghi phân công và thông báo nội bộ thành công/rollback nguyên tử.
         public async Task<T> ExecuteInTransactionAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken ct)
         {
-            // Mở giao dịch có khóa ghi chung cho lịch vận hành.
-            await using var transaction = await db.BeginScheduleWriteAsync(ct);
+            // Mở giao dịch cho thao tác ghi lịch vận hành.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var result = await action(ct);
             // Xác nhận giao dịch sau khi thao tác phân công hoàn tất.
             await transaction.CommitAsync(ct);

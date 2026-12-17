@@ -11,7 +11,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
 {
     internal class StaffShiftRepository(OperationDbContext db) : IStaffShiftRepository
     {
-        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.BeginScheduleWriteAsync(ct);
+        public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.Database.BeginTransactionAsync(ct);
 
         public async Task<IReadOnlyList<StaffShiftResponse>> GetByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct)
         {
@@ -128,9 +128,8 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .Where(sa =>
                     sa.StaffId == staffId
-                    && sa.IsActive
-                    && sa.ServiceSession.Status != ServiceSessionStatus.COMPLETED
-                    && sa.ServiceSession.Status != ServiceSessionStatus.CANCELLED
+                    && sa.RevokedAt == null
+                    && (sa.ServiceSession.Status == ServiceSessionStatus.WAITING || sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS)
                     && (
                         (sa.ServiceSession.ExpectedStartAt != null && sa.ServiceSession.ExpectedFinishAt != null
                             && sa.ServiceSession.ExpectedStartAt < oldShiftEndUtc
@@ -174,9 +173,8 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .AnyAsync(sa =>
                     sa.StaffId == staffId
-                    && sa.IsActive
-                    && sa.ServiceSession.Status != ServiceSessionStatus.COMPLETED
-                    && sa.ServiceSession.Status != ServiceSessionStatus.CANCELLED
+                    && sa.RevokedAt == null
+                    && (sa.ServiceSession.Status == ServiceSessionStatus.WAITING || sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS)
                     && (
                         (sa.ServiceSession.ExpectedStartAt != null && sa.ServiceSession.ExpectedFinishAt != null
                             && sa.ServiceSession.ExpectedStartAt < shiftEndUtc
@@ -205,7 +203,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .AnyAsync(sa =>
                     sa.StaffId == staffId
-                    && sa.IsActive
+                    && sa.RevokedAt == null
                     && sa.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS,
                     ct);
         }

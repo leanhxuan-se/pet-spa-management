@@ -11,7 +11,7 @@ public static class BusinessTime
 
     // Đổi một mốc UTC sang ngày và giờ nghiệp vụ.
     public static DateTime ToLocal(DateTime utc)
-        => DateTime.SpecifyKind(EnsureUtc(utc) + Offset, DateTimeKind.Unspecified);
+        => DateTime.SpecifyKind(UtcTime.Normalize(utc) + Offset, DateTimeKind.Unspecified);
 
     public static DateOnly DateOf(DateTime utc) => DateOnly.FromDateTime(ToLocal(utc));
 
@@ -23,11 +23,4 @@ public static class BusinessTime
 
     // Ngày hôm nay theo giờ nghiệp vụ.
     public static DateOnly Today => DateOf(DateTime.UtcNow);
-
-    private static DateTime EnsureUtc(DateTime value) => value.Kind switch
-    {
-        DateTimeKind.Utc => value,
-        DateTimeKind.Local => value.ToUniversalTime(),
-        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-    };
 }

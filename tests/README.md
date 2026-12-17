@@ -69,7 +69,7 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 | Architecture Test | P0 | Kiểm tra tham chiếu giữa module và phụ thuộc giữa các layer của từng module. |
 | Authentication & Authorization Test | P0 | Kích hoạt đúng hồ sơ, mật khẩu sai, quyền sở hữu, bảo vệ quản trị viên cuối cùng và thu hồi token của hai phiên đăng nhập. |
 | Database Test | P0 | Áp dụng migration của sáu module và kiểm chứng PostgreSQL từ chối số đăng nhập trùng, chi tiết lịch mồ côi và đơn giá âm. |
-| Concurrency Test | P0 | Hai lần đăng ký cùng tài khoản chỉ tạo một tài khoản. Hai yêu cầu bàn giao được quan sát cùng chờ khóa PostgreSQL và chỉ tạo một nhóm phiên. |
+| Concurrency Test | P0 | Hai lần đăng ký cùng tài khoản gửi cùng lúc chỉ tạo một tài khoản nhờ ràng buộc unique của PostgreSQL. |
 | End-to-End Test | P0 | Tạo và tiếp nhận lịch, bàn giao phiên, phân công, thực hiện dịch vụ, chốt booking, lập hóa đơn và ghi nhận thu tiền. |
 
 `PetSpa.UnitTests` chia theo module thành các lớp test xUnit (`AuthTests`, `CustomerValidationTests`, `ResourceValidationTests`, `BookingHandoffTests`, `SharedKernelHttpTests`...). `PetSpa.ArchitectureTests` tách mỗi luật thành một test riêng. Hai project này chạy độc lập. `PetSpa.ServerTests` chạy sáu hạng mục còn lại qua Kestrel, JWT và PostgreSQL thật, với cùng điểm cấu hình API và middleware như ứng dụng. Kho khóa Data Protection dùng bộ nhớ để cô lập lần chạy.
@@ -78,27 +78,27 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 
 | Tệp | Nội dung |
 | --- | --- |
-| `ServerFixture.cs` | Collection fixture `ServerFixture` chạy một lần cho cả lần chạy. Nó áp dụng migration của sáu module, ghi tài khoản nhân viên mẫu (`DatabaseFixture.cs`), khởi động API và giữ dữ liệu dùng chung giữa các bước trong `ScenarioState`. Fixture cũng cung cấp truy vấn SQL và hàm gửi hai request đồng thời trong lúc giữ khóa PostgreSQL. |
-| `ApiClient.cs`, `ApiAssert.cs` | Hàm HTTP dùng chung (`SendAsync`, `ExpectAsync`, `ConditionalGetAsync`, `LoginAsync`) và hàm kiểm tra JSON (`Require`, `RequireProblem`, `Id`, `ContainsId`, `Detail`, `Range`). |
+| `ServerFixture.cs` | Collection fixture `ServerFixture` chạy một lần cho cả lần chạy. Nó áp dụng migration của sáu module, ghi tài khoản nhân viên mẫu (`DatabaseFixture.cs`), khởi động API và giữ dữ liệu dùng chung giữa các bước trong `ScenarioState`. Fixture cũng cung cấp hàm chạy truy vấn SQL để kiểm tra dữ liệu đã ghi. |
+| `ApiClient.cs`, `ApiAssert.cs` | Hàm HTTP dùng chung (`SendAsync`, `ExpectAsync`, `LoginAsync`) và hàm kiểm tra JSON (`Require`, `RequireProblem`, `Id`, `ContainsId`, `Detail`, `Range`). |
 | `ServerScenarioTests.cs` | Khai báo lớp test, hằng số và hàm chuyển tiếp tới fixture. Mỗi request và câu lệnh SQL nhận `TestContext.Current.CancellationToken` của bước đang chạy. |
 | `ServerScenarioTests.Auth.cs` | Phân quyền tuyến, health, đăng nhập, sự cố PostgreSQL, bảo vệ quản trị viên cuối cùng, đăng xuất và khóa tạm. |
 | `ServerScenarioTests.Customers.cs` | Lỗi ProblemDetails, kích hoạt tài khoản khách, hồ sơ, thú cưng, quyền sở hữu và ngừng hoạt động khách. |
 | `ServerScenarioTests.Catalog.cs` | Danh mục, dịch vụ, tùy chọn, tìm kiếm và ngừng kinh doanh. |
 | `ServerScenarioTests.Bookings.cs` | Kiểm tra request, tạo lịch, giữ giá, chuyển trạng thái, ràng buộc PostgreSQL, bàn giao trong transaction của bên gọi, sửa, tìm, phân trang và hủy lịch. |
-| `ServerScenarioTests.Operations.cs` | Phòng, nhân viên, ca làm, bàn giao phiên, phân công, thông báo, polling bằng ETag, lịch trống và hoàn tất phiên. |
+| `ServerScenarioTests.Operations.cs` | Phòng, nhân viên, ca làm, bàn giao phiên, phân công, thông báo, hỏi lại thông báo, lịch trống và hoàn tất phiên. |
 | `ServerScenarioTests.Billing.cs` | BILL-01 đến BILL-04 và E2E-01. |
 
-Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các bước theo số thứ tự vì bước sau dùng dữ liệu bước trước tạo, như mã khách, booking, phiên và hóa đơn. Hầu hết use case chạy liền nhau. Ba bước chạy sau phần Billing như kịch bản gốc. Bước sửa và hủy lịch cần phòng do Operation tạo. Bước ngừng hoạt động khách cần booking mẫu. Bước đăng xuất thu hồi token khách mà các bước trước dùng. Nếu một bước thất bại, các bước sau báo lỗi ngay và ghi tên bước đó thay vì chạy trên dữ liệu thiếu. Collection tắt chạy song song để kiểm tra đồng thời đếm đúng số request đang chờ khóa PostgreSQL. Mỗi bước vẫn in các dòng `PASS ...` như trước, và `[assembly: CaptureConsole]` đưa chúng vào kết quả test.
+Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các bước theo số thứ tự vì bước sau dùng dữ liệu bước trước tạo, như mã khách, booking, phiên và hóa đơn. Hầu hết use case chạy liền nhau. Ba bước chạy sau phần Billing như kịch bản gốc. Bước sửa và hủy lịch cần phòng do Operation tạo. Bước ngừng hoạt động khách cần booking mẫu. Bước đăng xuất thu hồi token khách mà các bước trước dùng. Nếu một bước thất bại, các bước sau báo lỗi ngay và ghi tên bước đó thay vì chạy trên dữ liệu thiếu. Collection tắt chạy song song vì các bước dùng chung một database. Mỗi bước vẫn in các dòng `PASS ...` như trước, và `[assembly: CaptureConsole]` đưa chúng vào kết quả test.
 
 ### Bao phủ P0 theo module
 
 | Module | Unit | Integration với PostgreSQL | API qua HTTP |
 | --- | --- | --- | --- |
 | Auth | Mã kích hoạt gắn với mã khách và số điện thoại | Guard xác thực đối chiếu tài khoản còn hiệu lực với hồ sơ nhân viên | Đăng nhập, mã lỗi khi sai mật khẩu hoặc gửi trường dư, kích hoạt và thu hồi phiên |
-| Billing | Quy tắc chọn hóa đơn còn hiệu lực | Unique index, khóa hóa đơn, rollback liên module và lọc hàng chờ Operation | Lập hóa đơn, giảm giá, ghi nhận tiền mặt hoặc chuyển khoản, tra cứu và phân trang |
-| Booking | Tập chi tiết bàn giao đầy đủ và nhất quán | Contract bàn giao tham gia và hoàn tác cùng giao dịch bên gọi | Tạo lịch, kiểm tra quyền và dữ liệu, giữ giá và đổi trạng thái |
+| Billing | Quy tắc chọn hóa đơn còn hiệu lực | Unique index, giao dịch hóa đơn, rollback liên module và lọc hàng chờ Operation | Lập hóa đơn, giảm giá, ghi nhận tiền mặt hoặc chuyển khoản, tra cứu và phân trang |
+| Booking | Tập chi tiết bàn giao đầy đủ và nhất quán, tiến độ dòng chỉ đi tới, chỉ dòng COMPLETED được tính tiền | Contract bàn giao tham gia và hoàn tác cùng giao dịch bên gọi | Tạo lịch, kiểm tra quyền và dữ liệu, giữ giá và đổi trạng thái |
 | Customer | Xác thực dữ liệu hồ sơ mới | Contract Booking trả đúng cặp khách–thú cưng và từ chối chủ sai | Tạo, đọc hồ sơ và thú cưng, kiểm tra dữ liệu sai và quyền sở hữu |
-| Operation | Ngày làm việc và khoảng giờ của ca | Repository phân biệt ca chồng lấn với ca tiếp giáp | Tạo ca, bàn giao, kiểm tra quyền và khoảng giờ phòng/nhân viên |
+| Operation | Ngày làm việc và khoảng giờ của ca, quyền và giao dịch khi báo sự cố, cờ chốt lịch và lập hóa đơn của nhóm phiên, giữ hoặc đóng nhóm trong hàng chờ quầy với số lần gọi module cố định | Repository phân biệt ca chồng lấn với ca tiếp giáp | Tạo ca, bàn giao, kiểm tra quyền và khoảng giờ phòng/nhân viên |
 | Resource | Tên, trạng thái và mã cấp cha trong danh mục | Contract lọc tùy chọn theo trạng thái danh mục và vẫn đọc mô tả lịch cũ | Đọc danh mục công khai, kiểm tra quyền ghi và dữ liệu không hợp lệ |
 
 ### Luồng trong sơ đồ
@@ -108,11 +108,11 @@ Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các b
 | AUTH-01, CUS-01–06 | Đăng nhập hợp nhất, kích hoạt tài khoản mới, quyền sở hữu, thêm, sửa và vô hiệu hóa hồ sơ. |
 | RES-01–02, BOOK-01–07 | Quản lý và lọc danh mục, giữ đơn giá lúc đặt, đổi dịch vụ, sửa lịch, hủy, chốt, tìm và phân trang. |
 | OPS-01–22 | Phòng, nhân viên, ca làm, khả dụng, bàn giao phiên, phân công, thông báo, thực hiện dịch vụ và theo dõi nhóm. Ca OPS-19 báo chênh lệch nếu tài khoản STAFF ghi được ghi chú chăm sóc. |
-| BILL-01 | Dòng hoàn thành theo giá đã lưu, snapshot sau khi đổi danh mục, từ chối lịch thiếu dữ liệu, một hóa đơn hiệu lực khi tạo đồng thời, tạo lại sau khi hóa đơn cũ bị hủy. |
+| BILL-01 | Dòng hoàn thành theo giá đã lưu, snapshot sau khi đổi danh mục, từ chối lịch thiếu dữ liệu, một hóa đơn hiệu lực khi gửi lại yêu cầu tạo, tạo lại sau khi hóa đơn cũ bị hủy. |
 | BILL-02 | Quyền lễ tân và quản lý, biên số tiền, tổng sau giảm, gọi lại và hóa đơn đã đóng. |
-| BILL-03 | Ghi tiền mặt và chuyển khoản, xác thực số tiền, khóa chống lặp, mã giao dịch trùng, rollback khi Booking từ chối hoặc lỗi tạm thời, rồi thử lại. |
+| BILL-03 | Ghi tiền mặt và chuyển khoản, xác thực số tiền, gửi lại khi hóa đơn đã PAID, mã giao dịch trùng, rollback khi Booking từ chối hoặc lỗi tạm thời, rồi thử lại. |
 | BILL-04 | Quyền tra cứu, bộ lọc thời gian/trạng thái/booking, phân trang, kết quả rỗng và chi tiết có dữ liệu in. |
-| E2E-01 | Từ tiếp nhận lịch và phân công nhân viên đến biên nhận với cả hóa đơn và lịch ở trạng thái PAID. |
+| E2E-01 | Từ tiếp nhận lịch và phân công nhân viên đến biên nhận với hóa đơn PAID và lịch giữ COMPLETED. |
 
 Ở ranh giới module, Booking dùng `Contracts` của Customer và Resource. Billing dùng `Contracts` của Booking và Resource. Operation dùng `Contracts` của Booking, Billing và Resource. Các module dùng SharedKernel, còn SharedKernel đứng độc lập. Hai enum `BookingStatus` và `BookingDetailStatus` là ngoại lệ cho Operation vì xuất hiện trong chữ ký contract Booking.
 

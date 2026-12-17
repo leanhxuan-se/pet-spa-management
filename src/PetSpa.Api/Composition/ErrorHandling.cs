@@ -20,7 +20,7 @@ internal static class ErrorHandling
             var problem = context.ProblemDetails;
             var status = problem.Status ?? context.HttpContext.Response.StatusCode;
             problem.Extensions.TryAdd("code", ProblemCodes.ForStatus(status));
-            // Cùng giá trị với header X-Correlation-ID để đối chiếu lỗi phía client với log server.
+            // Mã của request để đối chiếu lỗi phía client với log server.
             problem.Extensions.TryAdd("traceId", context.HttpContext.TraceIdentifier);
         });
         services.AddExceptionHandler<UnhandledExceptionHandler>();

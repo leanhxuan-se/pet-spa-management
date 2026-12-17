@@ -6,6 +6,7 @@ using PetSpa.Modules.Operation.Endpoints.Requests;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
+using PetSpa.SharedKernel.Domain;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Application.Services
@@ -36,52 +37,63 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (id <= 0)
                 return Result<RoomResponse>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
 
-            return await roomRepository.GetByIdAsync(id, ct) is { } room
-                ? Result<RoomResponse>.Success(room)
-                : Result<RoomResponse>.NotFound("Không tìm thấy phòng.");
+            var room = await roomRepository.GetByIdAsync(id, ct);
+            if (room is null)
+                return Result<RoomResponse>.NotFound("Không tìm thấy phòng.");
+
+            return Result<RoomResponse>.Success(room);
         }
 
         // Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.
         public async Task<Result<RoomResponse>> CreateRoom(CreateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
+            // 1. Chỉ quản lý được tạo phòng (OPS-01).
             if (!currentUser.IsManager())
                 return Result<RoomResponse>.Forbidden("Chỉ quản lý mới có quyền tạo phòng.");
 
+            // 2. Kiểm tra tên và loại phòng (bỏ khoảng trắng hai đầu, không rỗng, không quá dài).
             var errors = new Dictionary<string, string[]>();
             var roomName = ValidateText(request.RoomName, "roomName", "Tên phòng", RoomNameMaxLength, errors);
             var roomType = ValidateText(request.RoomType, "roomType", "Loại phòng", RoomTypeMaxLength, errors);
             if (errors.Count > 0)
                 return Result<RoomResponse>.ValidationFailed(errors);
 
+            // 3. Lưu phòng; repository trả lỗi trùng (Duplicate) nếu tên phòng đã tồn tại.
             return await roomRepository.CreateAsync(roomName!, roomType!, ct);
         }
 
         // Kiểm tra quyền, mã phòng và trạng thái trước khi cập nhật.
         public async Task<Result<RoomResponse>> UpdateRoom(long id, UpdateRoomRequest request, ClaimsPrincipal currentUser, CancellationToken ct)
         {
-            // Chỉ quản lý được thay đổi phòng (OPS-01).
+            // 1. Chỉ quản lý được thay đổi phòng (OPS-01).
             if (!currentUser.IsManager())
                 return Result<RoomResponse>.Forbidden("Chỉ quản lý mới có quyền cập nhật thông tin phòng.");
 
-            // Kiểm tra mã phòng và trạng thái yêu cầu.
+            // 2. Kiểm tra mã phòng và body có trường cần sửa.
             if (id <= 0)
                 return Result<RoomResponse>.BadRequest("id", "Mã phòng phải lớn hơn 0.");
 
             if (!request.HasChanges)
                 return Result<RoomResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa.");
 
-            // Trường không gửi (null) giữ nguyên; trường gửi lên phải hợp lệ như khi tạo.
+            // 3. Trường không gửi (null) giữ nguyên; trường gửi lên phải hợp lệ như khi tạo.
             var errors = new Dictionary<string, string[]>();
-            var roomName = request.RoomName is null ? null
-                : ValidateText(request.RoomName, "roomName", "Tên phòng", RoomNameMaxLength, errors);
-            var roomType = request.RoomType is null ? null
-                : ValidateText(request.RoomType, "roomType", "Loại phòng", RoomTypeMaxLength, errors);
-            if (request.Status is { } status && !Enum.IsDefined(status))
+            string? roomName = null;
+            if (request.RoomName is not null)
+                roomName = ValidateText(request.RoomName, "roomName", "Tên phòng", RoomNameMaxLength, errors);
+
+            string? roomType = null;
+            if (request.RoomType is not null)
+                roomType = ValidateText(request.RoomType, "roomType", "Loại phòng", RoomTypeMaxLength, errors);
+
+            if (request.Status.HasValue && !Enum.IsDefined(request.Status.Value))
                 errors["status"] = ["Trạng thái phòng không hợp lệ."];
             if (errors.Count > 0)
                 return Result<RoomResponse>.ValidationFailed(errors);
 
-            return await roomRepository.UpdateAsync(id, request with { RoomName = roomName, RoomType = roomType }, ct);
+            // 4. Gửi bản đã bỏ khoảng trắng của tên và loại phòng xuống repository để lưu.
+            var cleaned = request with { RoomName = roomName, RoomType = roomType };
+            return await roomRepository.UpdateAsync(id, cleaned, ct);
         }
 
         // Bỏ khoảng trắng đầu cuối; báo lỗi nếu thiếu, rỗng hoặc vượt độ dài cột.
@@ -121,43 +133,39 @@ namespace PetSpa.Modules.Operation.Application.Services
             ClaimsPrincipal currentUser,
             CancellationToken ct)
         {
-            // Kiểm tra quyền trước khi tra phòng.
+            // 1. Kiểm tra quyền trước khi tra phòng.
             if (!currentUser.CanManageOperations())
                 return Result<List<RoomResponse>>.Forbidden("Chỉ lễ tân và quản lý mới có quyền tra cứu phòng.");
 
-            // Nếu không có khoảng giờ, tìm theo thời điểm hiện tại.
+            // 2. Không gửi khoảng giờ: tra theo thời điểm hiện tại.
             if (startTime is null && endTime is null)
             {
                 var nowUtc = DateTime.UtcNow;
-                var currentRooms = available
-                    ? await roomRepository.GetAvailableAtAsync(nowUtc, ct)
-                    : await roomRepository.GetUnAvailableAtAsync(nowUtc, ct);
+                List<RoomResponse> currentRooms;
+                if (available)
+                    currentRooms = await roomRepository.GetAvailableAtAsync(nowUtc, ct);
+                else
+                    currentRooms = await roomRepository.GetUnAvailableAtAsync(nowUtc, ct);
                 return Result<List<RoomResponse>>.Success(currentRooms);
             }
 
-            // Yêu cầu đủ hai đầu mốc rồi kiểm tra thứ tự sau khi chuẩn hóa UTC.
+            // 3. Có gửi thì phải đủ hai mốc, và mốc đầu nhỏ hơn mốc cuối sau khi đổi về UTC.
             if (startTime is null || endTime is null)
                 return Result<List<RoomResponse>>.BadRequest("time", "Cần truyền đủ cả startTime và endTime, hoặc bỏ trống cả hai để tra cứu hiện tại.");
 
-            var startUtc = NormalizeUtc(startTime.Value);
-            var endUtc = NormalizeUtc(endTime.Value);
+            var startUtc = UtcTime.Normalize(startTime.Value);
+            var endUtc = UtcTime.Normalize(endTime.Value);
             if (startUtc >= endUtc)
                 return Result<List<RoomResponse>>.BadRequest("time", "Thời gian bắt đầu phải nhỏ hơn thời gian kết thúc.");
 
-            // Tra phòng trống hoặc bận theo khoảng giờ đã kiểm tra.
-            var rangeRooms = available
-                ? await roomRepository.GetAvailableAsync(startUtc, endUtc, ct)
-                : await roomRepository.GetUnAvailableAsync(startUtc, endUtc, ct);
+            // 4. Tra phòng trống hoặc bận trong khoảng giờ.
+            List<RoomResponse> rangeRooms;
+            if (available)
+                rangeRooms = await roomRepository.GetAvailableAsync(startUtc, endUtc, ct);
+            else
+                rangeRooms = await roomRepository.GetUnAvailableAsync(startUtc, endUtc, ct);
 
             return Result<List<RoomResponse>>.Success(rangeRooms);
         }
-
-        // Đưa thời điểm về UTC để so sánh và lưu thống nhất.
-        private static DateTime NormalizeUtc(DateTime value) => value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
     }
 }

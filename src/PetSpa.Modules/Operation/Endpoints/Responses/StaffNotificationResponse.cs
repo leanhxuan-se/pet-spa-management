@@ -11,7 +11,6 @@ namespace PetSpa.Modules.Operation.Endpoints.Responses
         StaffNotificationType Type,
         string Title,
         string Message,
-        bool IsRead,
         DateTime? ReadAt,
         DateTime CreatedAt
     );

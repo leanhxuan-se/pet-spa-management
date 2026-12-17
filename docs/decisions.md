@@ -100,7 +100,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   Thông báo lỗi nêu số phân công và số ca còn lại. Quản lý đổi người cho phiên (OPS-07A), rút phân công, hủy hoặc kết thúc ca rồi mới vô hiệu hóa.
 - **Không chặn:** ca SCHEDULED của những ngày đã qua (ca bị bỏ quên không khóa nhân viên mãi); tắt tài khoản đăng nhập ở Auth (chỉ chặn đăng nhập, hồ sơ vẫn ACTIVE).
 - **Lý do:** trước đây vô hiệu hóa để lại phiên có người làm không còn hoạt động; đến lúc đổi giờ phiên mới báo lỗi, và lịch phiên hiện như đã có người nhận.
-- **Đánh đổi:** kiểm tra chạy trong giao dịch có khóa quản trị nhân sự nhưng không khóa bảng phân công. Một phân công tạo đúng lúc đang vô hiệu hóa vẫn có thể lọt; khi đó các bước đổi giờ và bắt đầu phiên vẫn chặn nhân viên INACTIVE như trước.
+- **Đánh đổi:** kiểm tra chạy trong một giao dịch thường, không khóa bảng phân công (D-26). Một phân công tạo đúng lúc đang vô hiệu hóa vẫn có thể lọt; khi đó các bước đổi giờ và bắt đầu phiên vẫn chặn nhân viên INACTIVE như trước.
 
 ## D-14. CHECK trong DB cho enum của Customer và Pet
 
@@ -181,6 +181,63 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   - **Nhắc việc:** chỉ quầy gửi; nhân viên chỉ nhận. **Vào/ra ca:** chỉ chính nhân viên của ca.
 - **Lý do:** mỗi actor chỉ nên được làm điều gắn với vai trò, và cần đủ thông tin để làm việc đó. Giờ vào/ra ca là dữ liệu thực tế nên không ai được ghi hộ.
 - **Đánh đổi:** nhân viên quên kết thúc ca thì chưa có ai đóng hộ (BR mục 13). Lễ tân và quản lý đều đọc/ghi `specialNote` nên không phân biệt ai ghi, vì ghi chú chưa lưu người ghi. Đổi mật khẩu thành công thu hồi cả token đang dùng nên client phải đăng nhập lại.
+
+## D-23. Bỏ cột dư thừa và trạng thái PAID của booking
+
+- **Thiết kế gốc:** booking có trạng thái PAID do Billing ghi qua `IBookingModule.MarkPaidAsync` khi thu tiền. Bàn giao lưu tập dòng ở mảng `booking.handed_off_detail_ids`, kèm cờ `legacy_handoff_needs_review` cho dữ liệu cũ. Phiên có thêm `booking_id`. Phân công và thông báo có cờ `is_active`, `is_read` song song với `revoked_at`, `read_at`. Dòng hóa đơn có `quantity` (luôn 1) và `amount` (luôn bằng đơn giá); hóa đơn có `finished_at` (luôn bằng `created_at`).
+- **Hiện tại:**
+  - **Booking:** dừng ở COMPLETED hoặc CANCELLED. Lịch đã thanh toán là lịch có hóa đơn PAID. Biên nhận thu tiền bỏ trường `bookingStatus`.
+  - **Bàn giao:** mỗi dòng có `handed_off_at`; `sessions_created_at` vẫn nằm trên booking. `SyncDetailStatusAsync` chỉ nhận mã dòng. Operation tra phiên theo `booking_details_id`.
+  - **Cờ trạng thái:** phân công còn hiệu lực khi `revoked_at IS NULL`; thông báo đã đọc khi `read_at` có giá trị. API bỏ `isActive`, `isRead` khỏi phản hồi; `PATCH /api/me/notifications/{id}` vẫn nhận `{ "isRead": true }`.
+  - **Hóa đơn:** dòng chỉ còn `description` và `unitPrice`; API bỏ `quantity`, `amount` của dòng.
+  - Index dư cũng được bỏ: `staff_shift(staff_id)`, `service(category_id)`, `booking_details(id, booking_id)`, `staff_assignment(service_session_id, is_active)`, `staff_assignment(staff_id, is_active)`.
+- **Lý do:** mỗi thông tin chỉ lưu một nơi để không lệch nhau. Trạng thái thanh toán thuộc Billing; Booking ghi trạng thái thanh toán là vượt ranh giới module.
+- **Đánh đổi:** client WPF phải sửa theo các trường đã bỏ. Muốn biết lịch đã thanh toán phải hỏi Billing. Migration Booking dừng nếu còn lịch cần đối soát, và `Down()` không khôi phục được PAID cho lịch đã thu tiền.
+
+
+## D-24. Lịch đã check-in không hủy được; dịch vụ không làm được thì báo sự cố
+
+- **Thiết kế gốc:** BOOK-04 hủy được lịch CONFIRMED, cả sau bàn giao khi mọi dòng đã hủy. OPS-13 cho quầy hủy phiên WAITING; dòng booking thành CANCELLED và phân công bị thu hồi. BOOK-02 bỏ được dịch vụ của lịch CONFIRMED chưa bàn giao.
+- **Hiện tại:**
+  - **Hủy lịch:** `DELETE /api/bookings/{id}` chỉ nhận lịch PENDING. Lịch CONFIRMED (đã check-in) trở đi → 409.
+  - **Đổi dịch vụ:** lịch CONFIRMED chưa bàn giao chỉ được thêm dịch vụ; gửi `serviceOptionIds` thiếu dòng đang có → 409. Lịch PENDING vẫn thêm, bỏ tự do.
+  - **Báo sự cố (OPS-13 mới):** bỏ `DELETE /api/service-sessions/{id}` (giờ trả 405). `POST /api/service-sessions/{id}/incident` với `{ "reason": "..." }` (1–500 ký tự), cho quầy (lễ tân, quản lý) hoặc nhân viên đang được giao. Phiên WAITING hoặc IN_PROGRESS → INTERRUPTED, ghi `incident_reason`, `interrupted_at`, `interrupted_by_account_id`; dòng booking → INTERRUPTED trong cùng giao dịch. Phản hồi 200 là phiên kèm `incident`. Báo lại phiên đã INTERRUPTED → 200, giữ lần báo đầu; phiên COMPLETED → 409.
+  - **Phân công:** giữ nguyên để biết ai đã làm; phiên INTERRUPTED không còn chiếm phòng hay nhân viên khi tra rảnh/bận, phân công trùng giờ, hủy ca.
+  - **Tính tiền khi bị ngắt giữa chừng:** hóa đơn chỉ gồm các dịch vụ COMPLETED của lịch, theo giá đã chốt khi đặt; dịch vụ INTERRUPTED (dù đã làm dở) không tính phí.
+  - **Chốt lịch:** `status = completed` nhận lịch mà mọi dòng đã bàn giao đều COMPLETED hoặc INTERRUPTED, kể cả khi không còn dòng COMPLETED. Lịch như vậy không lập hóa đơn (BILL-01 trả 409) và rời hàng chờ `GET /api/service-sessions/current`.
+  - **Nhóm phiên hiện tại:** thêm `interrupted`; bỏ `canCancelBooking`. `canCompleteBooking` bật khi mọi phiên của nhóm đã kết thúc.
+  - **Dữ liệu cũ:** phiên CANCELLED và dòng CANCELLED sau bàn giao được giữ nguyên, không chuyển sang INTERRUPTED vì không có lý do sự cố. Lịch CONFIRMED cũ mà mọi phiên đã CANCELLED thì quầy chốt COMPLETED thay vì hủy.
+- **Lý do:** khi khách đã check-in, spa đã nhận thú cưng và bắt đầu chuẩn bị; hủy làm mất dấu vết vì sao dịch vụ không thực hiện. Sự cố là tình huống vận hành nên cần lý do và người báo để đối soát, khác với khách đổi ý trước khi đến.
+- **Đánh đổi:** lịch PENDING thiếu thông tin vẫn phải sửa trước khi check-in; sau check-in, quầy muốn bỏ dịch vụ khách đổi ý thì phải bàn giao rồi báo sự cố. Dịch vụ dừng giữa chừng không thu phí phần đã làm, spa chịu phần chi phí đó. Client WPF phải bỏ nút hủy phiên và cờ `canCancelBooking`.
+
+## D-25. Operation tự ghi nhận nhóm phiên đã rời hàng chờ của quầy
+
+- **Thiết kế gốc:** `GET /api/service-sessions/current` đọc lịch CONFIRMED hoặc COMPLETED từ Booking theo `bookingId` tăng dần, rồi hỏi Billing để bỏ lịch đã có hóa đơn hiệu lực. Trước D-23, lịch đã thu tiền chuyển PAID nên truy vấn Booking tự loại.
+- **Vấn đề:** từ D-23, lịch đã thu tiền vẫn ở COMPLETED. Mỗi lần quầy hỏi lại (15 giây, OPS-22) API phải quét toàn bộ lịch COMPLETED từ trước tới nay, khoảng 2 truy vấn cho mỗi 21 lịch, nên càng chạy lâu càng chậm. Không lọc được bằng một truy vấn vì "COMPLETED trừ đã thanh toán" nằm ở hai module.
+- **Hiện tại:**
+  - `operation.service_session.queue_closed_at` đánh dấu phiên của nhóm đã rời hẳn hàng chờ. Hàng chờ chỉ đọc phiên có `queue_closed_at IS NULL` (chỉ mục một phần `ix_service_session_open_queue`), rồi gọi Booking (`GetSessionGroupsByDetailIdsAsync`) và Billing (`GetActiveInvoiceStatesAsync`) mỗi module một lần.
+  - Nhóm bị đóng khi kết quả không đổi được nữa: lịch có hóa đơn PAID, lịch COMPLETED không có dịch vụ hoàn thành (D-24), lịch CANCELLED của dữ liệu cũ, hoặc phiên mà Booking không còn dòng dịch vụ.
+  - Lịch có hóa đơn UNPAID chỉ bị ẩn, vẫn mở: hóa đơn bị hủy thì lịch quay lại hàng chờ với `canCreateInvoice` (BILL-01).
+  - Migration `CloseSessionQueue` đóng một lần các nhóm đã xong của dữ liệu hiện có. Phản hồi và cursor không đổi.
+- **Lý do:** hàng chờ là dữ liệu của Operation nên Operation tự ghi sổ, không đưa trạng thái thanh toán trở lại Booking (D-23) và không truy vấn chéo schema lúc chạy. Số lần gọi database mỗi lần hỏi cố định, chỉ tỉ lệ với số nhóm đang mở.
+- **Đánh đổi:** `GET` có ghi: lần hỏi phát hiện nhóm đã xong thì đánh dấu, câu lệnh chạy lại không đổi gì. Nếu sau này có nghiệp vụ hủy hoặc hoàn tiền hóa đơn PAID (D-15), nghiệp vụ đó phải mở lại nhóm (`queue_closed_at = NULL`). Migration đọc schema `booking` và `billing` một lần, nên Operation phải chạy sau Booking và Billing như hướng dẫn khởi tạo cơ sở dữ liệu.
+
+## D-26. Đơn giản hóa kỹ thuật cho phạm vi đồ án
+
+- **Trước đây:** code có thêm một số kỹ thuật dành cho hệ thống chạy thật ở quy mô lớn: correlation id và log JSON, ETag/304 cho hai route hỏi lại định kỳ (BR-OPS-14), `Idempotency-Key` cho thu tiền (BR-BILL-09) và nhắc việc (BR-OPS-12), khóa PostgreSQL bằng `pg_advisory_xact_lock` và `SELECT … FOR UPDATE/FOR SHARE` (BR-TX-04, BR-TX-07), cùng tiện ích alias route cũ và các tinh chỉnh schema OpenAPI.
+- **Hiện tại:**
+  - **Log:** console mặc định của ASP.NET Core, mỗi request một dòng (phương thức, đường dẫn, mã trạng thái, thời gian). Không còn header `X-Correlation-ID`; `traceId` trong ProblemDetails là mã request.
+  - **Health:** `/health` báo API đang chạy, `/health/ready` mở thử kết nối PostgreSQL và trả 503 khi không kết nối được.
+  - **Hỏi lại định kỳ:** `GET /api/service-sessions/current` và `GET /api/me/notifications` luôn trả 200 kèm dữ liệu; không còn `ETag`, `If-None-Match`, 304.
+  - **Thu tiền:** bỏ header `Idempotency-Key` và cột `billing.payment.idempotency_key`. Gửi lại khi hóa đơn đã PAID trả 409 vì hóa đơn không còn UNPAID; client tải lại hóa đơn để in biên nhận. `ck_payment_method` nhận `CASH`, `BANK_TRANSFER`, `CARD`, `E_WALLET` (API vẫn chỉ ghi hai giá trị đầu).
+  - **Nhắc việc:** bỏ `Idempotency-Key` và cột `operation.staff_notification.idempotency_key`; mỗi lần gửi tạo một thông báo mới.
+  - **Đồng thời:** các thao tác ghi dùng giao dịch EF Core thông thường (`BeginTransactionAsync`), không còn khóa advisory hay khóa hàng. Ràng buộc trong DB (unique, CHECK, khóa ngoại) vẫn chặn dữ liệu sai như cũ.
+  - Migration `RemoveIdempotencyKey` của Billing và Operation xóa hai cột cùng chỉ mục unique.
+- **Lý do:** đồ án chạy với một quầy và vài nhân viên, số request đồng thời rất thấp. Bỏ các kỹ thuật này giúp code ngắn và dễ giải thích hơn mà không đổi quy tắc nghiệp vụ.
+- **Đánh đổi:**
+  - Hai request ghi cùng một bản ghi đúng cùng lúc có thể vượt qua kiểm tra trạng thái. Ví dụ: hai lần thu tiền song song của cùng một hóa đơn có thể ghi hai khoản thu; hai ca trùng giờ của cùng nhân viên tạo cùng lúc có thể cùng được lưu; khóa tài khoản admin cuối cùng song song có thể lọt. Với tải của đồ án, khả năng này rất nhỏ; WPF khóa nút trong lúc chờ phản hồi để giảm thêm rủi ro.
+  - Client hỏi lại định kỳ nhận lại toàn bộ body mỗi nhịp.
+  - Client WPF nên bỏ các header `If-None-Match`, `Idempotency-Key`, `X-Correlation-ID`; nếu vẫn gửi thì server bỏ qua, không báo lỗi.
 
 ---
 

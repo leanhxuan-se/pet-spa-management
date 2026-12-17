@@ -11,15 +11,12 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
         // Cấu hình bảng, cột, khóa ngoại và chỉ mục cho thông báo nội bộ.
         public void Configure(EntityTypeBuilder<StaffNotification> Builder)
         {
-            // 1. Cấu hình tên bảng và check constraint cho loại thông báo, trạng thái đã đọc.
+            // 1. Cấu hình tên bảng và check constraint cho loại thông báo; đã đọc khi read_at có giá trị.
             Builder.ToTable("staff_notification", table =>
             {
                 table.HasCheckConstraint(
                     "ck_staff_notification_type",
                     "type IN ('ASSIGNED', 'REASSIGNED', 'REMINDER')");
-                table.HasCheckConstraint(
-                    "ck_staff_notification_read_state",
-                    "(is_read = FALSE AND read_at IS NULL) OR (is_read = TRUE AND read_at IS NOT NULL)");
             });
 
             // 2. Cấu hình khóa chính.
@@ -50,18 +47,9 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .IsRequired()
                 .HasMaxLength(1000);
 
-            Builder.Property(x => x.IsRead)
-                .HasColumnName("is_read")
-                .HasDefaultValue(false)
-                .IsRequired();
-
             Builder.Property(x => x.ReadAt)
                 .HasColumnName("read_at")
                 .HasColumnType("timestamp with time zone");
-
-            Builder.Property(x => x.IdempotencyKey)
-                .HasColumnName("idempotency_key")
-                .HasMaxLength(150);
 
             Builder.Property(x => x.CreatedAt)
                 .HasColumnName("created_at")
@@ -76,10 +64,7 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
                 .OnDelete(DeleteBehavior.Restrict);
 
             // Đăng ký chỉ mục phục vụ tra cứu hoặc áp dụng tính duy nhất.
-            Builder.HasIndex(x => new { x.StaffAssignmentId, x.IsRead, x.CreatedAt });
-            Builder.HasIndex(x => x.IdempotencyKey)
-                .IsUnique()
-                .HasFilter("idempotency_key IS NOT NULL");
+            Builder.HasIndex(x => new { x.StaffAssignmentId, x.ReadAt });
         }
     }
 }

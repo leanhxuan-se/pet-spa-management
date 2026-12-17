@@ -16,6 +16,10 @@ namespace PetSpa.Modules.Operation.Endpoints.Responses
         DateTime CreatedAt,
         DateTime UpdatedAt,
         IReadOnlyList<long> AssignedStaffIds,
+        SessionIncidentResponse? Incident = null,
         SessionCareResponse? Care = null
     );
+
+    // Sự cố đã dừng phiên (D-24); null khi phiên không bị dừng.
+    internal record SessionIncidentResponse(string Reason, DateTime InterruptedAt, long? ReportedByAccountId);
 }

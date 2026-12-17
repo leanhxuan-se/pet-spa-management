@@ -16,15 +16,18 @@ public class CategoryService(ICategoryRepository repository)
 
     // Đọc danh sách danh mục dịch vụ.
     public async Task<IReadOnlyList<CategoryDto>> ListAsync(CancellationToken ct, PageWindow? window = null)
-        => (await repository.ListAsync(ct, window)).Select(ToDto).ToList();
+    {
+        var categories = await repository.ListAsync(ct, window);
+        return categories.Select(ToDto).ToList();
+    }
 
     // Đọc danh mục dịch vụ theo mã và trả kết quả tìm thấy.
     public async Task<ResourceResult<CategoryDto>> GetByIdAsync(long id, CancellationToken ct)
     {
         var category = await repository.GetByIdAsync(id, ct);
-        return category is null 
-        ? ResourceResult<CategoryDto>.NotFound("Không tìm thấy danh mục.")
-        : ResourceResult<CategoryDto>.Success(ToDto(category));
+        if (category is null)
+            return ResourceResult<CategoryDto>.NotFound("Không tìm thấy danh mục.");
+        return ResourceResult<CategoryDto>.Success(ToDto(category));
     }
 
     // Tạo và lưu danh mục dịch vụ.
@@ -32,19 +35,19 @@ public class CategoryService(ICategoryRepository repository)
         string name, string? description, ResourceStatus status, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
-        // 2. Kiểm tra tên đã tồn tại.
-        if (await repository.NameExistsAsync(name.Trim(), null, ct))
+        // 1. Kiểm tra tên đã tồn tại.
+        var trimmedName = name.Trim();
+        if (await repository.NameExistsAsync(trimmedName, null, ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
 
-        // 3. Tạo thông tin danh mục mới.
-        var category = new Category { Name = name.Trim(), Description = description, Status = status };
-        // 4. Thêm dữ liệu mới để lưu.
+        // 2. Tạo danh mục mới và thêm vào DbContext.
+        var category = new Category { Name = trimmedName, Description = description, Status = status };
         repository.Add(category);
-        // 5. Lưu thay đổi và xử lý trường hợp không thể lưu.
+
+        // 3. Lưu. Lưu thất bại do trùng tên (một yêu cầu khác vừa tạo cùng tên) thì báo xung đột.
         if (!await repository.TrySaveChangesAsync(ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
 
-        // 6. Trả kết quả xử lý.
         return ResourceResult<CategoryDto>.Success(ToDto(category));
     }
 
@@ -53,23 +56,26 @@ public class CategoryService(ICategoryRepository repository)
         long id, UpdateCategoryRequest request, CancellationToken ct)
     {
         // Dữ liệu gửi lên đã được kiểm tra ở endpoint bằng validator của request.
+        // 1. Đọc danh mục.
         var category = await repository.GetByIdAsync(id, ct);
         if (category is null)
             return ResourceResult<CategoryDto>.NotFound("Không tìm thấy danh mục.");
 
-        // Chỉ kiểm tra trùng tên khi tên thay đổi.
+        // 2. Có gửi tên mới thì tên đó không được trùng danh mục khác.
         var name = request.Name?.Trim();
         if (name is not null && await repository.NameExistsAsync(name, id, ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
 
-        // Áp dụng các trường được gửi.
+        // 3. Áp dụng các trường được gửi.
         if (name is not null)
             category.Name = name;
         if (request.HasDescription)
             category.Description = request.Description;
-        if (request.Status is { } status)
-            category.Status = status;
+        if (request.Status.HasValue)
+            category.Status = request.Status.Value;
         category.UpdatedAt = DateTime.UtcNow;
+
+        // 4. Lưu.
         if (!await repository.TrySaveChangesAsync(ct))
             return ResourceResult<CategoryDto>.Conflict("Tên danh mục đã tồn tại.");
 
@@ -90,7 +96,7 @@ public class CategoryService(ICategoryRepository repository)
         // 3. Lưu thay đổi và xử lý trường hợp không thể lưu.
         if (!await repository.TrySaveChangesAsync(ct))
             return ResourceResult<bool>.Conflict("Không thể lưu thay đổi danh mục.");
-        // 4. Trả kết quả xử lý.
+
         return ResourceResult<bool>.Success(true);
     }
 }

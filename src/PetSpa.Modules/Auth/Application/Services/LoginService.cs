@@ -19,21 +19,34 @@ internal sealed class LoginService(
     JwtTokenService tokens,
     ILogger<LoginService> logger)
 {
-    // Sau MaxFailedLogins lần sai liên tiếp, tài khoản bị chặn đăng nhập mới trong LockoutDuration.
+    // Sau MaxFailedLogins lần sai liên tiếp, tài khoản bị chặn đăng nhập mới trong LockoutDuration (D-08).
     internal const int MaxFailedLogins = 5;
     internal static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
+    // Tên hai claim riêng của PetSpa trong JWT:
+    // - token_version: tăng khi đăng xuất/đổi mật khẩu, làm mọi token cũ hết hiệu lực (D-04).
+    // - profile_access_stamp: đổi khi hồ sơ đổi trạng thái hoặc vai trò, làm token cũ hết hiệu lực.
     internal const string TokenVersionClaim = "token_version";
     private const string ProfileAccessStampClaim = "profile_access_stamp";
 
-    // Xác minh thông tin đăng nhập, phát hành JWT và ghi nhận lần đăng nhập.
+    // Các vai trò nhân sự được phép đăng nhập.
+    private static readonly string[] StaffLoginRoles =
+        [AccountRoles.Staff, AccountRoles.Receptionist, AccountRoles.Manager, AccountRoles.Admin];
+
+    // Xác minh thông tin đăng nhập, phát hành JWT và ghi nhận lần đăng nhập. Trả null nếu đăng nhập thất bại.
     public async Task<LoginResponse?> LoginAsync(string phone, string password, CancellationToken ct)
     {
-        // Tra tài khoản và xác minh mật khẩu, dùng dữ liệu băm giả khi tài khoản vắng mặt.
+        // 1. Tra tài khoản theo số đăng nhập.
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.LoginPhone == phone, ct);
-        var passwordResult = passwords.VerifyHashedPassword(
-            account ?? DummyCredential.Account, account?.PasswordHash ?? DummyCredential.Hash, password);
-        // Không ghi số điện thoại hay mật khẩu vào log; chỉ ghi mã tài khoản khi đã xác định được.
+
+        // 2. Luôn kiểm tra mật khẩu, kể cả khi không có tài khoản (khi đó so với một mật khẩu băm giả).
+        //    Nhờ vậy thời gian phản hồi như nhau, kẻ xấu không đo được số điện thoại nào đã có tài khoản.
+        var passwordResult = account is null
+            ? passwords.VerifyHashedPassword(DummyCredential.Account, DummyCredential.Hash, password)
+            : passwords.VerifyHashedPassword(account, account.PasswordHash, password);
+
+        // 3. Từ chối nếu không có tài khoản, tài khoản bị tắt/khóa tạm, hoặc sai mật khẩu.
+        //    Không ghi số điện thoại hay mật khẩu vào log; chỉ ghi mã tài khoản khi đã xác định được.
         if (account is null)
         {
             logger.LogInformation("Login failed: no account matches the submitted phone.");
@@ -51,7 +64,7 @@ internal sealed class LoginService(
             return null;
         }
 
-        // Kiểm tra hồ sơ liên kết còn hoạt động.
+        // 4. Hồ sơ liên kết (khách hàng hoặc nhân viên) phải còn hoạt động.
         var profile = await GetActiveProfileAsync(account, ct);
         if (profile is null)
         {
@@ -59,33 +72,43 @@ internal sealed class LoginService(
             return null;
         }
 
-        // Tạo JWT chứa vai trò, định danh và phiên bản quyền truy cập.
-        var type = account.CustomerId.HasValue ? AccountTypes.Customer : AccountTypes.Staff;
+        // 5. Tạo JWT chứa vai trò, định danh và phiên bản quyền truy cập.
+        var isCustomer = account.CustomerId.HasValue;
+        var type = isCustomer ? AccountTypes.Customer : AccountTypes.Staff;
+        var profileIdClaim = isCustomer ? AuthClaimTypes.CustomerId : AuthClaimTypes.StaffId;
         var id = profile.Id.ToString(CultureInfo.InvariantCulture);
         var (token, expiresAt) = tokens.Generate([
             new(AuthClaimTypes.Subject, $"{type}:{id}"),
             new(AuthClaimTypes.Role, profile.Role),
             new(AuthClaimTypes.AccountType, type),
-            new(account.CustomerId.HasValue ? AuthClaimTypes.CustomerId : AuthClaimTypes.StaffId, id),
+            new(profileIdClaim, id),
             new(AuthClaimTypes.AccountId, account.Id.ToString(CultureInfo.InvariantCulture)),
             new(TokenVersionClaim, account.TokenVersion.ToString(CultureInfo.InvariantCulture)),
             new(ProfileAccessStampClaim, profile.AccessStamp.ToString("D"))
         ]);
 
-        // Nâng cấp mật khẩu băm khi cần và chỉ ghi lần đăng nhập nếu phiên bản tài khoản vẫn khớp.
-        var newHash = passwordResult == PasswordVerificationResult.SuccessRehashNeeded
-            ? passwords.HashPassword(account, password) : null;
+        // 6. Ghi lần đăng nhập và đặt lại bộ đếm sai bằng một câu UPDATE có điều kiện.
+        //    Điều kiện WHERE bảo đảm tài khoản chưa bị đổi (mật khẩu, TokenVersion, bật/tắt, khóa)
+        //    từ lúc đọc ở bước 1; nếu đã bị đổi thì không có dòng nào được cập nhật.
+        //    Nếu thuật toán băm đã cũ (SuccessRehashNeeded) thì lưu luôn mật khẩu băm theo thuật toán mới.
+        string? newHash = null;
+        if (passwordResult == PasswordVerificationResult.SuccessRehashNeeded)
+            newHash = passwords.HashPassword(account, password);
+
         var now = DateTimeOffset.UtcNow;
         var updated = await db.Accounts
             .Where(x => x.Id == account.Id && x.TokenVersion == account.TokenVersion && x.PasswordHash == account.PasswordHash
                 && x.IsEnabled && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
             .ExecuteUpdateAsync(set =>
             {
+                // LastLoginAt chỉ tiến lên, không lùi khi hai lần đăng nhập ghi lệch thứ tự.
                 set.SetProperty(x => x.LastLoginAt, x => x.LastLoginAt == null || x.LastLoginAt < now ? now : x.LastLoginAt)
                     .SetProperty(x => x.FailedLoginCount, 0);
                 if (newHash is not null)
                     set.SetProperty(x => x.PasswordHash, newHash).SetProperty(x => x.UpdatedAt, now);
             }, ct);
+
+        // 7. Không có dòng nào được cập nhật: tài khoản vừa đổi ở yêu cầu khác, từ chối để người dùng thử lại.
         if (updated == 0)
         {
             logger.LogWarning("Login for account {AccountId} lost a concurrent update and was rejected.", account.Id);
@@ -97,8 +120,10 @@ internal sealed class LoginService(
     }
 
     // Tăng số lần sai trong một câu UPDATE nguyên tử; đủ MaxFailedLogins thì khóa tạm và đếm lại từ 0.
+    // Làm trong DB (không đọc - sửa - ghi ở C#) để hai lần sai cùng lúc không ghi đè nhau.
     internal async Task RecordFailedLoginAsync(Account account, CancellationToken ct)
     {
+        // 1. Cập nhật bộ đếm; tài khoản đang bị khóa tạm thì không đếm thêm.
         var now = DateTimeOffset.UtcNow;
         DateTimeOffset? lockedUntil = now + LockoutDuration;
         await db.Accounts
@@ -107,83 +132,107 @@ internal sealed class LoginService(
                 .SetProperty(x => x.LockedUntilUtc, x => x.FailedLoginCount + 1 >= MaxFailedLogins ? lockedUntil : x.LockedUntilUtc)
                 .SetProperty(x => x.FailedLoginCount, x => x.FailedLoginCount + 1 >= MaxFailedLogins ? 0 : x.FailedLoginCount + 1), ct);
 
-        if (account.FailedLoginCount + 1 >= MaxFailedLogins)
+        // 2. Ghi log (dựa trên số lần sai đã đọc trước đó).
+        var attempts = account.FailedLoginCount + 1;
+        if (attempts >= MaxFailedLogins)
             logger.LogWarning("Account {AccountId} locked until {LockedUntilUtc} after {Attempts} failed logins.",
                 account.Id, lockedUntil, MaxFailedLogins);
         else
             logger.LogInformation("Login failed for account {AccountId}: wrong password ({Attempts}/{MaxAttempts}).",
-                account.Id, account.FailedLoginCount + 1, MaxFailedLogins);
+                account.Id, attempts, MaxFailedLogins);
     }
 
     // Đối chiếu JWT đã xác thực với trạng thái tài khoản và hồ sơ hiện tại.
+    // Chữ ký JWT hợp lệ chưa đủ: token có thể đã bị thu hồi (đăng xuất, đổi mật khẩu, hồ sơ bị khóa).
     public async Task<bool> ValidateAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
-        // Kiểm tra loại tài khoản và các claim nhận diện phiên.
+        // 1. Token phải có loại tài khoản hợp lệ, đúng một mã tài khoản và đúng một phiên bản token.
         if (!principal.HasValidAccount() || !ReadSession(principal, out var accountId, out var version))
             return false;
 
-        // Đối chiếu phiên bản, trạng thái và hồ sơ gắn với tài khoản.
+        // 2. Tài khoản phải còn bật, cùng TokenVersion và gắn đúng hồ sơ ghi trong token.
+        //    Khóa tạm chỉ chặn đăng nhập mới; phiên đang dùng vẫn hợp lệ để người đoán mật khẩu không đá được chủ tài khoản ra.
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId, ct);
-        // Khóa tạm chỉ chặn đăng nhập mới; phiên đang dùng vẫn hợp lệ để người đoán mật khẩu không đá được chủ tài khoản ra.
-        if (account is null || !account.IsEnabled || account.TokenVersion != version ||
-            account.CustomerId != principal.GetCustomerId() || account.StaffId != principal.GetStaffId())
+        if (account is null || !account.IsEnabled || account.TokenVersion != version)
+            return false;
+        if (account.CustomerId != principal.GetCustomerId() || account.StaffId != principal.GetStaffId())
             return false;
 
-        // Đối chiếu vai trò và dấu quyền trong token với hồ sơ hiện tại.
+        // 3. Hồ sơ phải còn hoạt động, vai trò trong token trùng vai trò hiện tại.
         var profile = await GetActiveProfileAsync(account, ct);
-        return profile is not null && principal.IsInRole(profile.Role) &&
-            principal.FindAll(ProfileAccessStampClaim).Select(x => x.Value).Take(2)
-                .SequenceEqual([profile.AccessStamp.ToString("D")]);
+        if (profile is null || !principal.IsInRole(profile.Role))
+            return false;
+
+        // 4. Token phải có đúng một dấu quyền (access stamp) và dấu đó trùng với hồ sơ hiện tại.
+        var stamps = principal.FindAll(ProfileAccessStampClaim).Select(x => x.Value).Take(2).ToArray();
+        return stamps.Length == 1 && stamps[0] == profile.AccessStamp.ToString("D");
     }
 
     // Tăng phiên bản token để thu hồi các JWT hiện tại của tài khoản.
     public async Task<bool> LogoutAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
+        // 1. Đọc mã tài khoản và phiên bản token từ JWT.
         if (!ReadSession(principal, out var accountId, out var version))
             return false;
 
-        return await db.Accounts.Where(x => x.Id == accountId && x.TokenVersion == version)
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.TokenVersion, x => x.TokenVersion + 1)
-                .SetProperty(x => x.UpdatedAt, DateTimeOffset.UtcNow), ct) == 1;
+        // 2. Tăng TokenVersion nếu nó vẫn bằng phiên bản trong token (token chưa bị thu hồi trước đó).
+        var updated = await db.Accounts
+            .Where(x => x.Id == accountId && x.TokenVersion == version)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.TokenVersion, x => x.TokenVersion + 1)
+                .SetProperty(x => x.UpdatedAt, DateTimeOffset.UtcNow), ct);
+        return updated == 1;
     }
 
     // Lấy hồ sơ đang hoạt động tương ứng với loại tài khoản.
     private async Task<AccountProfile?> GetActiveProfileAsync(Account account, CancellationToken ct)
     {
-        // Với tài khoản khách, chỉ trả hồ sơ khách hàng đang hoạt động.
-        if (account.CustomerId is long customerId)
+        // 1. Tài khoản khách: chỉ trả hồ sơ khách hàng đang hoạt động.
+        if (account.CustomerId.HasValue)
         {
-            var customer = await customers.GetCustomerForAuthAsync(customerId, ct);
-            return customer is { IsActive: true, Role: AccountRoles.Customer } ? customer : null;
+            var customer = await customers.GetCustomerForAuthAsync(account.CustomerId.Value, ct);
+            if (customer is null || !customer.IsActive || customer.Role != AccountRoles.Customer)
+                return null;
+            return customer;
         }
-        // Với tài khoản nhân viên, chỉ trả hồ sơ hoạt động có vai trò hợp lệ.
-        if (account.StaffId is not long staffId)
+
+        // 2. Tài khoản nhân viên: chỉ trả hồ sơ đang hoạt động có vai trò nhân sự hợp lệ.
+        if (!account.StaffId.HasValue)
             return null;
 
-        var employee = await staff.GetStaffForAuthAsync(staffId, ct);
-        return employee is { IsActive: true, Role: AccountRoles.Staff or AccountRoles.Receptionist or AccountRoles.Manager or AccountRoles.Admin }
-            ? employee : null;
+        var employee = await staff.GetStaffForAuthAsync(account.StaffId.Value, ct);
+        if (employee is null || !employee.IsActive || !StaffLoginRoles.Contains(employee.Role))
+            return null;
+        return employee;
     }
 
     // Kiểm tra tài khoản đã bật và đã hết thời gian khóa, nếu có.
-    private static bool CanLogin(Account account) =>
-        account.IsEnabled && (account.LockedUntilUtc is null || account.LockedUntilUtc <= DateTimeOffset.UtcNow);
-
-    // Đọc và kiểm tra mã tài khoản cùng phiên bản token.
-    private static bool ReadSession(ClaimsPrincipal principal, out long id, out long version)
+    private static bool CanLogin(Account account)
     {
-        // Đọc một claim duy nhất và chuyển giá trị sang số nguyên.
-        static bool Read(ClaimsPrincipal principal, string type, out long value)
-        {
-            var claims = principal.FindAll(type).Take(2).ToArray();
-            value = 0;
-            return claims.Length == 1 && long.TryParse(claims[0].Value, NumberStyles.None, CultureInfo.InvariantCulture, out value);
-        }
-
-        var validId = Read(principal, AuthClaimTypes.AccountId, out id);
-        return Read(principal, TokenVersionClaim, out version) && validId && id > 0;
+        if (!account.IsEnabled)
+            return false;
+        return account.LockedUntilUtc is null || account.LockedUntilUtc <= DateTimeOffset.UtcNow;
     }
 
+    // Đọc mã tài khoản và phiên bản token từ JWT; trả false nếu thiếu, trùng hoặc sai định dạng.
+    private static bool ReadSession(ClaimsPrincipal principal, out long id, out long version)
+    {
+        var hasId = TryReadSingleNumber(principal, AuthClaimTypes.AccountId, out id);
+        var hasVersion = TryReadSingleNumber(principal, TokenVersionClaim, out version);
+        return hasId && hasVersion && id > 0;
+    }
+
+    // Token phải có đúng một claim loại `type`, và giá trị của nó là số nguyên không âm.
+    private static bool TryReadSingleNumber(ClaimsPrincipal principal, string type, out long value)
+    {
+        value = 0;
+        var claims = principal.FindAll(type).Take(2).ToArray();
+        if (claims.Length != 1)
+            return false;
+        return long.TryParse(claims[0].Value, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
+    // Tài khoản và mật khẩu băm giả, dùng ở bước 2 của LoginAsync khi không tìm thấy tài khoản.
     private static class DummyCredential
     {
         internal static readonly Account Account = new();
