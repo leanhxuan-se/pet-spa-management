@@ -21,7 +21,7 @@ internal static class PetSpaApplication
         builder.Services.AddBookingModule(connectionString);
         builder.Services.AddCustomerModule(connectionString);
         builder.Services.AddOperationModule(connectionString);
-        builder.Services.AddResourceModule(connectionString);
+        builder.Services.AddResourceModule(builder.Configuration, connectionString);
         builder.Services.AddAuthModule(builder.Configuration, connectionString);
 
         builder.Services.AddPetSpaCors(builder.Configuration, builder.Environment);

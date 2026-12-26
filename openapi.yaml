@@ -586,6 +586,32 @@ paths:
               schema: { $ref: "#/components/schemas/ServicePage" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/services/suggestions:
+    post:
+      tags: ["Danh mục dịch vụ"]
+      summary: "Gợi ý dịch vụ theo nhu cầu"
+      operationId: SuggestServices
+      description: "Dành cho khách hàng. AI (Gemini) chọn tối đa 5 tùy chọn đang bán, khớp loài và cân nặng, xếp theo mức phù hợp. Giá và thời lượng lấy từ danh mục. Mô tả được gửi cho Google nên không nhập thông tin cá nhân. Giới hạn 5 lần mỗi phút cho mỗi khách."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SuggestServicesRequest" }
+      responses:
+        "200":
+          description: "Danh sách gợi ý; rỗng khi không có dịch vụ phù hợp."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceSuggestionList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { description: "Quá giới hạn số lần gợi ý." }
+        "503":
+          description: "AI tạm thời không khả dụng (code TemporaryFailure)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
   /api/services/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -2097,6 +2123,32 @@ components:
         durationMinutes: { type: integer, format: int32, minimum: 1 }
         unitPrice: { type: number, minimum: 0 }
         status: { $ref: "#/components/schemas/ResourceStatus" }
+    SuggestServicesRequest:
+      type: object
+      additionalProperties: false
+      required: [description, species]
+      properties:
+        description: { type: string, minLength: 3, maxLength: 500, example: "Chó rụng lông nhiều, móng dài" }
+        species: { $ref: "#/components/schemas/Species" }
+        weight: { type: number, minimum: 0, maximum: 9999.99, nullable: true }
+    ServiceSuggestion:
+      type: object
+      required: [optionId, serviceId, serviceName, description, minWeight, maxWeight, durationMinutes, unitPrice, reason]
+      properties:
+        optionId: { type: integer, format: int64, description: "Dùng trong serviceOptionIds khi đặt lịch." }
+        serviceId: { type: integer, format: int64 }
+        serviceName: { type: string }
+        description: { type: string, nullable: true }
+        minWeight: { type: number, minimum: 0, nullable: true }
+        maxWeight: { type: number, minimum: 0, nullable: true }
+        durationMinutes: { type: integer, format: int32, minimum: 1 }
+        unitPrice: { type: number, minimum: 0 }
+        reason: { type: string, description: "Lý do do AI viết." }
+    ServiceSuggestionList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, maxItems: 5, items: { $ref: "#/components/schemas/ServiceSuggestion" } }
     CreateBookingRequest:
       type: object
       additionalProperties: false

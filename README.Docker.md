@@ -5,6 +5,9 @@ When you're ready, start your application by running:
 
 Your application will be available at http://localhost:8080.
 
+To enable AI service suggestions, set `GEMINI_API_KEY` in `.env`. Leave it empty to
+run without them; only `POST /api/services/suggestions` then returns 503.
+
 ### Deploying your application to the cloud
 
 First, build your image, e.g.: `docker build -t myapp .`.

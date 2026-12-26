@@ -63,6 +63,12 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    ```
 
    Trên server, dùng biến môi trường (`ConnectionStrings__DefaultConnection`, `Jwt__SigningKey`) hoặc App Settings của Azure. `appsettings.json` đã bị Git bỏ qua, nhưng không nên giữ secret thật trong đó lâu dài.
+   Tính năng gợi ý dịch vụ dùng Gemini. Tạo khóa trong [Google AI Studio](https://aistudio.google.com), giới hạn khóa chỉ dùng cho Gemini API, rồi lưu như sau. Không có khóa thì ứng dụng vẫn chạy, chỉ `POST /api/services/suggestions` trả 503.
+
+   ```powershell
+   dotnet user-secrets set "Gemini:ApiKey" "<khóa Gemini>" --project src/PetSpa.Api
+   ```
+
 3. [Áp dụng migration](#khởi-tạo-cơ-sở-dữ-liệu) nếu cần sử dụng các API truy cập dữ liệu. `GET /health` có thể chạy trước bước này, miễn là ứng dụng đã có cấu hình kết nối và JWT hợp lệ.
 4. Khởi động ứng dụng.
 
@@ -107,7 +113,7 @@ foreach ($module in 'Auth', 'Billing', 'Booking', 'Customer', 'Operation', 'Reso
 
 ## Cấu hình trên Azure App Service
 
-`dotnet publish` loại các tệp `appsettings*.json` khỏi gói API. Trong **App settings** của Web App, đặt `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Issuer`, `Jwt__Audience` và `Jwt__SigningKey`. Tạo khóa JWT ngẫu nhiên riêng có ít nhất 32 byte. Dùng `/health/ready` làm đường dẫn **Health check** của Azure.
+`dotnet publish` loại các tệp `appsettings*.json` khỏi gói API. Trong **App settings** của Web App, đặt `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Issuer`, `Jwt__Audience` và `Jwt__SigningKey`. Tạo khóa JWT ngẫu nhiên riêng có ít nhất 32 byte. Đặt thêm `Gemini__ApiKey` nếu dùng gợi ý dịch vụ. Dùng `/health/ready` làm đường dẫn **Health check** của Azure.
 
 ## Kiểm thử
 

@@ -88,7 +88,15 @@ Các cờ `canCompleteBooking`, `canCreateInvoice` trong `GET /api/service-sessi
 - Receptionist và manager đều thấy thao tác giảm giá trên hóa đơn UNPAID (D-21).
 - Ẩn nút chỉ hỗ trợ trải nghiệm; server luôn tự kiểm tra quyền.
 
-## 8. Thay đổi cần chuyển đổi
+## 8. Gợi ý dịch vụ bằng AI (D-27)
+
+- Chỉ tài khoản khách: `POST /api/services/suggestions` `{ description, species, weight }`; `description` 3–500 ký tự, `weight` có thể bỏ. Tài khoản nhân sự nhận 403.
+- Trả `{ items }`, tối đa 5 mục đã xếp theo mức phù hợp. Dùng `optionId` cho `serviceOptionIds` khi đặt lịch. `items` rỗng thì mời khách xem danh mục.
+- Server chờ Gemini tối đa 15 giây: đặt timeout phía client dài hơn (ví dụ 20 giây), hiện trạng thái đang xử lý và khóa nút.
+- **503**: báo tạm thời chưa gợi ý được, vẫn cho xem danh mục; không tự thử lại. **429**: quá 5 lần/phút, chờ rồi thử lại.
+- Ghi chú cạnh ô nhập: nội dung được gửi cho AI của Google, không nhập thông tin cá nhân; gợi ý không thay thế bác sĩ thú y.
+
+## 9. Thay đổi cần chuyển đổi
 
 - `docs/decisions.md` mục D-09: `customerId`, `avatarUrl`, `/api/rooms` và `PATCH /api/bookings/{id}` (route cũ `/api/room` và `PATCH /api/booking/{id}` đã gỡ, trả 404), và các danh sách đã chuyển sang dạng trang.
 - `docs/decisions.md` mục D-10: mọi cập nhật chuyển sang `PATCH` một phần (chỉ gửi trường cần sửa); gộp sửa lịch, đổi dịch vụ và chuyển trạng thái booking vào `PATCH /api/bookings/{id}`; vào/kết thúc ca và bắt đầu/hoàn tất phiên chuyển thành `PATCH` với `status`; dịch vụ và tùy chọn dịch vụ dùng route lồng dưới danh mục và dịch vụ; `POST /api/rooms` trả 201 kèm phòng vừa tạo và `PATCH /api/rooms/{id}` trả phòng sau cập nhật, không còn trả cả danh sách phòng; phòng trả về có thêm `status`, có thêm `GET /api/rooms/{id}` và 201 có header `Location`; tên phòng trùng trả 409 `Duplicate`.

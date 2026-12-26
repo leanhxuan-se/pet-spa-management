@@ -23,6 +23,7 @@ public static class AuthorizationRegistration
             options.AddPolicy(AuthorizationPolicies.AuthenticatedAccount, authenticatedAccount);
 
             // Mỗi chính sách dùng đúng helper mà service dùng, để tầng route và tầng nghiệp vụ không lệch nhau.
+            AddClaimsPolicy(options, AuthorizationPolicies.CustomerOnly, user => user.GetCustomerId() is not null);
             AddClaimsPolicy(options, AuthorizationPolicies.StaffOnly, user => user.HasStaffRole());
             AddClaimsPolicy(options, AuthorizationPolicies.FrontDesk, user => user.HasFrontDeskRole());
             AddClaimsPolicy(options, AuthorizationPolicies.CustomerManagement, user => user.HasFrontDeskRole());

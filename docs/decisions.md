@@ -239,6 +239,17 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   - Client hỏi lại định kỳ nhận lại toàn bộ body mỗi nhịp.
   - Client WPF nên bỏ các header `If-None-Match`, `Idempotency-Key`, `X-Correlation-ID`; nếu vẫn gửi thì server bỏ qua, không báo lỗi.
 
+## D-27. Gợi ý dịch vụ bằng Gemini
+
+- **Thiết kế gốc:** không có; khách chỉ tìm dịch vụ theo tên và danh mục.
+- **Hiện tại:**
+  - `POST /api/services/suggestions` nhận mô tả nhu cầu, loài và cân nặng, trả tối đa 5 tùy chọn đang bán kèm lý do. Chỉ khách hàng được gọi (chính sách `CustomerOnly`), 5 lần mỗi phút cho mỗi khách.
+  - Server lọc trước các tùy chọn đặt được theo loài và cân nặng. Gemini chỉ chọn mã và viết lý do; mã lạ hoặc trùng bị loại, tên, giá và thời lượng luôn lấy từ database.
+  - Gemini lỗi, hết hạn mức, quá 15 giây hoặc chưa cấu hình `Gemini:ApiKey` thì trả 503 `TemporaryFailure`, không tự thử lại. Các tính năng khác không bị ảnh hưởng.
+  - Dữ liệu gửi Google: mô tả của khách, loài, cân nặng và danh mục đang bán. Không gửi tên, số điện thoại hay mã khách; không ghi log mô tả và phản hồi.
+- **Lý do:** khách không cần biết tên dịch vụ. Đặt ở Resource vì chỉ cần dữ liệu danh mục; client gửi loài và cân nặng nên Resource không phải tham chiếu Customer.
+- **Đánh đổi:** phụ thuộc dịch vụ ngoài và hạn mức của khóa. Ở free tier, Google được dùng nội dung gửi lên để cải thiện sản phẩm, nên client phải nhắc khách không nhập thông tin cá nhân. Lý do do AI viết có thể chưa chính xác; đây là gợi ý, không phải tư vấn thú y.
+
 ---
 
 Khi thêm một điểm lệch mới, ghi mục `D-xx` theo cùng khuôn: thiết kế gốc, cách làm hiện tại, lý do, kèm đánh đổi nếu có.

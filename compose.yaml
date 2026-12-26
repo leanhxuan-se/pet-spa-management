@@ -41,6 +41,8 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
+      # Để trống thì chỉ tính năng gợi ý dịch vụ trả 503.
+      Gemini__ApiKey: ${GEMINI_API_KEY:-}
       # Bật Swagger; đổi thành Production khi triển khai.
       ASPNETCORE_ENVIRONMENT: Development
       Logging__LogLevel__Microsoft.AspNetCore: Warning
