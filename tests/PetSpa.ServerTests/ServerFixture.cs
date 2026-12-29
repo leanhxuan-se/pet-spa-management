@@ -12,6 +12,7 @@ using static PetSpa.ServerTests.ApiAssert;
 namespace PetSpa.ServerTests;
 
 [CollectionDefinition(Name, DisableParallelization = true)]
+[TestClassOrderer(typeof(ScenarioFirstOrderer))]
 public sealed class ServerCollection : ICollectionFixture<ServerFixture>
 {
     internal const string Name = "PetSpa server on PostgreSQL";

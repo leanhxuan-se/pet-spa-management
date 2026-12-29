@@ -193,7 +193,7 @@ public sealed partial class ServerScenarioTests
         await using var pooledApp = PetSpaApplication.Build(ServerFixture.CreateServerBuilder(pooledConnection.ConnectionString));
         using var pooledClient = await ServerFixture.StartClientAsync(pooledApp, cancellationToken);
         var beforeCut = await ReadyAsync();
-        Require(await SqlAsync("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = $1", application) is > 0L,
+        Require(await SqlAsync("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = $1 AND datname = current_database()", application) is > 0L,
             "The readiness check left a pooled connection to close.");
         var afterCut = await ReadyAsync();
         var recovered = await ReadyAsync();

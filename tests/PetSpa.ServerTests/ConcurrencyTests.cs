@@ -1,4 +1,5 @@
-// Hai request ghi chồng lên nhau phải cho kết quả như chạy lần lượt (D-28); chạy trên PostgreSQL thật.
+// Hai yêu cầu ghi chồng lên nhau: yêu cầu đến sau phải thấy kết quả của yêu cầu trước (D-28).
+// Mỗi test tự tạo dữ liệu riêng nên chạy theo thứ tự nào cũng được, sau kịch bản chính.
 using System.Net;
 using System.Text.Json;
 using PetSpa.SharedKernel.Domain;
@@ -8,8 +9,6 @@ using static PetSpa.ServerTests.ApiAssert;
 
 namespace PetSpa.ServerTests;
 
-// Hai yêu cầu ghi chồng lên nhau: yêu cầu đến sau phải thấy kết quả của yêu cầu trước (D-28).
-// Mỗi test tự tạo dữ liệu riêng nên chạy theo thứ tự nào cũng được.
 [Collection(ServerCollection.Name)]
 public sealed class ConcurrencyTests(ServerFixture server)
 {

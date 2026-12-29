@@ -1265,7 +1265,7 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 - **[ApiAssert.cs](../tests/PetSpa.ServerTests/ApiAssert.cs)**: Các hàm kiểm tra và đọc JSON dùng chung cho kịch bản server.
 - **[ApiContractTests.cs](../tests/PetSpa.ServerTests/ApiContractTests.cs)**: Hợp đồng API không cần PostgreSQL: openapi.yaml khớp các tuyến, hạn mức đăng nhập theo IP sau proxy, định dạng lỗi và log.
 - **[ApiClient.cs](../tests/PetSpa.ServerTests/ApiClient.cs)**: Gửi request HTTP tới API đang chạy trên Kestrel và đọc phản hồi; dùng chung cho mọi bước kịch bản.
-- **[ConcurrencyTests.cs](../tests/PetSpa.ServerTests/ConcurrencyTests.cs)**: Hai request ghi chồng lên nhau phải cho kết quả như chạy lần lượt (D-28); chạy trên PostgreSQL thật.
+- **[ConcurrencyTests.cs](../tests/PetSpa.ServerTests/ConcurrencyTests.cs)**: Hai yêu cầu ghi chồng lên nhau: yêu cầu đến sau phải thấy kết quả của yêu cầu trước (D-28). Mỗi test tự tạo dữ liệu riêng nên chạy theo thứ tự nào cũng được, sau kịch bản chính.
 - **[DatabaseFixture.cs](../tests/PetSpa.ServerTests/DatabaseFixture.cs)**: Áp dụng migration của sáu module và ghi tài khoản nhân viên mẫu; chạy một lần cho mỗi lần chạy test.
 - **[ErrorHandlingTests.cs](../tests/PetSpa.ServerTests/ErrorHandlingTests.cs)**: Chỉ lỗi kết nối hoặc lỗi PostgreSQL tạm thời mới trả 503; lỗi ràng buộc dữ liệu trả 409/400. Không cần database.
 - **[ScenarioState.cs](../tests/PetSpa.ServerTests/ScenarioState.cs)**: Dữ liệu một bước tạo ra để các bước sau dùng: token, mã khách, danh mục, booking, phiên và hóa đơn.
