@@ -2,7 +2,9 @@
 
 backup/
 # Tài liệu tham khảo cục bộ và thiết lập trình soạn thảo
-/docs/Base/
+/docs/Base/*
+!/docs/Base/*_v4.*
+!/docs/Base/PetSpa_Sequence_Diagrams_Editable.md
 /.vscode/*
 !/.vscode/settings.json
 
@@ -12,6 +14,9 @@ backup/
 artifacts/
 *.nupkg
 *.snupkg
+
+# Thiết lập cục bộ của Claude Code
+.claude/
 
 # Thiết lập cá nhân của Visual Studio và .NET
 .vs/

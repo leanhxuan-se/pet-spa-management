@@ -1,6 +1,6 @@
 # Các quyết định lệch so với thiết kế gốc
 
-Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 19/11/2026), lưu cục bộ trong `docs/Base/`. Tài liệu này ghi các điểm code **cố ý** làm khác thiết kế đó, để người đọc không coi chúng là lỗi. Mỗi mục nêu thiết kế gốc, cách làm hiện tại và lý do.
+Thiết kế gốc là ERD, Quy tắc nghiệp vụ và Use Case bản 3.0 (19/11/2026), chỉ lưu cục bộ. Các tệp bản 4.0 trong `docs/Base/` mô tả hệ thống đang chạy, đã tính các quyết định dưới đây. Tài liệu này ghi các điểm code **cố ý** làm khác thiết kế đó, để người đọc không coi chúng là lỗi. Mỗi mục nêu thiết kế gốc, cách làm hiện tại và lý do.
 
 ## D-01. Auth có kho tài khoản riêng
 
@@ -67,7 +67,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   - `PATCH /api/staff-shifts/{id}` nhận `shiftDate`, `startTime`, `endTime` (quản lý, admin) hoặc `status` (`WORKING` vào ca, `COMPLETED` kết thúc ca). Thay cho `PUT` và `POST .../start`, `.../finish`.
   - `PATCH /api/service-sessions/{id}` nhận `roomId`, `expectedStartAt`, `expectedFinishAt` (lễ tân, quản lý) hoặc `status` (`IN_PROGRESS`, `COMPLETED`; nhân viên được phân công). Thay cho `PUT` và `POST .../start`, `.../complete`.
   - Ca làm và phiên không nhận lịch/phòng cùng `status` trong một request (400), vì hai nhóm trường do hai vai trò khác nhau thực hiện. Route mở cho mọi tài khoản nhân sự (`StaffOnly`); service kiểm tra quyền theo nhóm trường như trước. Hủy vẫn dùng `DELETE`.
-  - `PATCH /api/pets/{id}` nhận cả `specialNote` (chỉ lễ tân), thay cho `PUT /api/pets/{id}/special-note`.
+  - `PATCH /api/pets/{id}` nhận cả `specialNote` (lễ tân, quản lý; D-22), thay cho `PUT /api/pets/{id}/special-note`.
   - `PATCH /api/invoices/{id}` với `discountAmount` thay cho `PUT /api/invoices/{id}/discount`.
 - **Tài nguyên con:** `PATCH /api/service-sessions/{id}/assignments/{assignmentId}` (thay người), `PATCH /api/me/notifications/{id}` với `{ "isRead": true }` (thay `PUT .../read`, vẫn trả 204).
 - **Resource:** dịch vụ tạo và liệt kê qua `/api/categories/{categoryId}/services`; tìm kiếm và thao tác trực tiếp qua `/api/services`, `/api/services/{serviceId}`. Tùy chọn lồng dưới `/api/services/{serviceId}/options[/{optionId}]`; tùy chọn thuộc dịch vụ khác trả 404. Bỏ `POST /api/services` và toàn bộ `/api/service-options`.

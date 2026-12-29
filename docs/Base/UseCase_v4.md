@@ -3,12 +3,12 @@
 | | |
 |---|---|
 | **Phiên bản** | 4.0 (thay bản 3.0 ngày 19/11/2026) |
-| **Ngày cập nhật** | 09/12/2026 |
-| **Phạm vi** | AUTH + 5 module nghiệp vụ, 48 luồng (30 use case gốc, 11 quy trình con, 6 luồng xác thực/tài khoản, E2E-01) |
-| **Nguồn đối chiếu** | `openapi.yaml`, endpoint và service trên nhánh `fixing`, `docs/decisions.md` (D-01 → D-22) |
+| **Ngày cập nhật** | 30/12/2026 |
+| **Phạm vi** | AUTH + 5 module nghiệp vụ, 51 luồng (30 use case gốc, 11 quy trình con, 9 luồng bổ sung, E2E-01) |
+| **Nguồn đối chiếu** | `openapi.yaml`, endpoint và service hiện tại, `docs/decisions.md` (D-01 → D-28) |
 | **Tài liệu đi kèm** | `02_ERD_v4.md`, `03_Quy_tac_nghiep_vu_v4.md`, `PetSpa_Sequence_Diagrams_Editable.md` (sơ đồ trình tự) |
 
-> So với bản 3.0: mọi route đã được triển khai nên cột API ghi **Đã có** thay cho "Đề xuất/Kết hợp"; route đổi theo D-02 (đăng nhập chung), D-09 (`/api/rooms`, `/api/bookings/{id}`) và D-10 (PATCH một phần, route lồng của Resource). Thêm 4 luồng mới: AUTH-02, AUTH-03, AUTH-04, CUS-07; D-22 thêm AUTH-06 (tự đổi mật khẩu, hồ sơ của mình).
+> So với bản 3.0: mọi route đã được triển khai nên cột API ghi **Đã có** thay cho "Đề xuất/Kết hợp"; route đổi theo D-02 (đăng nhập chung), D-09 (`/api/rooms`, `/api/bookings/{id}`) và D-10 (PATCH một phần, route lồng của Resource). Thêm 4 luồng mới: AUTH-02, AUTH-03, AUTH-04, CUS-07; D-20 thêm AUTH-05, CUS-08 (đặt lại mật khẩu bằng mã); D-22 thêm AUTH-06 (tự đổi mật khẩu, hồ sơ của mình); D-27 thêm RES-03 (gợi ý dịch vụ bằng AI).
 
 ## 1. Phạm vi và ranh giới
 
@@ -16,7 +16,7 @@
 
 | Actor | Trách nhiệm | Giới hạn |
 |---|---|---|
-| Khách hàng | Kích hoạt tài khoản, đăng nhập, xem/sửa hồ sơ mình, xem thú cưng và booking của mình, xem danh mục dịch vụ. | Không sửa trạng thái hồ sơ, không tạo/sửa thú cưng, không đặt lịch qua API. Tự đổi mật khẩu (AUTH-06). |
+| Khách hàng | Kích hoạt tài khoản, đăng nhập, xem/sửa hồ sơ mình, xem thú cưng và booking của mình, xem danh mục dịch vụ, nhận gợi ý dịch vụ theo nhu cầu. | Không sửa trạng thái hồ sơ, không tạo/sửa thú cưng, không đặt lịch qua API. Tự đổi mật khẩu (AUTH-06). |
 | Lễ tân | Khách hàng, thú cưng (kể cả `specialNote`), booking, bàn giao và điều phối phiên, phân công, gửi nhắc việc, hóa đơn, giảm giá, thu tiền. | Không ghi danh mục, phòng, không quản lý nhân viên. |
 | Quản lý | Mọi việc của quầy (kể cả ghi `specialNote`, D-22), cộng quản lý danh mục, phòng, nhân viên STAFF/RECEPTIONIST, ca làm. | Không cấp role MANAGER/ADMIN; không ghi giờ vào/ra ca thay người khác. |
 | Nhân viên (STAFF) | Vào/kết thúc ca của mình, nhận thông báo, xem và thực hiện phiên được giao (kèm thông tin chăm sóc `care` chỉ đọc), xem/sửa hồ sơ của mình, tự đổi mật khẩu. | Chỉ thao tác theo phân công còn hiệu lực; không gửi nhắc việc; không thấy tên/SĐT khách. Chỉ role STAFF được xếp ca và nhận phân công. |
@@ -109,9 +109,10 @@ flowchart LR
     subgraph R["RESOURCE"]
         RES01(["RES-01 Xem/quản lý danh mục"])
         RES02(["RES-02 Tìm dịch vụ, chọn tùy chọn"])
+        RES03(["RES-03 Gợi ý dịch vụ bằng AI"])
     end
 
-    KH --> AUTH01 & AUTH02 & AUTH03 & CUS01 & CUS02 & RES01 & RES02
+    KH --> AUTH01 & AUTH02 & AUTH03 & CUS01 & CUS02 & RES01 & RES02 & RES03
     Q --> CUS06 & AUTH03 & CUS01 & CUS02 & CUS03 & CUS04 & CUS05 & CUS07 & RES02
     Q --> OPS19
     QL --> RES01
@@ -151,7 +152,6 @@ flowchart LR
     KH --> BOOK05
     BOOK01 -. "«include» RES-02" .-> BOOK02
     BOOK06 -. "«precede»" .-> BILL01
-    BILL03 -. "«include» Booking PAID" .-> BOOK06
 ```
 
 ### 2.4 Vận hành
@@ -232,6 +232,7 @@ Cột "Đổi" ghi điểm khác bản 3.0.
 |---|---|---|---|---|
 | RES-01 | Xem và quản lý danh mục dịch vụ | Bắt buộc | Đã có | Route lồng, đọc ẩn danh |
 | RES-02 | Tìm dịch vụ và chọn tùy chọn phù hợp | Bắt buộc | Đã có | |
+| RES-03 | Gợi ý dịch vụ theo nhu cầu bằng AI | **Mới** | Đã có | D-27 |
 
 ### Lịch đặt
 
@@ -382,6 +383,13 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 - **API:** `GET /api/services?categoryId=&keyword=` · `GET /api/services/{serviceId}/options`
 - **Quy tắc:** BR-RES-03, 05.
 
+### RES-03 Gợi ý dịch vụ theo nhu cầu bằng AI **[Mới, D-27]**
+- **Người tham gia:** Khách.
+- **Luồng:** Nhập mô tả nhu cầu, chọn loài, cân nặng (có thể bỏ) → server lọc tùy chọn đặt được → Gemini chọn tối đa 5 tùy chọn kèm lý do → WPF hiện tên, giá, thời lượng lấy từ database. Không có tùy chọn phù hợp → danh sách rỗng, mời khách xem danh mục.
+- **Ngoại lệ:** Dữ liệu sai → 400; tài khoản nhân sự → 403; quá 5 lần/phút → 429; Gemini lỗi, quá 15 giây hoặc chưa cấu hình khóa → 503, khách vẫn tìm được ở RES-02.
+- **API:** `POST /api/services/suggestions` `{ description, species, weight }`
+- **Quy tắc:** BR-RES-03, 05, 08.
+
 ### BOOK-01 Tạo lịch đặt
 - **Người tham gia:** Quầy.
 - **Luồng:** Gửi `customerId`, `petId`, `bookingTime` (UTC), `serviceOptionIds`, `note` → Booking kiểm tra chủ–thú cưng ACTIVE, tùy chọn ACTIVE và hợp loài/cân nặng, giờ không ở quá khứ → tạo PENDING, mỗi tùy chọn một dòng ASSIGNED có giá snapshot, chép tên/điện thoại liên hệ.
@@ -420,7 +428,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### BOOK-07 Xem tổng hợp các lịch đặt
 - **Người tham gia:** Quầy.
-- **Luồng:** Tải trang đầu, dùng `nextCursor` để xem thêm; thứ tự COMPLETED, CONFIRMED, PAID, PENDING, CANCELLED → `bookingTime` tăng → id.
+- **Luồng:** Tải trang đầu, dùng `nextCursor` để xem thêm; thứ tự COMPLETED, CONFIRMED, PENDING, CANCELLED → `bookingTime` tăng → id.
 - **API:** `GET /api/bookings` · `GET /api/bookings?cursor={nextCursor}`
 - **Quy tắc:** BR-BOOK-09.
 
@@ -432,7 +440,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### OPS-02 Xem, thêm, sửa và ngừng sử dụng nhân viên
 - **Người tham gia:** Quản lý (STAFF, RECEPTIONIST), Admin (mọi role).
-- **Luồng:** Danh sách phân trang → chi tiết → tạo/PATCH hồ sơ (gồm role, position). DELETE chuyển INACTIVE (204) và thu hồi token. Tài khoản đăng nhập cấp riêng ở AUTH-04.
+- **Luồng:** Danh sách phân trang → chi tiết → tạo/PATCH hồ sơ (gồm role, position). DELETE chuyển INACTIVE (204) và thu hồi token; còn phân công hoặc ca chưa xong → 409 (D-13). Tài khoản đăng nhập cấp riêng ở AUTH-04.
 - **API:** `GET /api/staff` · `GET /api/staff/{id}` · `POST /api/staff` · `PATCH /api/staff/{id}` · `DELETE /api/staff/{id}`
 - **Quy tắc:** BR-OPS-16, BR-AUTH-08.
 
@@ -504,7 +512,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### OPS-14 Phân công và tự gửi thông báo lần đầu
 - **Người tham gia:** Quầy; Hệ thống tạo thông báo.
-- **Luồng:** Chọn nhân viên (thường từ OPS-10) → kiểm tra ACTIVE, ca bao phủ trọn phiên (cùng ngày UTC), không trùng phân công → ghi phân công + thông báo ASSIGNED cùng giao dịch (201). Giao lại đúng người → 200.
+- **Luồng:** Chọn nhân viên (thường từ OPS-10) → kiểm tra ACTIVE, ca bao phủ trọn phiên (cùng ngày theo giờ Việt Nam), không trùng phân công → ghi phân công + thông báo ASSIGNED cùng giao dịch (201). Giao lại đúng người → 200.
 - **API:** `POST /api/service-sessions/{id}/assignments` `{ staffId }`
 - **Quy tắc:** BR-OPS-06.
 
@@ -591,13 +599,13 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 |---|---|---|---|---|
 | AUTH | — | — | — | 6 (AUTH-01 → 06) |
 | CUSTOMER | 5 | 1 | 0 | 2 (CUS-07, 08) |
-| RESOURCE | 2 | 0 | 0 | — |
+| RESOURCE | 2 | 0 | 0 | 1 (RES-03) |
 | BOOKING | 6 | 0 | 1 | — |
 | OPERATION | 8 | 4 | 10 | — |
 | BILLING | 3 | 1 | 0 | — |
-| **Tổng** | **24** | **6** | **11** | **6** + E2E-01 = 48 luồng |
+| **Tổng** | **24** | **6** | **11** | **9** + E2E-01 = 51 luồng |
 
-Toàn bộ 48 luồng đã có API. Trạng thái kiểm thử: `tests/PetSpa.ServerTests` (kịch bản end-to-end theo từng use case) và `tests/PetSpa.UnitTests`.
+Toàn bộ 51 luồng đã có API. Trạng thái kiểm thử: `tests/PetSpa.ServerTests` (kịch bản end-to-end theo từng use case) và `tests/PetSpa.UnitTests`.
 
 ## 6. Điểm khác bản 3.0 cần biết khi đọc tài liệu cũ
 
@@ -616,4 +624,4 @@ Toàn bộ 48 luồng đã có API. Trạng thái kiểm thử: `tests/PetSpa.Se
 | `PUT /api/me/notifications/{id}/read` | `PATCH /api/me/notifications/{id}` | D-10 |
 | Admin chưa rõ phạm vi | Admin chỉ quản trị nhân sự/ca/tài khoản | D-06 |
 | `specialNote` chỉ lễ tân; nhân viên không thấy thú cưng/dịch vụ; ca, phân công cho mọi role; nhân viên gửi nhắc việc; quản lý/admin ghi ca hộ; không có tự đổi mật khẩu/hồ sơ | `specialNote` quầy ghi; nhân viên thấy `care` của phiên được giao; chỉ STAFF được xếp ca/giao việc; nhắc việc chỉ quầy; ca chỉ chính chủ ghi; có AUTH-06 | D-22 |
-| OPS-02 DELETE trả 409 nếu còn ca/phiên | Chưa kiểm tra, luôn chuyển INACTIVE | Mục 13 Quy tắc nghiệp vụ |
+| OPS-02 DELETE trả 409 nếu còn ca/phiên | Trả 409 khi còn phân công hoặc ca chưa xong | D-13 |

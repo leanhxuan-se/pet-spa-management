@@ -4,9 +4,9 @@
 |---|---|
 | **Mã tài liệu** | PETSPA-DB-02 |
 | **Phiên bản** | 4.0 (thay bản 3.0 ngày 19/11/2026) |
-| **Ngày cập nhật** | 13/12/2026 |
+| **Ngày cập nhật** | 30/12/2026 |
 | **Phạm vi** | 6 schema (5 nghiệp vụ + `petspa_auth`), 17 bảng |
-| **Nguồn đối chiếu** | Model snapshot EF Core của 6 DbContext trên nhánh `fixing`, `docs/decisions.md` (D-01 → D-23) |
+| **Nguồn đối chiếu** | Model snapshot EF Core của 6 DbContext, database sau khi chạy đủ migration, `docs/decisions.md` (D-01 → D-28) |
 | **Nhóm thực hiện** | Lê Anh Xuân · Đỗ Hoàng Huy · Bùi Phạm Hồng Kha |
 
 > Bản này mô tả **schema đang chạy** (sau toàn bộ migration hiện có), không còn là thiết kế đích. Những chỗ khác bản 3.0 được đánh dấu **[Đổi]** hoặc **[Mới]**, kèm mã quyết định D-xx nếu có. Khi tài liệu và migration khác nhau, migration là nguồn chuẩn.
@@ -180,6 +180,7 @@ erDiagram
         varchar incident_reason
         timestamptz interrupted_at
         bigint interrupted_by_account_id "logic"
+        timestamptz queue_closed_at
     }
     operation_staff_assignment {
         bigint id PK
@@ -470,6 +471,7 @@ INDEX: shift_date, (staff_id, shift_date).
 | incident_reason **[Mới, D-24]** | varchar(500) | NULL | Lý do sự cố khiến dịch vụ không thể thực hiện. |
 | interrupted_at **[Mới, D-24]** | timestamptz | NULL | Thời điểm dừng vì sự cố. |
 | interrupted_by_account_id **[Mới, D-24]** | bigint | NULL | Tài khoản báo sự cố (logic, không FK). |
+| queue_closed_at **[Mới, D-25]** | timestamptz | NULL | Thời điểm phiên rời hẳn hàng chờ của quầy (OPS-22). Trống = còn trong hàng chờ. INDEX một phần `ix_service_session_open_queue` WHERE queue_closed_at IS NULL. |
 | created_at, updated_at | timestamptz | NN, D now() | |
 
 `ck_service_session_incident`: `(status = 'INTERRUPTED') = (incident_reason IS NOT NULL AND interrupted_at IS NOT NULL)`, tức phiên INTERRUPTED luôn có lý do và thời điểm dừng, phiên khác không mang dữ liệu sự cố.
@@ -572,9 +574,9 @@ UNIQUE `ux_invoice_active_booking` (booking_id) WHERE status <> 'CANCELLED'.
 | Auth | InitialAuth, AddAccountTimestamps, AddAccountLockout |
 | Customer | InitialCustomer, AddCustomerPetStatusChecks |
 | Resource | InitialResource, DropRedundantIndexes |
-| Booking | InitialBooking, AddBookingCancelledBy, RemoveRedundantColumns |
-| Operation | InitialOperation, NormalizeStaffNotificationAssignment, LinkServiceSessionsToBookings, AddAssignmentActors, RemoveRedundantColumns |
-| Billing | InitialBilling, CompleteBilling, AddPaymentCollectedBy, RemoveRedundantColumns |
+| Booking | InitialBooking, AddBookingCancelledBy, RemoveRedundantColumns, ServiceIncident |
+| Operation | InitialOperation, NormalizeStaffNotificationAssignment, LinkServiceSessionsToBookings, AddAssignmentActors, RemoveRedundantColumns, ServiceIncident, CloseSessionQueue, RemoveIdempotencyKey |
+| Billing | InitialBilling, CompleteBilling, AddPaymentCollectedBy, RemoveRedundantColumns, RemoveIdempotencyKey |
 
 Quy tắc: không sửa migration đã dùng chung; thay đổi schema mới phải tạo migration mới và cập nhật tài liệu này cùng PR.
 

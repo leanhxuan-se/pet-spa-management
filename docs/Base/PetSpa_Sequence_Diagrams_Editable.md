@@ -85,7 +85,7 @@
 
 **Phạm vi.** 43 sơ đồ bao phủ 30 use case gốc (24 bắt buộc, 6 mở rộng), các quy trình con theo góp ý, đăng nhập khách và luồng tổng hợp. “Quầy” gồm lễ tân và quản lý. OPS-22 tiếp nhận use case theo dõi phiên từ tài liệu gốc. BOOK-07 dành cho danh sách lịch đặt. WPF là thiết kế tích hợp cho client ở repo riêng.
 
-**Trạng thái API.** Bản này đã đối chiếu lại với mã nguồn ngày 09/12/2026 (nhánh `fixing`, sau D-10 trong `docs/decisions.md`). Mọi route trong sơ đồ đã được triển khai, nên nhãn “API đã có” thay cho “Đề xuất”/“Kết hợp” của bản PDF. Route, body và mã phản hồi chi tiết xem `openapi.yaml` và `docs/wpf-client-contract.md`. Các điểm cố ý lệch thiết kế gốc được ghi ở `docs/decisions.md` (D-01 đến D-10).
+**Trạng thái API.** Bản này đã đối chiếu lại với mã nguồn ngày 30/12/2026 (sau D-28 trong `docs/decisions.md`). Mọi route trong sơ đồ đã được triển khai, nên nhãn “API đã có” thay cho “Đề xuất”/“Kết hợp” của bản PDF. Route, body và mã phản hồi chi tiết xem `openapi.yaml` và `docs/wpf-client-contract.md`. Các điểm cố ý lệch thiết kế gốc được ghi ở `docs/decisions.md` (D-01 đến D-28). Gợi ý dịch vụ bằng AI (RES-03, D-27) chỉ có một lời gọi nên không vẽ sơ đồ riêng.
 
 **Xác thực.** Khách và nhân sự dùng chung `POST /api/auth/login` (D-02), trả accessToken, tokenType, expiresAtUtc, role và user (id, fullName, phone). Auth tra tài khoản trong `petspa_auth.accounts` (D-01), kiểm tra hồ sơ ACTIVE qua Customer hoặc Operation rồi phát JWT có hạn 15 phút, không có refresh token. Sai 5 lần liên tiếp thì tài khoản bị chặn 15 phút nhưng vẫn trả 401 (D-08). `POST /api/auth/logout` thu hồi mọi token cũ (D-04). WPF gửi Bearer cho API cần quyền, khi nhận 401 thì quay lại đăng nhập. Với 403, thông báo thiếu quyền.
 
@@ -95,9 +95,9 @@
 
 **Quyền hiện hành.** Mỗi route dùng một policy có tên: `FrontDesk`/`CustomerManagement` (receptionist, manager) cho khách hàng, thú cưng, booking, phiên, phân công, hóa đơn (gồm giảm giá) và tra phòng; `Manager` cho ghi danh mục và ghi phòng; `ManagerOrAdmin` cho nhân viên, ca làm và tài khoản nhân viên; `StaffOnly` cho `/api/me/...`, vào/kết thúc ca và bắt đầu/hoàn tất phiên. Khách chỉ đọc và sửa hồ sơ của chính mình (trừ trạng thái), đọc thú cưng và booking của mình. Admin không dùng nghiệp vụ quầy (D-06).
 
-**Quyết định thiết kế.** PENDING là chờ tiếp nhận. CONFIRMED ghi nhận khách đã đến. COMPLETED là booking đã hoàn tất dịch vụ và đủ điều kiện lập hóa đơn. PAID là booking đã được thanh toán xong sau BILL-03. Quầy hủy qua BOOK-04. BOOK-06 chỉ tiếp nhận và chốt dịch vụ. Quầy tải các nhóm phiên dịch vụ mỗi 15 giây, nhân viên thăm dò thông báo mỗi 30 giây. Hai chu kỳ là mặc định đề xuất, có thể cấu hình. Tạm dừng khi rời màn hình tương ứng hoặc đăng xuất, bỏ nhịp nếu lệnh trước chưa xong.
+**Quyết định thiết kế.** PENDING là chờ tiếp nhận. CONFIRMED ghi nhận khách đã đến. COMPLETED là booking đã hoàn tất dịch vụ và đủ điều kiện lập hóa đơn. Booking không có trạng thái thanh toán: lịch đã thanh toán là lịch có hóa đơn PAID sau BILL-03 (D-23). Quầy hủy qua BOOK-04. BOOK-06 chỉ tiếp nhận và chốt dịch vụ. Quầy tải các nhóm phiên dịch vụ mỗi 15 giây, nhân viên thăm dò thông báo mỗi 30 giây. Hai chu kỳ là mặc định đề xuất, có thể cấu hình. Tạm dừng khi rời màn hình tương ứng hoặc đăng xuất, bỏ nhịp nếu lệnh trước chưa xong.
 
-**Tài liệu liên quan.** Use Case, Quy tắc nghiệp vụ và ERD bản 4.0 (09/12/2026), đối chiếu cùng mã nguồn với tài liệu này: `UseCase_v4.md`, `03_Quy_tac_nghiep_vu_v4.md`, `02_ERD_v4.md`. Xem trang cuối để tra cứu thêm mã nguồn đối chiếu.
+**Tài liệu liên quan.** Use Case, Quy tắc nghiệp vụ và ERD bản 4.0 (30/12/2026), đối chiếu cùng mã nguồn với tài liệu này: `UseCase_v4.md`, `03_Quy_tac_nghiep_vu_v4.md`, `02_ERD_v4.md`. Xem trang cuối để tra cứu thêm mã nguồn đối chiếu.
 
 
 ---
@@ -722,7 +722,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Mọi bộ lọc là tùy chọn; date là ngày UTC. API tìm kiếm chỉ mở cho lễ tân và quản lý (policy FrontDesk). GET chi tiết mở cho mọi tài khoản đã đăng nhập nhưng service chỉ trả lịch của chính khách đó, còn lại 403. Thứ tự sắp xếp giống BOOK-07.
+Mọi bộ lọc là tùy chọn; date là ngày theo giờ Việt Nam (D-12). API tìm kiếm chỉ mở cho lễ tân và quản lý (policy FrontDesk). GET chi tiết mở cho mọi tài khoản đã đăng nhập nhưng service chỉ trả lịch của chính khách đó, còn lại 403. Thứ tự sắp xếp giống BOOK-07.
 
 ---
 
@@ -817,7 +817,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Ưu tiên hiển thị: completed → confirmed → paid → pending → cancelled. Server sắp xếp trước khi phân trang, tiếp theo là bookingTime tăng dần (giờ trống xếp cuối) và id tăng dần. Cursor mang đủ ba khóa sắp xếp. BOOK-05 dùng cùng thứ tự khi có bộ lọc.
+Ưu tiên hiển thị: completed → confirmed → pending → cancelled. Server sắp xếp trước khi phân trang, tiếp theo là bookingTime tăng dần (giờ trống xếp cuối) và id tăng dần. Cursor mang đủ ba khóa sắp xếp. BOOK-05 dùng cùng thứ tự khi có bộ lọc.
 
 ---
 
@@ -1373,7 +1373,7 @@ sequenceDiagram
 
 **Ghi chú thiết kế:**
 
-Ghi phân công và thông báo in-app trong cùng giao dịch, với khóa duy nhất theo sự kiện giao việc. Dùng lại cùng nghiệp vụ thông báo khi nhắc thủ công ở OPS-17. Mỗi lần đổi người là một sự kiện giao việc mới.
+Ghi phân công và thông báo in-app trong cùng giao dịch; giao lại đúng người đang giữ không tạo thông báo mới. Dùng lại cùng nghiệp vụ thông báo khi nhắc thủ công ở OPS-17. Mỗi lần đổi người là một sự kiện giao việc mới.
 
 ---
 
@@ -1948,11 +1948,11 @@ Màn hình quầy lấy phiên từ Operation theo bookingId. Khi mọi phiên k
 
 - **UseCase_v4.md, 03_Quy_tac_nghiep_vu_v4.md, 02_ERD_v4.md:** bản 4.0 thay cho UseCase.docx và hai tệp .docx ERD/Quy tắc nghiệp vụ (bản 3.0 vẫn giữ để tham khảo).
 - **UseCase.docx:** danh mục, actor, đặc tả, BR01–BR14 và kịch bản demo (bản 3.0).
-- **docs/decisions.md:** các điểm cố ý lệch thiết kế gốc (D-01 đến D-10), gồm kho tài khoản riêng, đăng nhập chung, mã kích hoạt, đăng xuất thu hồi token, phân quyền admin, phân trang cursor và chuẩn hóa PATCH.
+- **docs/decisions.md:** các điểm cố ý lệch thiết kế gốc (D-01 đến D-28), gồm kho tài khoản riêng, đăng nhập chung, mã kích hoạt, đăng xuất thu hồi token, phân quyền admin, phân trang cursor và chuẩn hóa PATCH.
 - **openapi.yaml và docs/wpf-client-contract.md:** route, body, mã phản hồi và luồng nút trên màn hình quầy.
 - **AuthEndpoints.cs, LoginService.cs, AuthorizationPolicies.cs:** route đăng nhập, kết quả đăng nhập, role và policy.
 - **Customer, Resource, BookingService.cs, OperationModule.cs và Billing:** đối chiếu endpoint, điều kiện và trạng thái hiện hành.
-- **Enum BookingStatus và cấu hình Booking:** đã có PENDING, CONFIRMED, COMPLETED, PAID, CANCELLED; ràng buộc ck_booking_status và ck_booking_handoff chặn trạng thái và mốc bàn giao sai. StaffShiftStatus đã có WORKING.
+- **Enum BookingStatus và cấu hình Booking:** có PENDING, CONFIRMED, COMPLETED, CANCELLED (D-23); ràng buộc ck_booking_status và ck_booking_handoff chặn trạng thái và mốc bàn giao sai. StaffShiftStatus đã có WORKING.
 
 ---
 
