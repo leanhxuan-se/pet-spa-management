@@ -227,7 +227,7 @@ Thiết kế gốc là ERD, Quy tắc nghiệp vụ và Use Case bản 3.0 (19/1
 - **Trước đây:** code có thêm một số kỹ thuật dành cho hệ thống chạy thật ở quy mô lớn: correlation id và log JSON, ETag/304 cho hai route hỏi lại định kỳ (BR-OPS-14), `Idempotency-Key` cho thu tiền (BR-BILL-09) và nhắc việc (BR-OPS-12), khóa PostgreSQL bằng `pg_advisory_xact_lock` và `SELECT … FOR UPDATE/FOR SHARE` (BR-TX-04, BR-TX-07), cùng tiện ích alias route cũ và các tinh chỉnh schema OpenAPI.
 - **Hiện tại:**
   - **Log:** console mặc định của ASP.NET Core, mỗi request một dòng (phương thức, đường dẫn, mã trạng thái, thời gian). Không còn header `X-Correlation-ID`; `traceId` trong ProblemDetails là mã request.
-  - **Health:** `/health` báo API đang chạy, `/health/ready` mở thử kết nối PostgreSQL và trả 503 khi không kết nối được.
+  - **Health:** `/health` báo API đang chạy, `/health/ready` chạy thử một câu lệnh trên PostgreSQL và trả 503 khi không kết nối được.
   - **Hỏi lại định kỳ:** `GET /api/service-sessions/current` và `GET /api/me/notifications` luôn trả 200 kèm dữ liệu; không còn `ETag`, `If-None-Match`, 304.
   - **Thu tiền:** bỏ header `Idempotency-Key` và cột `billing.payment.idempotency_key`. Gửi lại khi hóa đơn đã PAID trả 409 vì hóa đơn không còn UNPAID; client tải lại hóa đơn để in biên nhận. `ck_payment_method` nhận `CASH`, `BANK_TRANSFER`, `CARD`, `E_WALLET` (API vẫn chỉ ghi hai giá trị đầu).
   - **Nhắc việc:** bỏ `Idempotency-Key` và cột `operation.staff_notification.idempotency_key`; mỗi lần gửi tạo một thông báo mới.

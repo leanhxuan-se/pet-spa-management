@@ -186,6 +186,26 @@ public sealed partial class ServerScenarioTests
         Require(live.StatusCode == OK && ready.StatusCode == ServiceUnavailable && login.StatusCode == ServiceUnavailable &&
             protectedResponse.StatusCode == ServiceUnavailable,
             $"Expected 200/503/503/503 with PostgreSQL unavailable, got {live.StatusCode}/{ready.StatusCode}/{login.StatusCode}/{protectedResponse.StatusCode}.");
+
+        // PostgreSQL đóng các kết nối đang nằm trong pool: readiness phải phát hiện ra, rồi báo lại 200 bằng kết nối mới.
+        const string application = "petspa-readiness-test";
+        var pooledConnection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable(ServerFixture.ConnectionVariable))
+            { ApplicationName = application };
+        await using var pooledApp = PetSpaApplication.Build(ServerFixture.CreateServerBuilder(pooledConnection.ConnectionString));
+        using var pooledClient = await ServerFixture.StartClientAsync(pooledApp, cancellationToken);
+        var beforeCut = await ReadyAsync();
+        Require(await SqlAsync("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = $1", application) is > 0L,
+            "The readiness check left a pooled connection to close.");
+        var afterCut = await ReadyAsync();
+        var recovered = await ReadyAsync();
+        Require((beforeCut, afterCut, recovered) == (OK, ServiceUnavailable, OK),
+            $"Expected readiness 200/503/200 around a closed connection, got {beforeCut}/{afterCut}/{recovered}.");
         Console.WriteLine("PASS API: readiness, login, and token validation report a PostgreSQL outage.");
+
+        async Task<HttpStatusCode> ReadyAsync()
+        {
+            using var response = await pooledClient.GetAsync("/health/ready", cancellationToken);
+            return response.StatusCode;
+        }
     }
 }

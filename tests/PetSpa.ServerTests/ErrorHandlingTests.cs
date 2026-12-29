@@ -27,6 +27,7 @@ public sealed class ErrorHandlingTests
     [InlineData(PostgresErrorCodes.NotNullViolation, StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed)]
     [InlineData(PostgresErrorCodes.CheckViolation, StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed)]
     [InlineData(PostgresErrorCodes.StringDataRightTruncation, StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed)]
+    [InlineData(PostgresErrorCodes.CharacterNotInRepertoire, StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed)]
     public void Constraint_violations_are_client_errors_not_503(string sqlState, int status, string code)
     {
         var exception = Wrap(sqlState);

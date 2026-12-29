@@ -81,7 +81,7 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    dotnet run --project src/PetSpa.Api/PetSpa.Api.csproj --launch-profile http
    ```
 
-5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` mở thử một kết nối PostgreSQL và trả `503` nếu không kết nối được.
+5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` chạy thử một câu lệnh trên PostgreSQL và trả `503` nếu không kết nối được.
 
    ```powershell
    curl.exe -i http://localhost:5052/health

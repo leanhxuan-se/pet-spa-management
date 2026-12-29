@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using Microsoft.OpenApi.Reader;
@@ -84,6 +86,27 @@ public sealed class ApiContractTests
             using var response = await client.SendAsync(request, ct);
             return response.StatusCode;
         }
+    }
+
+    // Lỗi do middleware trả ra cũng có thông điệp để client hiển thị, như lỗi do module trả ra.
+    [Fact]
+    public async Task Problems_from_the_middleware_have_a_detail()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = PetSpaApplication.Build(ServerFixture.CreateServerBuilder(NoDatabase));
+        await app.StartAsync(ct);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+
+        using var unauthorized = await client.GetAsync("/api/bookings", ct);
+        ApiAssert.RequireProblem(await ReadAsync(unauthorized), 401, "Unauthorized", "Request without a token");
+
+        HttpResponseMessage login;
+        do
+            login = await client.PostAsJsonAsync("/api/auth/login", new { }, ct);
+        while (login.StatusCode == HttpStatusCode.BadRequest);
+        ApiAssert.RequireProblem(await ReadAsync(login), 429, "RateLimited", "Login over the limit");
+
+        Task<JsonElement> ReadAsync(HttpResponseMessage response) => response.Content.ReadFromJsonAsync<JsonElement>(ct);
     }
 
     // Từ khóa tìm khách có thể là số điện thoại nên không được nằm trong log, kể cả khi server không có cấu hình Logging (BR-GEN-08).
