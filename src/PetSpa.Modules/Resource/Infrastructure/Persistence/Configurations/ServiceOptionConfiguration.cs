@@ -6,7 +6,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations;
 
-public class ServiceOptionConfiguration : IEntityTypeConfiguration<ServiceOption>
+internal class ServiceOptionConfiguration : IEntityTypeConfiguration<ServiceOption>
 {
     // Cấu hình bảng, cột và các ràng buộc cho tùy chọn dịch vụ.
     public void Configure(EntityTypeBuilder<ServiceOption> builder)

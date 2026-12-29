@@ -5,14 +5,14 @@ using PetSpa.Modules.Booking.Domain.Enums;
 namespace PetSpa.Modules.Booking.Application.Dtos;
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CreateBookingCommand(
+internal sealed record CreateBookingCommand(
     long CustomerId, long PetId, DateTime BookingTime, string? Note,
     IReadOnlyList<long>? ServiceOptionIds);
 
 // Body của PATCH /api/bookings/{id}: trường nào có mặt thì cập nhật phần đó, trường không gửi giữ nguyên.
 // Thứ tự áp dụng trong một giao dịch: thông tin lịch, danh sách dịch vụ, rồi chuyển trạng thái.
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed class UpdateBookingCommand
+internal sealed class UpdateBookingCommand
 {
     // Trạng thái đích được phép chuyển qua PATCH.
     public const string Confirmed = "confirmed";
@@ -87,5 +87,5 @@ public sealed class UpdateBookingCommand
     };
 }
 
-public sealed record BookingListQuery(
+internal sealed record BookingListQuery(
     DateOnly? Date, BookingStatus? Status, long? CustomerId, string? ContactPhone, string? Cursor, int? PageSize);

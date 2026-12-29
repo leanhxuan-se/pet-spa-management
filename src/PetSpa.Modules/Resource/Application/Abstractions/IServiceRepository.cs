@@ -4,7 +4,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Abstractions;
 
-public interface IServiceRepository
+internal interface IServiceRepository
 {
     // Đọc danh sách dịch vụ.
     Task<IReadOnlyList<Service>> ListAsync(

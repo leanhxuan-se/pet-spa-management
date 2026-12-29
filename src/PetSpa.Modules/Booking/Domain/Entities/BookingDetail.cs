@@ -3,7 +3,7 @@ using PetSpa.Modules.Booking.Domain.Enums;
 
 namespace PetSpa.Modules.Booking.Domain.Entities;
 
-public class BookingDetail
+internal class BookingDetail
 {
     public long Id { get; set; }
     public long BookingId { get; set; }

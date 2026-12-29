@@ -5,7 +5,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests;
 
-public record UpdateCustomerRequest
+internal record UpdateCustomerRequest
 {
     private string? email;
     private CustomerStatus? status;

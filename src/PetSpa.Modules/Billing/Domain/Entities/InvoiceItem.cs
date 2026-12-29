@@ -1,7 +1,7 @@
 // Lưu dịch vụ, số lượng, đơn giá và thành tiền của từng dòng hóa đơn.
 namespace PetSpa.Modules.Billing.Domain.Entities;
 
-public class InvoiceItem
+internal class InvoiceItem
 {
     public long Id { get; set; }
 

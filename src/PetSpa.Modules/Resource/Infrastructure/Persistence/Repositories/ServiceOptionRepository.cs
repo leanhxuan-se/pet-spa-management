@@ -7,7 +7,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
 
-public class ServiceOptionRepository(ResourceDbContext db) : IServiceOptionRepository
+internal class ServiceOptionRepository(ResourceDbContext db) : IServiceOptionRepository
 {
     // Đọc danh sách tùy chọn dịch vụ.
     public async Task<IReadOnlyList<ServiceOption>> ListAsync(

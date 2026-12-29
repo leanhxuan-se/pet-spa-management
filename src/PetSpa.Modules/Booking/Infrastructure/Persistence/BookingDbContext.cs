@@ -5,7 +5,7 @@ using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Infrastructure.Persistence;
 
-public class BookingDbContext : DbContext
+internal class BookingDbContext : DbContext
 {
     // Khởi tạo DbContext với cấu hình được cung cấp.
     public BookingDbContext(DbContextOptions<BookingDbContext> options) : base(options)

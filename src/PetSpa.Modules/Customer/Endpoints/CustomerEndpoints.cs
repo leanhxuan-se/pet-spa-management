@@ -14,7 +14,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Endpoints;
 
-public static class CustomerEndpoints
+internal static class CustomerEndpoints
 {
     // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho khách hàng.
     public static IEndpointRouteBuilder MapCustomerEndpoint(this IEndpointRouteBuilder app)

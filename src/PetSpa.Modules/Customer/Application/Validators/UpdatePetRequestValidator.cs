@@ -6,7 +6,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Validators;
 
-public sealed class UpdatePetRequestValidator : AbstractValidator<UpdatePetRequest>
+internal sealed class UpdatePetRequestValidator : AbstractValidator<UpdatePetRequest>
 {
     // Đăng ký các quy tắc kiểm tra từng trường của yêu cầu.
     public UpdatePetRequestValidator()

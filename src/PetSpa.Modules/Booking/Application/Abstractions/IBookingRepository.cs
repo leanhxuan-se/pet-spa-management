@@ -5,7 +5,7 @@ using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Application.Abstractions;
 
-public interface IBookingRepository
+internal interface IBookingRepository
 {
     // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct);

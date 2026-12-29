@@ -9,7 +9,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
-public class CategoryService(ICategoryRepository repository)
+internal class CategoryService(ICategoryRepository repository)
 {
     // Chuyển dữ liệu danh mục dịch vụ sang DTO cho tầng gọi.
     private static CategoryDto ToDto(Category category)

@@ -6,7 +6,7 @@ using PetSpa.Modules.Booking.Domain.Enums;
 
 namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Configurations;
 
-public class BookingDetailConfiguration: IEntityTypeConfiguration<BookingDetail>
+internal class BookingDetailConfiguration: IEntityTypeConfiguration<BookingDetail>
 {
     // Cấu hình bảng, cột và các ràng buộc cho chi tiết dịch vụ của lịch hẹn.
     public void Configure(EntityTypeBuilder<BookingDetail> builder)

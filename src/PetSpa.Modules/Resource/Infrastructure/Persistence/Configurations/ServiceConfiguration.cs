@@ -6,7 +6,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Configurations;
 
-public class ServiceConfiguration : IEntityTypeConfiguration<Service>
+internal class ServiceConfiguration : IEntityTypeConfiguration<Service>
 {
     // Cấu hình bảng, cột và các ràng buộc cho dịch vụ.
     public void Configure(EntityTypeBuilder<Service> builder)

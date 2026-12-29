@@ -14,7 +14,7 @@ using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Application.Services;
 
-public sealed class BookingService(
+internal sealed class BookingService(
     IBookingRepository repository, ICustomerModule customers, IResourceModule resources)
 {
     private const string BookingNotFound = "Không tìm thấy booking.";

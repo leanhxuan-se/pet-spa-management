@@ -5,7 +5,7 @@ using PetSpa.Modules.Billing.Domain.Entities;
 
 namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Configurations;
 
-public class InvoiceItemConfiguration
+internal class InvoiceItemConfiguration
     : IEntityTypeConfiguration<InvoiceItem>
 {
     // Cấu hình bảng, cột và các ràng buộc cho dòng chi tiết hóa đơn.

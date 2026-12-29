@@ -4,6 +4,6 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Endpoints.Responses;
 
-public record ServiceOptionResponse(
+internal record ServiceOptionResponse(
     long Id, long ServiceId, Species Species, decimal? MinWeight, decimal? MaxWeight,
     int DurationMinutes, decimal UnitPrice, ResourceStatus Status);

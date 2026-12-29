@@ -11,7 +11,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Booking.Endpoints;
 
-public static class BookingEndpoints
+internal static class BookingEndpoints
 {
     // Gắn các tuyến lịch hẹn và chính sách truy cập tương ứng.
     public static IEndpointRouteBuilder MapBookingEndpoints(this IEndpointRouteBuilder app)

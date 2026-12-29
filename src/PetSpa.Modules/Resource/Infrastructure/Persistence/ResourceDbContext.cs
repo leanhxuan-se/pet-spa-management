@@ -5,7 +5,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence;
 
-public class ResourceDbContext: DbContext
+internal class ResourceDbContext: DbContext
 {
     // Khởi tạo DbContext với cấu hình được cung cấp.
     public ResourceDbContext(DbContextOptions<ResourceDbContext> options) : base(options)

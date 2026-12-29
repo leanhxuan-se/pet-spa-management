@@ -6,7 +6,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Application.Abstractions;
 
-public interface ICustomerService
+internal interface ICustomerService
 {
     // Đọc danh sách khách hàng ACTIVE, có thể tìm theo tên hoặc số điện thoại.
     Task<Result<CursorPage<CustomerResponse>>> GetAsync(

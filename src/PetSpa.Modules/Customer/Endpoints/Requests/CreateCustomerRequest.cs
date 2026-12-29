@@ -4,7 +4,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests;
 
-public record CreateCustomerRequest(
+internal record CreateCustomerRequest(
     string FullName,
     string Phone,
     Gender? Gender = null,

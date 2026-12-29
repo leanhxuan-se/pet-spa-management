@@ -9,7 +9,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
-public class ServiceOptionService(IServiceOptionRepository repository, IServiceRepository services)
+internal class ServiceOptionService(IServiceOptionRepository repository, IServiceRepository services)
 {
     private const string OptionNotFound = "Không tìm thấy tùy chọn dịch vụ.";
 

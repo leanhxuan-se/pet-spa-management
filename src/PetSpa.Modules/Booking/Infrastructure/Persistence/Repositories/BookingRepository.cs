@@ -11,7 +11,7 @@ using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Repositories;
 
-public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
+internal sealed class BookingRepository(BookingDbContext db) : IBookingRepository
 {
     // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     public Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct)

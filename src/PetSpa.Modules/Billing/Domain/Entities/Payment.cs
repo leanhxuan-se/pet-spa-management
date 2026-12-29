@@ -3,7 +3,7 @@ using PetSpa.Modules.Billing.Domain.Enums;
 
 namespace PetSpa.Modules.Billing.Domain.Entities;
 
-public class Payment
+internal class Payment
 {
     public long Id { get; set; }
 

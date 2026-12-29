@@ -9,7 +9,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Services;
 
-public class ServiceCatalogService(IServiceRepository repository, ICategoryRepository categories)
+internal class ServiceCatalogService(IServiceRepository repository, ICategoryRepository categories)
 {
     private const string DuplicateName = "Tên dịch vụ đã tồn tại trong danh mục.";
 

@@ -5,7 +5,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Endpoints.Requests;
 
-public sealed record CreateServiceOptionRequest(
+internal sealed record CreateServiceOptionRequest(
     [property: JsonRequired] Species Species,
     decimal? MinWeight,
     decimal? MaxWeight,

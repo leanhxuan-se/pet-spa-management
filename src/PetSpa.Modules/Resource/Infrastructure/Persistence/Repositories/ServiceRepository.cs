@@ -8,7 +8,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
 
-public class ServiceRepository(ResourceDbContext db) : IServiceRepository
+internal class ServiceRepository(ResourceDbContext db) : IServiceRepository
 {
     // Đọc danh sách dịch vụ.
     public async Task<IReadOnlyList<Service>> ListAsync(

@@ -5,7 +5,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Requests;
 
-public record CreatePetRequest
+internal record CreatePetRequest
 {
     private string? specialNote;
 

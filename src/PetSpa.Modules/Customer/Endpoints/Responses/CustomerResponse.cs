@@ -4,7 +4,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Endpoints.Responses;
 
-public record CustomerResponse(
+internal record CustomerResponse(
      long Id,
      string FullName,
      Gender? Gender,

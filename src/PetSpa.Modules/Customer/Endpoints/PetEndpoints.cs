@@ -13,7 +13,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Endpoints;
 
-public static class PetEndpoints
+internal static class PetEndpoints
 {
     // Đăng ký các tuyến hồ sơ và ghi chú thú cưng theo quyền truy cập.
     public static IEndpointRouteBuilder MapPetEndpoint(this IEndpointRouteBuilder app)

@@ -5,7 +5,7 @@ using PetSpa.Modules.Billing.Domain.Entities;
 
 namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Configurations;
 
-public class InvoiceConfiguration
+internal class InvoiceConfiguration
     : IEntityTypeConfiguration<Invoice>
 {
     internal const string ActiveBookingIndex = "ux_invoice_active_booking";

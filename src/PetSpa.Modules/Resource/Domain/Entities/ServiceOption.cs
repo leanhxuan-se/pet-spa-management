@@ -6,7 +6,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Domain.Entities;
 
-public class ServiceOption
+internal class ServiceOption
 {
     public long Id { get; set; }
     public long ServiceId { get; set; }

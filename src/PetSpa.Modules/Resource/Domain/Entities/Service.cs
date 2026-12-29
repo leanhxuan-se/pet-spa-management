@@ -3,7 +3,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Domain.Entities;
 
-public class Service
+internal class Service
 {
     public long Id { get; set; }
     public long CategoryId { get; set; }

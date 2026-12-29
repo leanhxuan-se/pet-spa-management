@@ -3,5 +3,5 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Endpoints.Requests;
 
-public sealed record CreateServiceRequest(
+internal sealed record CreateServiceRequest(
     string ServiceName, string? Description = null, ResourceStatus Status = ResourceStatus.ACTIVE);

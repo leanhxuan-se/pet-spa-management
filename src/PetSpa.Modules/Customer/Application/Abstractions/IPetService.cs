@@ -5,7 +5,7 @@ using PetSpa.Modules.Customer.Endpoints.Requests;
 
 namespace PetSpa.Modules.Customer.Application.Abstractions;
 
-public interface IPetService
+internal interface IPetService
 {
     // Đọc thú cưng theo mã và trả kết quả tìm thấy.
     Task<Result<PetResponse>> GetByIdAsync(

@@ -4,7 +4,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Endpoints.Requests;
 
-public sealed record UpdateCategoryRequest
+internal sealed record UpdateCategoryRequest
 {
     public string? Name { get; init; }
     public ResourceStatus? Status { get; init; }
