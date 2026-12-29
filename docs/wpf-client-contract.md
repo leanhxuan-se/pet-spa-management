@@ -41,7 +41,7 @@ Mọi lỗi 4xx/5xx là `application/problem+json` (xem README, mục "Định d
 Server không dùng `Idempotency-Key` (D-26). Khi thử lại thu tiền (`POST /api/invoices/{id}/payments`) sau timeout, mất mạng hoặc 503:
 
 - Nhận 201: lần thu được ghi.
-- Nhận 409: hóa đơn đã `PAID`, nghĩa là lần gửi trước đã thành công. Tải lại `GET /api/invoices/{id}` để lấy khoản thu và in biên nhận.
+- Nhận 409: hóa đơn đã `PAID`, nghĩa là lần gửi trước đã thành công (kể cả khi hai lần gửi chồng lên nhau, D-28). Tải lại `GET /api/invoices/{id}` để lấy khoản thu và in biên nhận.
 - Nhắc việc (`POST /api/service-sessions/{id}/notifications`) gửi lại sẽ tạo thêm một thông báo. WPF khóa nút cho đến khi request trước xong.
 
 ## 5. Phân trang

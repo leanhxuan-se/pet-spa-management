@@ -50,7 +50,7 @@
 | BR-CUS-01 **[Đổi, D-03]** | Tạo khách cần họ tên và số điện thoại hợp lệ (chuẩn hóa trước khi so trùng). **Không** nhập mật khẩu khi tạo hồ sơ; tài khoản đăng nhập tạo qua BR-AUTH-07. Số trùng trả 409. | Customer + DB UNIQUE |
 | BR-CUS-02 | Email nếu có phải hợp lệ và không trùng; PATCH gửi `email: null` để xóa. | Validation + DB |
 | BR-CUS-03 | Khách mới ACTIVE. Chuyển ACTIVE/INACTIVE qua `PATCH /api/customers/{id}` (chỉ quầy); không xóa hồ sơ. Đổi trạng thái làm mới `access_stamp`. Đổi `phone` thì số đăng nhập đổi theo trong cùng giao dịch; số của tài khoản khác → 409 (D-17). | Customer |
-| BR-CUS-04 | Thú cưng tạo dưới `/api/customers/{customerId}/pets`; khách phải tồn tại và ACTIVE (khóa hồ sơ chủ khi ghi). Không đổi chủ của thú cưng. | Customer |
+| BR-CUS-04 | Thú cưng tạo dưới `/api/customers/{customerId}/pets`; khách phải tồn tại và ACTIVE. Không đổi chủ của thú cưng. | Customer |
 | BR-CUS-05 | Thú cưng cần `name`, `species` (DOG, CAT, CHICKEN, FISH, OTHER); weight/height > 0 nếu có; ngày sinh không ở tương lai. | Validator + DB CHECK |
 | BR-CUS-06 **[Đổi]** | Khách chỉ đọc và sửa hồ sơ của chính mình, **không** sửa `status`; chỉ đọc thú cưng của mình, không tạo/sửa thú cưng. Quầy (lễ tân, quản lý) xem, tạo, sửa khách và thú cưng. Quầy tìm khách ACTIVE bằng `GET /api/customers?keyword=` theo một phần tên hoặc số điện thoại (D-19). | Endpoint + policy |
 | BR-CUS-07 | Khách hoặc thú cưng INACTIVE không được dùng cho booking mới. | Customer contract |
@@ -229,10 +229,10 @@ stateDiagram-v2
 | BR-TX-01 | Thao tác một module dùng transaction cục bộ của DbContext module. |
 | BR-TX-02 **[Đổi, D-26]** | OPS-11: Booking contract chạy trong giao dịch của Operation; UNIQUE(booking_details_id); ghi phiên và mốc bàn giao chung một giao dịch; gửi lại đúng nhóm trả các phiên đã có. |
 | BR-TX-03 | BILL-01: unique partial index chặn hóa đơn trùng khi tạo đồng thời; bên thua trả hóa đơn đã có. |
-| BR-TX-04 **[Đổi, D-26]** | BILL-03: Payment và Invoice PAID cùng giao dịch PostgreSQL. |
+| BR-TX-04 **[Đổi, D-28]** | BILL-03: khóa hàng hóa đơn, kiểm tra UNPAID, rồi ghi Payment và Invoice PAID trong cùng giao dịch PostgreSQL. Hai lần thu cùng lúc: một lần 201, lần kia 409. |
 | BR-TX-05 | Giao dịch liên module ở OPS-11, OPS-13/18/20, OPS-14/15 (phân công + thông báo), BILL-03: lỗi ở một bước hoàn tác toàn bộ. |
 | BR-TX-06 | `updated_at` do ứng dụng cập nhật. |
-| BR-TX-07 **[Mới, D-26]** | PATCH booking chạy cả ba phần trong một giao dịch; sửa số điện thoại nhân viên đổi cả số đăng nhập ở Auth trong cùng giao dịch. Không dùng khóa advisory hay khóa hàng. |
+| BR-TX-07 **[Mới, D-28]** | PATCH booking chạy cả ba phần trong một giao dịch; sửa số điện thoại nhân viên đổi cả số đăng nhập ở Auth trong cùng giao dịch. Thao tác ghi có kiểm tra trước (hóa đơn, lịch, phiên, phòng, ca, phân công, admin cuối cùng) khóa hàng gốc bằng `SELECT … FOR UPDATE` rồi mới đọc; không dùng khóa advisory. |
 
 ## 12. Mã phản hồi lỗi
 

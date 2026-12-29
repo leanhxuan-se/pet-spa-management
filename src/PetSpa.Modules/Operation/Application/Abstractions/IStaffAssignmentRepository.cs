@@ -6,11 +6,11 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
     // Giao diện làm việc với bảng operation.staff_assignment và các điều kiện ràng buộc liên quan.
     internal interface IStaffAssignmentRepository
     {
-        // Lấy phiên dịch vụ kèm phòng và toàn bộ phân công (có tracking để thực hiện đổi/hủy phân công).
-        Task<ServiceSession?> GetSessionWithAssignmentsAsync(long serviceSessionId, CancellationToken ct);
+        // Khóa hàng phiên đến hết giao dịch rồi đọc phiên kèm phòng và toàn bộ phân công để đổi/hủy phân công (D-28).
+        Task<ServiceSession?> GetSessionForUpdateAsync(long serviceSessionId, CancellationToken ct);
 
-        // Lấy thông tin nhân viên theo Id để kiểm tra tồn tại và trạng thái ACTIVE (không tracking).
-        Task<Staff?> GetStaffByIdAsync(long staffId, CancellationToken ct);
+        // Khóa hàng nhân viên đến hết giao dịch rồi đọc hồ sơ, để kiểm tra trạng thái, ca làm và phân công (D-28).
+        Task<Staff?> GetStaffForUpdateAsync(long staffId, CancellationToken ct);
 
         // Kiểm tra nhân viên có ca làm SCHEDULED hoặc WORKING bao phủ trọn khoảng giờ dự kiến của phiên.
         Task<bool> HasCoveringShiftAsync(long staffId, DateOnly shiftDate, TimeOnly startTime, TimeOnly endTime, CancellationToken ct);

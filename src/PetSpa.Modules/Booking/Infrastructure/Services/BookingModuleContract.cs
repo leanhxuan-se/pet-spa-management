@@ -210,13 +210,13 @@ internal sealed class BookingModuleContract(
         await using var db = new BookingDbContext(options);
         await using var enlisted = await db.Database.UseTransactionAsync(transaction, ct);
 
-        // 3. Tìm mã lịch rồi tải lịch hẹn (có theo dõi thay đổi để lưu được).
+        // 3. Tìm mã lịch rồi khóa và tải lịch hẹn; khóa được giữ đến khi module gọi kết thúc giao dịch.
         var repository = new BookingRepository(db);
         var bookingId = await findBookingId(db);
         if (bookingId is null)
             return BookingContractResult<T>.NotFound();
 
-        var booking = await repository.GetTrackedAsync(bookingId.Value, ct);
+        var booking = await repository.GetForUpdateAsync(bookingId.Value, ct);
         if (booking is null)
             return BookingContractResult<T>.NotFound();
 

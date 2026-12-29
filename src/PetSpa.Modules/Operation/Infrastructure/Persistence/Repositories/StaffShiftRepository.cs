@@ -70,9 +70,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     x.CreatedAt,
                     x.UpdatedAt));
 
-        // Đọc mã, tên và trạng thái nhân viên phục vụ kiểm tra ca làm.
-        public async Task<StaffShiftStaffInfo?> GetStaffInfoAsync(long staffId, CancellationToken ct)
+        // Khóa nhân viên rồi đọc mã, tên và trạng thái phục vụ kiểm tra ca làm.
+        public async Task<StaffShiftStaffInfo?> GetStaffForUpdateAsync(long staffId, CancellationToken ct)
         {
+            await db.LockStaffAsync([staffId], ct);
             return await db.Staffs
                 .AsNoTracking()
                 .Where(s => s.Id == staffId)
@@ -101,15 +102,15 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                     ct);
         }
 
-        // Đọc ca làm của nhân viên theo mã và trả kết quả tìm thấy.
-        public async Task<StaffShift?> GetByIdAsync(long id, CancellationToken ct)
+        // Khóa nhân viên của ca rồi đọc ca kèm thông tin nhân viên. Khóa nhân viên (không khóa ca) vì
+        // việc xếp ca và phân công của một người đều kiểm tra lẫn nhau; ca không bao giờ đổi sang người khác.
+        public async Task<StaffShift?> GetForUpdateAsync(long id, CancellationToken ct)
         {
-            return await db.StaffShifts.FirstOrDefaultAsync(x => x.Id == id, ct);
-        }
+            var staffId = await db.StaffShifts.Where(x => x.Id == id).Select(x => (long?)x.StaffId).SingleOrDefaultAsync(ct);
+            if (staffId is null)
+                return null;
 
-        // Đọc ca làm theo mã kèm thông tin nhân viên.
-        public async Task<StaffShift?> GetByIdWithStaffAsync(long id, CancellationToken ct)
-        {
+            await db.LockStaffAsync([staffId.Value], ct);
             return await db.StaffShifts
                 .Include(x => x.Staff)
                 .FirstOrDefaultAsync(x => x.Id == id, ct);

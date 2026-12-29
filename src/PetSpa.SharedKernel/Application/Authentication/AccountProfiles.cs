@@ -27,7 +27,8 @@ public interface IStaffAccountGuard
     // Kiểm tra người gọi còn quyền quản lý tài khoản nhân viên.
     Task<bool> CanActAsync(ClaimsPrincipal actor, CancellationToken ct);
     // Kiểm tra có thể vô hiệu hóa quản trị viên mà vẫn giữ quyền quản trị.
-    Task<bool> CanDeactivateAdminAsync(long staffId, CancellationToken ct);
+    // Khóa tài khoản của các admin trong giao dịch của bên gọi, nên hai admin không vô hiệu hóa lẫn nhau cùng lúc (D-28).
+    Task<bool> CanDeactivateAdminAsync(long staffId, DbTransaction transaction, CancellationToken ct);
 }
 
 // Giữ số đăng nhập khớp số điện thoại hồ sơ. Bên gọi truyền giao dịch đang sửa hồ sơ và chịu trách nhiệm commit;

@@ -379,7 +379,7 @@ public sealed class BookingService(
             return await SaveAsync(booking, now, token);
         }, ct);
 
-    // Kiểm tra quyền, mở giao dịch, đọc lịch hẹn rồi gọi hàm `update` để sửa lịch đó.
+    // Kiểm tra quyền, mở giao dịch, khóa và đọc lịch hẹn rồi gọi hàm `update` để sửa lịch đó.
     private Task<BookingResult<BookingDto>> UpdateInTransactionAsync(
         long id, BookingActor actor, Func<BookingEntity, CancellationToken, Task<BookingResult<BookingDto>>> update,
         CancellationToken ct)
@@ -389,7 +389,7 @@ public sealed class BookingService(
 
         return repository.InTransactionAsync(async token =>
         {
-            var booking = await repository.GetTrackedAsync(id, token);
+            var booking = await repository.GetForUpdateAsync(id, token);
             if (booking is null)
                 return BookingResult<BookingDto>.NotFound();
             return await update(booking, token);

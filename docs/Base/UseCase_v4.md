@@ -342,7 +342,7 @@ Mỗi mục ghi: người tham gia · luồng chính · API · quy tắc liên q
 
 ### CUS-04 Thêm thú cưng cho khách
 - **Người tham gia:** Quầy.
-- **Luồng:** Chọn khách ACTIVE → nhập tên, loài, cân nặng… → Customer khóa hồ sơ chủ, kiểm tra ACTIVE rồi lưu. `specialNote` do lễ tân hoặc quản lý ghi (D-22).
+- **Luồng:** Chọn khách ACTIVE → nhập tên, loài, cân nặng… → Customer kiểm tra hồ sơ chủ còn ACTIVE rồi lưu. `specialNote` do lễ tân hoặc quản lý ghi (D-22).
 - **API:** `POST /api/customers/{customerId}/pets`
 - **Quy tắc:** BR-CUS-04, 05, 08.
 

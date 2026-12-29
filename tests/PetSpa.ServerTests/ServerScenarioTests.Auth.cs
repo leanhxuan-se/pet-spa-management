@@ -46,9 +46,13 @@ public sealed partial class ServerScenarioTests
         await TestDatabaseOutageAsync(S.Manager);
         await ExpectAsync(Patch, $"/api/auth/staff-accounts/{S.AdminId}", Conflict, S.Admin, new { isEnabled = false });
         var accountGuard = Integrations.GetRequiredService<IStaffAccountGuard>();
-        Require(!await accountGuard.CanDeactivateAdminAsync(S.AdminId, server.Token) &&
-            await accountGuard.CanDeactivateAdminAsync(S.StaffId, server.Token),
-            "The Auth guard combines persisted accounts with Operation roles and protects the last enabled administrator.");
+        await using (var guardConnection = await server.OpenConnectionAsync())
+        {
+            await using var guardTransaction = await guardConnection.BeginTransactionAsync(server.Token);
+            Require(!await accountGuard.CanDeactivateAdminAsync(S.AdminId, guardTransaction, server.Token) &&
+                await accountGuard.CanDeactivateAdminAsync(S.StaffId, guardTransaction, server.Token),
+                "The Auth guard combines persisted accounts with Operation roles and protects the last enabled administrator.");
+        }
         Console.WriteLine("PASS Integration Auth: enabled account and staff profile guard.");
         Console.WriteLine("PASS API Auth: login response, malformed input, and last-admin protection.");
     });

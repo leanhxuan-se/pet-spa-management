@@ -55,8 +55,9 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
         // Cập nhật phòng trong một giao dịch và kiểm tra các phiên còn sử dụng phòng.
         public async Task<Result<RoomResponse>> UpdateAsync(long id, UpdateRoomRequest request, CancellationToken ct)
         {
-            // Mở giao dịch và đọc phòng cần cập nhật.
+            // Mở giao dịch, khóa phòng (D-28) rồi đọc phòng cần cập nhật.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.LockRoomAsync(id, ct);
             var room = await db.Rooms.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (room is null)
                 return Result<RoomResponse>.NotFound("Không tìm thấy phòng.");

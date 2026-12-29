@@ -1,7 +1,9 @@
 // Xử lý cấp mã kích hoạt cho khách hàng và quản lý tài khoản đăng nhập.
+using System.Data.Common;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using PetSpa.Modules.Auth.Infrastructure.Persistence;
@@ -211,7 +213,7 @@ internal sealed class AccountService(
 
         // 4. Tắt tài khoản admin: phải còn ít nhất một admin khác đăng nhập được.
         var disablingActiveAdmin = isEnabled == false && profile.Role == AccountRoles.Admin && profile.IsActive;
-        if (disablingActiveAdmin && !await CanDeactivateAdminAsync(staffId, ct))
+        if (disablingActiveAdmin && !await CanDeactivateAdminAsync(staffId, transaction.GetDbTransaction(), ct))
             return AccountChangeStatus.Conflict;
 
         // 5. Áp dụng thay đổi.
@@ -244,21 +246,37 @@ internal sealed class AccountService(
     }
 
     // Trả true nếu được phép vô hiệu hóa tài khoản admin `staffId` mà hệ thống vẫn còn admin đăng nhập được.
-    public async Task<bool> CanDeactivateAdminAsync(long staffId, CancellationToken ct)
+    public async Task<bool> CanDeactivateAdminAsync(long staffId, DbTransaction transaction, CancellationToken ct)
     {
-        // 1. "Admin đăng nhập được" = hồ sơ admin đang hoạt động + tài khoản đang bật + không bị khóa tạm.
+        // 1. Khóa tài khoản của mọi admin đang hoạt động trong giao dịch của bên gọi (D-28). Yêu cầu vô hiệu hóa
+        //    admin khác phải chờ ở đây, nên các bước sau đọc được kết quả của yêu cầu đến trước.
+        await LockAccountsAsync(await staff.GetActiveAdminIdsAsync(ct), transaction, ct);
+
+        // 2. "Admin đăng nhập được" = hồ sơ admin đang hoạt động + tài khoản đang bật + không bị khóa tạm.
         var now = DateTimeOffset.UtcNow;
         var activeAdmins = await staff.GetActiveAdminIdsAsync(ct);
         var enabledAdmins = db.Accounts.Where(x => x.StaffId.HasValue && activeAdmins.Contains(x.StaffId.Value)
             && x.IsEnabled && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now));
 
-        // 2. Người bị vô hiệu hóa vốn không đăng nhập được thì không làm giảm số admin: cho phép.
+        // 3. Người bị vô hiệu hóa vốn không đăng nhập được thì không làm giảm số admin: cho phép.
         var targetCanLogIn = await enabledAdmins.AnyAsync(x => x.StaffId == staffId, ct);
         if (!targetCanLogIn)
             return true;
 
-        // 3. Ngược lại, chỉ cho phép khi còn admin khác đăng nhập được.
+        // 4. Ngược lại, chỉ cho phép khi còn admin khác đăng nhập được.
         return await enabledAdmins.AnyAsync(x => x.StaffId != staffId, ct);
+    }
+
+    // Khóa hàng tài khoản của các nhân viên theo mã tăng dần, giữ đến khi giao dịch của bên gọi kết thúc.
+    private static async Task LockAccountsAsync(long[] staffIds, DbTransaction transaction, CancellationToken ct)
+    {
+        if (transaction is not NpgsqlTransaction { Connection: NpgsqlConnection connection } active)
+            throw new ArgumentException("An active PostgreSQL transaction is required.", nameof(transaction));
+
+        await using var command = new NpgsqlCommand(
+            "SELECT id FROM petspa_auth.accounts WHERE staff_id = ANY($1) ORDER BY id FOR UPDATE", connection, active);
+        command.Parameters.Add(new NpgsqlParameter { Value = staffIds });
+        await command.ExecuteNonQueryAsync(ct);
     }
 
     // Kiểm tra lại quyền quản lý tài khoản: vai trò trong token và phiên đăng nhập còn hợp lệ.

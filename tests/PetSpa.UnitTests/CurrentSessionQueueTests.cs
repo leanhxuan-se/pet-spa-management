@@ -227,11 +227,12 @@ public sealed class CurrentSessionQueueTests
         public Task<bool> HasSessionsForDetailsAsync(long[] bookingDetailIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasRunningRoomSessionAsync(long roomId, CancellationToken ct) => throw new NotSupportedException();
         public void AddRange(IReadOnlyCollection<ServiceSession> sessions) => throw new NotSupportedException();
-        public Task<ServiceSession?> GetByIdWithDetailsAsync(long id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ServiceSession?> GetForUpdateAsync(long id, CancellationToken ct) => throw new NotSupportedException();
         public Task<ServiceSession?> GetByIdReadOnlyAsync(long id, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(
             long staffId, PersonalDateWindow window, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Room?> GetRoomByIdAsync(long roomId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Room?> GetRoomForUpdateAsync(long roomId, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockStaffAsync(IReadOnlyCollection<long> staffIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasOverlappingRoomSessionAsync(long roomId, DateTime startUtc, DateTime endUtc,
             long excludeSessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<long>> GetStaffIdsWithCoveringShiftAsync(IReadOnlyCollection<long> staffIds,

@@ -53,9 +53,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
         // Đưa nhóm phiên dịch vụ mới vào danh sách chờ lưu.
         public void AddRange(IReadOnlyCollection<ServiceSession> sessions) => db.ServiceSessions.AddRange(sessions);
 
-        // Đọc phiên kèm phòng và toàn bộ phân công (kèm thông tin nhân viên) có tracking để cập nhật hoặc bắt đầu phiên.
-        public async Task<ServiceSession?> GetByIdWithDetailsAsync(long id, CancellationToken ct)
+        // Khóa phiên rồi đọc kèm phòng và toàn bộ phân công (kèm thông tin nhân viên) để cập nhật hoặc bắt đầu phiên.
+        public async Task<ServiceSession?> GetForUpdateAsync(long id, CancellationToken ct)
         {
+            await db.LockSessionAsync(id, ct);
             return await db.ServiceSessions
                 .Include(s => s.Room)
                 .Include(s => s.StaffAssignments)
@@ -105,9 +106,14 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .ToListAsync(ct);
         }
 
-        // Lấy thông tin phòng theo Id (không tracking).
-        public async Task<Room?> GetRoomByIdAsync(long roomId, CancellationToken ct)
+        // Khóa các nhân viên theo mã tăng dần.
+        public Task LockStaffAsync(IReadOnlyCollection<long> staffIds, CancellationToken ct)
+            => db.LockStaffAsync(staffIds.ToArray(), ct);
+
+        // Khóa phòng rồi đọc thông tin phòng (không tracking).
+        public async Task<Room?> GetRoomForUpdateAsync(long roomId, CancellationToken ct)
         {
+            await db.LockRoomAsync(roomId, ct);
             return await db.Rooms
                 .AsNoTracking()
                 .FirstOrDefaultAsync(r => r.Id == roomId, ct);

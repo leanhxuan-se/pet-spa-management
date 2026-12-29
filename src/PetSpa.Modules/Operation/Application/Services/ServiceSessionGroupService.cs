@@ -83,12 +83,12 @@ internal sealed class ServiceSessionGroupService(
         if (await sessions.HasSessionsForDetailsAsync(detailIds.ToArray(), ct))
             return Result<ServiceSessionGroupResponse>.Conflict("Đã có phiên cho dòng dịch vụ. Cần đối chiếu dữ liệu bàn giao.");
 
-        // 7. Kiểm tra từng phòng: phòng khả dụng, các phiên trong nhóm không chồng giờ nhau
+        // 7. Khóa và kiểm tra từng phòng (theo mã tăng dần): phòng khả dụng, các phiên trong nhóm không chồng giờ nhau
         //    và không chồng giờ với phiên đã có trong DB.
         var roomNames = new Dictionary<long, string>();
-        foreach (var roomPlan in group.GroupBy(session => session.RoomId))
+        foreach (var roomPlan in group.GroupBy(session => session.RoomId).OrderBy(plan => plan.Key))
         {
-            var room = await sessions.GetRoomByIdAsync(roomPlan.Key, ct);
+            var room = await sessions.GetRoomForUpdateAsync(roomPlan.Key, ct);
             if (room is null || room.Status != RoomStatus.AVAILABLE)
                 return Result<ServiceSessionGroupResponse>.Conflict($"Phòng {roomPlan.Key} không khả dụng.");
             roomNames.Add(room.Id, room.RoomName);

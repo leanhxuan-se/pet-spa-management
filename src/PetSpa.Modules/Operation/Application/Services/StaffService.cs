@@ -162,7 +162,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (!await accountGuard.CanActAsync(actor, ct))
                 return Result<StaffResponse>.Forbidden("Không còn quyền thay đổi hồ sơ nhân viên.");
 
-            // 3. Đọc hồ sơ đích; người thao tác phải quản lý được vai trò hiện tại của người đó.
+            // 3. Khóa và đọc hồ sơ đích (D-28); người thao tác phải quản lý được vai trò hiện tại của người đó.
+            await db.LockStaffAsync([id], ct);
             var staff = await staffRepository.GetByIdAsync(id, ct);
             if (staff is null)
                 return Result<StaffResponse>.NotFound("Không tìm thấy nhân viên với ID đã cho!");
@@ -172,7 +173,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             // 4. Admin đang hoạt động bị vô hiệu hóa hoặc bị hạ vai trò: phải còn admin khác đăng nhập được.
             var isActiveAdmin = staff.Role == StaffRole.ADMIN && staff.Status == StaffStatus.ACTIVE;
             var losesAdminAccess = status == StaffStatus.INACTIVE || (role.HasValue && role.Value != StaffRole.ADMIN);
-            if (isActiveAdmin && losesAdminAccess && !await accountGuard.CanDeactivateAdminAsync(id, ct))
+            if (isActiveAdmin && losesAdminAccess
+                && !await accountGuard.CanDeactivateAdminAsync(id, transaction.GetDbTransaction(), ct))
                 return Result<StaffResponse>.Conflict("Cần giữ ít nhất một tài khoản admin có thể đăng nhập.");
 
             // 5. D-13: không vô hiệu hóa nhân viên còn phân công hoặc ca làm chưa xong.

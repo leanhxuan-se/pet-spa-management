@@ -138,9 +138,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (errors.Count > 0)
                 return Result<StaffShiftResponse>.ValidationFailed(errors);
 
-            // 3. Mở giao dịch; chỉ lập ca cho nhân viên đang hoạt động có vai trò STAFF (người thực hiện dịch vụ).
+            // 3. Mở giao dịch và khóa nhân viên; chỉ lập ca cho nhân viên đang hoạt động có vai trò STAFF (người thực hiện dịch vụ).
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
-            var staffInfo = await staffShiftRepository.GetStaffInfoAsync(request.StaffId, ct);
+            var staffInfo = await staffShiftRepository.GetStaffForUpdateAsync(request.StaffId, ct);
             if (staffInfo is null)
                 return Result<StaffShiftResponse>.NotFound("Không tìm thấy nhân viên.");
 
@@ -236,9 +236,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (request is null)
                 return Result<StaffShiftResponse>.BadRequest("message", "Dữ liệu điều chỉnh ca làm không được để trống.");
 
-            // 2. Mở giao dịch và đọc ca.
+            // 2. Mở giao dịch, khóa nhân viên của ca và đọc ca.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
-            var shift = await staffShiftRepository.GetByIdWithStaffAsync(id, ct);
+            var shift = await staffShiftRepository.GetForUpdateAsync(id, ct);
             if (shift is null)
                 return Result<StaffShiftResponse>.NotFound("Không tìm thấy ca làm.");
 
@@ -320,9 +320,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (id <= 0)
                 return Result<bool>.BadRequest("id", "Mã ca làm phải lớn hơn 0.");
 
-            // 2. Mở giao dịch và đọc ca.
+            // 2. Mở giao dịch, khóa nhân viên của ca và đọc ca.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
-            var shift = await staffShiftRepository.GetByIdAsync(id, ct);
+            var shift = await staffShiftRepository.GetForUpdateAsync(id, ct);
             if (shift is null)
                 return Result<bool>.NotFound("Không tìm thấy ca làm.");
 
@@ -376,7 +376,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             // 2. Mở giao dịch, đọc ca và kiểm tra người thao tác có quyền ghi nhận cho ca này.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
-            var shift = await staffShiftRepository.GetByIdWithStaffAsync(id, ct);
+            var shift = await staffShiftRepository.GetForUpdateAsync(id, ct);
             if (shift is null)
                 return Result<StaffShiftResponse>.NotFound("Không tìm thấy ca làm.");
 
@@ -419,7 +419,7 @@ namespace PetSpa.Modules.Operation.Application.Services
 
             // 2. Mở giao dịch, đọc ca và kiểm tra quyền ghi nhận kết thúc.
             await using var transaction = await staffShiftRepository.BeginWriteAsync(ct);
-            var shift = await staffShiftRepository.GetByIdWithStaffAsync(id, ct);
+            var shift = await staffShiftRepository.GetForUpdateAsync(id, ct);
             if (shift is null)
                 return Result<StaffShiftResponse>.NotFound("Không tìm thấy ca làm.");
 

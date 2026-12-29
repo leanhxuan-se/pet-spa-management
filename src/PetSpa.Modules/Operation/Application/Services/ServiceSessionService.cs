@@ -107,9 +107,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (request is null)
                 return Result<ServiceSessionResponse>.BadRequest("message", "Dữ liệu cập nhật phiên dịch vụ không được để trống.");
 
-            // 2. Mở giao dịch và đọc phiên kèm phòng, phân công.
+            // 2. Mở giao dịch, khóa và đọc phiên kèm phòng, phân công.
             await using var transaction = await serviceSessionRepository.BeginWriteAsync(ct);
-            var session = await serviceSessionRepository.GetByIdWithDetailsAsync(id, ct);
+            var session = await serviceSessionRepository.GetForUpdateAsync(id, ct);
             if (session is null)
                 return Result<ServiceSessionResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
@@ -140,8 +140,8 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (session.Status != ServiceSessionStatus.WAITING)
                 return Result<ServiceSessionResponse>.Conflict($"Chỉ có thể điều chỉnh phiên đang ở trạng thái WAITING (trạng thái hiện tại: {session.Status}).");
 
-            // 5. Kiểm tra phòng đích tồn tại, khả dụng và không bị trùng phiên khác.
-            var room = await serviceSessionRepository.GetRoomByIdAsync(roomId, ct);
+            // 5. Khóa phòng đích rồi kiểm tra tồn tại, khả dụng và không bị trùng phiên khác.
+            var room = await serviceSessionRepository.GetRoomForUpdateAsync(roomId, ct);
             if (room is null)
                 return Result<ServiceSessionResponse>.Conflict("Phòng đích không tồn tại.");
 
@@ -157,7 +157,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (hasRoomConflict)
                 return Result<ServiceSessionResponse>.Conflict($"Phòng '{room.RoomName}' đã có phiên dịch vụ khác trùng khung giờ.");
 
-            // 6. Nhân viên đang được giao vẫn phải làm được phiên ở khung giờ mới.
+            // 6. Nhân viên đang được giao vẫn phải làm được phiên ở khung giờ mới; khóa họ trước khi kiểm tra.
             var assignedStaff = session.StaffAssignments
                 .Where(sa => sa.RevokedAt == null)
                 .Select(sa => sa.Staff)
@@ -167,6 +167,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             var assignedStaffIds = assignedStaff.Select(st => st.Id).ToArray();
             if (assignedStaff.Count > 0)
             {
+                await serviceSessionRepository.LockStaffAsync(assignedStaffIds, ct);
                 var staffError = await CheckAssignedStaffAsync(session.Id, assignedStaff, startUtc, endUtc, ct);
                 if (staffError is not null)
                     return Result<ServiceSessionResponse>.Conflict(staffError);
@@ -249,9 +250,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (string.IsNullOrEmpty(reason) || reason.Length > 500)
                 return Result<ServiceSessionResponse>.BadRequest("reason", "Lý do sự cố phải có từ 1 đến 500 ký tự.");
 
-            // 3. Mở giao dịch và đọc phiên.
+            // 3. Mở giao dịch, khóa và đọc phiên.
             await using var transaction = await serviceSessionRepository.BeginWriteAsync(ct);
-            var session = await serviceSessionRepository.GetByIdWithDetailsAsync(id, ct);
+            var session = await serviceSessionRepository.GetForUpdateAsync(id, ct);
             if (session is null)
                 return Result<ServiceSessionResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
@@ -299,9 +300,9 @@ namespace PetSpa.Modules.Operation.Application.Services
             if (id <= 0)
                 return Result<ServiceSessionResponse>.BadRequest("id", "Mã phiên dịch vụ phải lớn hơn 0.");
 
-            // 2. Mở giao dịch, đọc phiên và kiểm tra người gọi đang được giao phiên này.
+            // 2. Mở giao dịch, khóa và đọc phiên, rồi kiểm tra người gọi đang được giao phiên này.
             await using var transaction = await serviceSessionRepository.BeginWriteAsync(ct);
-            var session = await serviceSessionRepository.GetByIdWithDetailsAsync(id, ct);
+            var session = await serviceSessionRepository.GetForUpdateAsync(id, ct);
             if (session is null)
                 return Result<ServiceSessionResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
@@ -318,10 +319,11 @@ namespace PetSpa.Modules.Operation.Application.Services
             // 4. Chuyển trạng thái nếu chưa chuyển.
             if (session.Status != target)
             {
-                // 4a. Bắt đầu phiên thì phòng phải khả dụng và không có phiên khác đang chạy trong phòng.
+                // 4a. Bắt đầu phiên thì khóa phòng; phòng phải khả dụng và không có phiên khác đang chạy.
                 if (target == ServiceSessionStatus.IN_PROGRESS)
                 {
-                    var roomAvailable = session.Room?.Status == RoomStatus.AVAILABLE;
+                    var room = await serviceSessionRepository.GetRoomForUpdateAsync(session.RoomId, ct);
+                    var roomAvailable = room?.Status == RoomStatus.AVAILABLE;
                     if (!roomAvailable || await serviceSessionRepository.HasRunningRoomSessionAsync(session.RoomId, ct))
                         return Result<ServiceSessionResponse>.Conflict("Phòng chưa khả dụng để bắt đầu phiên.");
                 }

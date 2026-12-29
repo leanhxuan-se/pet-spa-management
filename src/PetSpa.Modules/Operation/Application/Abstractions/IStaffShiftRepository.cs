@@ -26,8 +26,8 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
             int limit,
             CancellationToken ct);
 
-        // Đọc mã, tên và trạng thái nhân viên phục vụ kiểm tra ca làm.
-        Task<StaffShiftStaffInfo?> GetStaffInfoAsync(long staffId, CancellationToken ct);
+        // Khóa hàng nhân viên đến hết giao dịch rồi đọc mã, tên và trạng thái, để kiểm tra ca trùng (D-28).
+        Task<StaffShiftStaffInfo?> GetStaffForUpdateAsync(long staffId, CancellationToken ct);
 
         // Kiểm tra ca còn hiệu lực của nhân viên có giao với khung giờ yêu cầu.
         Task<bool> HasOverlappingShiftAsync(
@@ -38,11 +38,8 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
             long? excludeShiftId,
             CancellationToken ct);
 
-        // Đọc ca làm của nhân viên theo mã và trả kết quả tìm thấy.
-        Task<StaffShift?> GetByIdAsync(long id, CancellationToken ct);
-
-        // Đọc ca làm theo mã kèm thông tin nhân viên.
-        Task<StaffShift?> GetByIdWithStaffAsync(long id, CancellationToken ct);
+        // Khóa hàng nhân viên của ca đến hết giao dịch rồi đọc ca kèm thông tin nhân viên để cập nhật (D-28).
+        Task<StaffShift?> GetForUpdateAsync(long id, CancellationToken ct);
 
         // Tìm các phiên đã phân công từng được ca cũ bao phủ nhưng sẽ nằm ngoài ca mới.
         Task<IReadOnlyList<long>> GetConflictingSessionIdsForShiftUpdateAsync(

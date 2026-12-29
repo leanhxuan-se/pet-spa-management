@@ -37,7 +37,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return await assignmentRepository.ExecuteInTransactionAsync(async token =>
             {
                 // 3. Tìm phiên dịch vụ.
-                var session = await assignmentRepository.GetSessionWithAssignmentsAsync(serviceSessionId, token);
+                var session = await assignmentRepository.GetSessionForUpdateAsync(serviceSessionId, token);
                 if (session is null)
                     return Result<StaffAssignmentResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
@@ -105,7 +105,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return await assignmentRepository.ExecuteInTransactionAsync(async token =>
             {
                 // 3. Tìm phiên dịch vụ và phân công thuộc đúng phiên đó.
-                var session = await assignmentRepository.GetSessionWithAssignmentsAsync(serviceSessionId, token);
+                var session = await assignmentRepository.GetSessionForUpdateAsync(serviceSessionId, token);
                 if (session is null)
                     return Result<StaffAssignmentResponse>.NotFound("Không tìm thấy phiên dịch vụ.");
 
@@ -189,7 +189,7 @@ namespace PetSpa.Modules.Operation.Application.Services
             return await assignmentRepository.ExecuteInTransactionAsync(async token =>
             {
                 // 3. Kiểm tra phiên và phân công thuộc đúng phiên đó.
-                var session = await assignmentRepository.GetSessionWithAssignmentsAsync(serviceSessionId, token);
+                var session = await assignmentRepository.GetSessionForUpdateAsync(serviceSessionId, token);
                 if (session is null)
                     return Result<bool>.NotFound("Không tìm thấy phiên dịch vụ.");
 
@@ -236,8 +236,8 @@ namespace PetSpa.Modules.Operation.Application.Services
                     "Khung giờ dự kiến của phiên dịch vụ không hợp lệ."));
             }
 
-            // 2. Xác minh nhân viên tồn tại và còn hoạt động.
-            var staff = await assignmentRepository.GetStaffByIdAsync(staffId, ct);
+            // 2. Khóa nhân viên rồi xác minh nhân viên tồn tại và còn hoạt động.
+            var staff = await assignmentRepository.GetStaffForUpdateAsync(staffId, ct);
             if (staff is null)
             {
                 return (null, Result<StaffAssignmentResponse>.Conflict(

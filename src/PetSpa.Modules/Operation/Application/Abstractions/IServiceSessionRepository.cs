@@ -24,8 +24,8 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
         // Đưa nhóm phiên dịch vụ mới vào danh sách chờ lưu.
         void AddRange(IReadOnlyCollection<ServiceSession> sessions);
 
-        // Lấy phiên dịch vụ theo Id kèm phòng và danh sách phân công (có tracking để cập nhật).
-        Task<ServiceSession?> GetByIdWithDetailsAsync(long id, CancellationToken ct);
+        // Khóa hàng phiên đến hết giao dịch rồi đọc phiên kèm phòng và danh sách phân công để cập nhật (D-28).
+        Task<ServiceSession?> GetForUpdateAsync(long id, CancellationToken ct);
 
         // Đọc chi tiết phiên dịch vụ theo Id kèm phòng và phân công (không tracking phục vụ xem chi tiết).
         Task<ServiceSession?> GetByIdReadOnlyAsync(long id, CancellationToken ct);
@@ -33,8 +33,12 @@ namespace PetSpa.Modules.Operation.Application.Abstractions
         // Lấy phiên có phân công còn hiệu lực của nhân viên: mọi phiên chưa xong, phiên hoàn tất hoặc dừng vì sự cố trong khoảng ngày.
         Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(long staffId, PersonalDateWindow window, CancellationToken ct);
 
-        // Lấy thông tin phòng theo Id để kiểm tra khả dụng khi điều chỉnh phiên.
-        Task<Room?> GetRoomByIdAsync(long roomId, CancellationToken ct);
+        // Khóa hàng phòng đến hết giao dịch rồi đọc phòng, để không phiên nào khác chiếm phòng trong lúc kiểm tra (D-28).
+        // Cần nhiều phòng thì gọi theo mã phòng tăng dần.
+        Task<Room?> GetRoomForUpdateAsync(long roomId, CancellationToken ct);
+
+        // Khóa hàng các nhân viên đến hết giao dịch trước khi kiểm tra ca làm và phân công của họ (D-28).
+        Task LockStaffAsync(IReadOnlyCollection<long> staffIds, CancellationToken ct);
 
         // Kiểm tra phòng đích có trùng lịch với phiên hiệu lực khác ngoài excludeSessionId hay không.
         Task<bool> HasOverlappingRoomSessionAsync(long roomId, DateTime startUtc, DateTime endUtc, long excludeSessionId, CancellationToken ct);

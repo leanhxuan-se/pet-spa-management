@@ -9,9 +9,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
     // Repository quản lý phân công nhân viên, kiểm tra ca làm/trùng lịch và điều phối transaction.
     internal class StaffAssignmentRepository(OperationDbContext db) : IStaffAssignmentRepository
     {
-        // Đọc phiên dịch vụ kèm thông tin phòng và danh sách phân công (kèm nhân viên) để phục vụ kiểm tra và cập nhật.
-        public async Task<ServiceSession?> GetSessionWithAssignmentsAsync(long serviceSessionId, CancellationToken ct)
+        // Khóa phiên rồi đọc kèm thông tin phòng và danh sách phân công (kèm nhân viên) để kiểm tra và cập nhật.
+        public async Task<ServiceSession?> GetSessionForUpdateAsync(long serviceSessionId, CancellationToken ct)
         {
+            await db.LockSessionAsync(serviceSessionId, ct);
             return await db.ServiceSessions
                 .Include(s => s.Room)
                 .Include(s => s.StaffAssignments)
@@ -19,9 +20,10 @@ namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(s => s.Id == serviceSessionId, ct);
         }
 
-        // Lấy hồ sơ nhân viên (không tracking) để kiểm tra tồn tại và trạng thái hoạt động.
-        public async Task<Staff?> GetStaffByIdAsync(long staffId, CancellationToken ct)
+        // Khóa nhân viên rồi đọc hồ sơ (không tracking) để kiểm tra tồn tại và trạng thái hoạt động.
+        public async Task<Staff?> GetStaffForUpdateAsync(long staffId, CancellationToken ct)
         {
+            await db.LockStaffAsync([staffId], ct);
             return await db.Staffs
                 .AsNoTracking()
                 .FirstOrDefaultAsync(st => st.Id == staffId, ct);
