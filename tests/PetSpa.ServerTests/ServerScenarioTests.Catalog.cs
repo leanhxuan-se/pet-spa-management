@@ -1,3 +1,4 @@
+using System.Text.Json;
 using PetSpa.Modules.Resource.Contracts;
 using static System.Net.Http.HttpMethod;
 using static System.Net.HttpStatusCode;
@@ -54,8 +55,9 @@ public sealed partial class ServerScenarioTests
         await ExpectAsync(Post, suggestions, BadRequest, S.Customer, new { species = "DOG" });
         var noMatch = await ExpectAsync(Post, suggestions, OK, S.Customer, new { description = "Cá cần làm sạch hồ", species = "FISH" });
         Require(noMatch.GetProperty("items").GetArrayLength() == 0, "No bookable option gives an empty suggestion list.");
-        var unavailable = await ExpectAsync(Post, suggestions, ServiceUnavailable, S.Customer, need);
-        Require(unavailable.GetProperty("code").GetString() == "TemporaryFailure", "A missing Gemini key disables suggestions only.");
+        var unavailable = await SendAsync(Post, suggestions, S.Customer, need);
+        Require(unavailable.Status == ServiceUnavailable, $"A missing Gemini key should return 503, got {(int)unavailable.Status}.");
+        RequireProblem(JsonSerializer.Deserialize<JsonElement>(unavailable.Text), 503, "TemporaryFailure", "Missing Gemini key");
         // Ba lần gọi của khách ở trên đã tính vào hạn mức 5 lần/phút.
         await ExpectAsync(Post, suggestions, ServiceUnavailable, S.Customer, need);
         await ExpectAsync(Post, suggestions, ServiceUnavailable, S.Customer, need);
