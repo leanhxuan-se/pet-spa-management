@@ -1,3 +1,4 @@
+// Định nghĩa dữ liệu truy vấn và trả về của hóa đơn, dòng dịch vụ và khoản thu.
 using PetSpa.Modules.Billing.Domain.Enums;
 
 namespace PetSpa.Modules.Billing.Application.Dtos;

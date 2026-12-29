@@ -1,3 +1,4 @@
+// Định nghĩa dữ liệu gửi lên khi lập hóa đơn, giảm giá và ghi nhận khoản thu.
 using System.Text.Json.Serialization;
 
 namespace PetSpa.Modules.Billing.Endpoints.Requests;

@@ -56,7 +56,7 @@ public sealed class ServiceIncidentTests
     };
 
     private static (ServiceSessionService Service, FakeSessions Sessions, FakeBooking Booking) Arrange(
-        ServiceSession? session, BookingContractStatus bookingAnswer = BookingContractStatus.Success)
+        ServiceSession? session, ResultStatus bookingAnswer = ResultStatus.Success)
     {
         var sessions = new FakeSessions(session);
         var booking = new FakeBooking(bookingAnswer);
@@ -174,9 +174,9 @@ public sealed class ServiceIncidentTests
     }
 
     [Theory]
-    [InlineData(BookingContractStatus.Conflict)]
-    [InlineData(BookingContractStatus.NotFound)]
-    public async Task Booking_refusal_does_not_commit_the_incident(BookingContractStatus answer)
+    [InlineData(ResultStatus.Conflict)]
+    [InlineData(ResultStatus.NotFound)]
+    public async Task Booking_refusal_does_not_commit_the_incident(ResultStatus answer)
     {
         var (service, sessions, _) = Arrange(Session(ServiceSessionStatus.WAITING), answer);
 
@@ -325,29 +325,32 @@ public sealed class ServiceIncidentTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private sealed class FakeBooking(BookingContractStatus answer) : IBookingModule
+    private sealed class FakeBooking(ResultStatus answer) : IBookingModule
     {
         public List<(long DetailId, BookingDetailStatus Status)> Calls { get; } = [];
 
-        public Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(long bookingDetailId,
+        public Task<Result<BookingSessionDetail>> SyncDetailStatusAsync(long bookingDetailId,
             BookingDetailStatus status, DbTransaction transaction, CancellationToken ct = default)
         {
             Calls.Add((bookingDetailId, status));
-            return Task.FromResult(answer == BookingContractStatus.Success
-                ? new BookingContractResult<BookingSessionDetail>(answer, new(bookingDetailId, 1, status))
-                : new BookingContractResult<BookingSessionDetail>(answer, Message: "Booking refused."));
+            return Task.FromResult(answer switch
+            {
+                ResultStatus.Success => Result<BookingSessionDetail>.Success(new(bookingDetailId, 1, status)),
+                ResultStatus.NotFound => Result<BookingSessionDetail>.NotFound("Booking refused."),
+                _ => Result<BookingSessionDetail>.Conflict("Booking refused.")
+            });
         }
 
-        public Task<BookingContractResult<BookingHandoffCandidate>> GetHandoffCandidateAsync(long bookingId,
+        public Task<Result<BookingHandoffCandidate>> GetHandoffCandidateAsync(long bookingId,
             DbTransaction transaction, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<BookingContractResult<BookingHandoff>> MarkSessionsCreatedAsync(long bookingId,
+        public Task<Result<BookingHandoff>> MarkSessionsCreatedAsync(long bookingId,
             IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task<IReadOnlyDictionary<long, BookingSessionGroup>> GetSessionGroupsByDetailIdsAsync(
             IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<BookingDetailCareContext>> GetDetailCareContextsAsync(
             IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(long bookingId,
+        public Task<Result<BillableBooking>> GetBillableBookingAsync(long bookingId,
             CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

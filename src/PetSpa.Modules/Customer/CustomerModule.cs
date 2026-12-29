@@ -18,12 +18,12 @@ namespace PetSpa.Modules.Customer;
 public static class CustomerModule
 {
     // Đăng ký các dịch vụ của module khách hàng.
-    public static IServiceCollection AddCustomerModule(this IServiceCollection services, string ConnectionString)
+    public static IServiceCollection AddCustomerModule(this IServiceCollection services, string connectionString)
     {
         // 1. Đăng ký kết nối cơ sở dữ liệu.
         services.AddDbContext<CustomerDbContext>(options =>
         {
-            options.UseNpgsql(ConnectionString, npgsql =>
+            options.UseNpgsql(connectionString, npgsql =>
             {
 
                 npgsql.MigrationsAssembly("PetSpa.Modules.Customer");
@@ -37,7 +37,7 @@ public static class CustomerModule
         // 2. Đăng ký các dịch vụ cần sử dụng.
 
         // Đăng ký các interface và dịch vụ liên quan đến CustomerModule
-        services.AddScoped<IPetServices, PetServices>();
+        services.AddScoped<IPetService, PetService>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ICustomerAuthProfiles, CustomerAuthProfiles>();
         services.AddScoped<ICustomerModule, CustomerModuleContract>();

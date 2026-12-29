@@ -1,3 +1,4 @@
+// Điểm khởi động API: đăng ký sáu module, middleware và các tuyến HTTP.
 using System.Text.Json.Serialization;
 using PetSpa.Api.Composition;
 using PetSpa.Modules.Auth;

@@ -257,16 +257,16 @@ public sealed class CurrentSessionQueueTests
                 .Where(Groups.ContainsKey).ToDictionary(id => id, id => Groups[id]));
         }
 
-        public Task<BookingContractResult<BookingHandoffCandidate>> GetHandoffCandidateAsync(long bookingId,
+        public Task<Result<BookingHandoffCandidate>> GetHandoffCandidateAsync(long bookingId,
             DbTransaction transaction, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<BookingContractResult<BookingHandoff>> MarkSessionsCreatedAsync(long bookingId,
+        public Task<Result<BookingHandoff>> MarkSessionsCreatedAsync(long bookingId,
             IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default)
             => throw new NotSupportedException();
-        public Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(long bookingDetailId,
+        public Task<Result<BookingSessionDetail>> SyncDetailStatusAsync(long bookingDetailId,
             BookingDetailStatus status, DbTransaction transaction, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<BookingDetailCareContext>> GetDetailCareContextsAsync(
             IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(long bookingId,
+        public Task<Result<BillableBooking>> GetBillableBookingAsync(long bookingId,
             CancellationToken ct = default) => throw new NotSupportedException();
     }
 

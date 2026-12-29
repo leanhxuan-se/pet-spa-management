@@ -15,12 +15,12 @@ namespace PetSpa.Modules.Booking;
 public static class BookingModule
 {
     // Đăng ký các dịch vụ của module lịch hẹn.
-    public static IServiceCollection AddBookingModule(this IServiceCollection services, string ConnectionString)
+    public static IServiceCollection AddBookingModule(this IServiceCollection services, string connectionString)
     {
         // 1. Đăng ký kết nối cơ sở dữ liệu.
         services.AddDbContext<BookingDbContext>(options =>
         {
-            options.UseNpgsql(ConnectionString, npgsql =>
+            options.UseNpgsql(connectionString, npgsql =>
             {
                 npgsql.MigrationsAssembly(typeof(BookingDbContext).Assembly.FullName);
                 npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "booking");

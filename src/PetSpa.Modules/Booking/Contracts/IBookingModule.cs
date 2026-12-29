@@ -1,6 +1,7 @@
 // Khai báo hợp đồng bàn giao, đồng bộ tiến độ và dữ liệu tính tiền của lịch hẹn cho các module khác.
 using System.Data.Common;
 using PetSpa.Modules.Booking.Domain.Enums;
+using PetSpa.SharedKernel.Application.Abstractions;
 
 namespace PetSpa.Modules.Booking.Contracts;
 
@@ -8,15 +9,15 @@ public interface IBookingModule
 {
     // Chạy trong giao dịch của Operation để lịch và nhóm phiên được lưu cùng nhau.
     // Đọc lịch và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
-    Task<BookingContractResult<BookingHandoffCandidate>> GetHandoffCandidateAsync(
+    Task<Result<BookingHandoffCandidate>> GetHandoffCandidateAsync(
         long bookingId, DbTransaction transaction, CancellationToken ct = default);
 
     // Ghi mốc đã tạo phiên và tập chi tiết bàn giao trong giao dịch của module gọi.
-    Task<BookingContractResult<BookingHandoff>> MarkSessionsCreatedAsync(
+    Task<Result<BookingHandoff>> MarkSessionsCreatedAsync(
         long bookingId, IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default);
 
     // Đồng bộ tiến độ của phiên vào chi tiết lịch hẹn đã bàn giao; lịch được xác định từ chi tiết.
-    Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(
+    Task<Result<BookingSessionDetail>> SyncDetailStatusAsync(
         long bookingDetailId, BookingDetailStatus status, DbTransaction transaction,
         CancellationToken ct = default);
 
@@ -30,5 +31,5 @@ public interface IBookingModule
         IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct = default);
 
     // Đọc lịch COMPLETED và trả các chi tiết đủ điều kiện tính tiền.
-    Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(long bookingId, CancellationToken ct = default);
+    Task<Result<BillableBooking>> GetBillableBookingAsync(long bookingId, CancellationToken ct = default);
 }

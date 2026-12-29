@@ -1,3 +1,4 @@
+// Đọc và ghi hóa đơn, khoản thu trong PostgreSQL.
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Modules.Billing.Application.Abstractions;

@@ -59,7 +59,7 @@ internal sealed class ServiceSessionGroupService(
         await using var transaction = await sessions.BeginWriteAsync(ct);
         var dbTransaction = transaction.GetDbTransaction();
         var candidate = await booking.GetHandoffCandidateAsync(request.BookingId, dbTransaction, ct);
-        if (candidate.Status == BookingContractStatus.NotFound)
+        if (candidate.Status == ResultStatus.NotFound)
             return Result<ServiceSessionGroupResponse>.NotFound(candidate.Message!);
 
         // 4. Các dòng gửi lên phải đúng và đủ bằng các dòng của lịch.

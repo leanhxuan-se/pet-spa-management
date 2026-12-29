@@ -6,20 +6,19 @@ using System.Collections.Generic;
 using System.Text;
 using PetSpa.SharedKernel.Domain;
 
-namespace PetSpa.Modules.Operation.Endpoints.Responses
-{
-    internal record StaffResponse(
-         long Id,
-         string FullName,
-         Gender? Gender,
-         DateOnly? DateOfBirth,
-         string Email,
-         string Phone,
-         string Position,
-         StaffRole Role,
-         DateOnly? HiredDate,
-         string? AvatarUrl,
-         string? Note,
-         StaffStatus Status
-    );
-}
+namespace PetSpa.Modules.Operation.Endpoints.Responses;
+
+internal record StaffResponse(
+     long Id,
+     string FullName,
+     Gender? Gender,
+     DateOnly? DateOfBirth,
+     string Email,
+     string Phone,
+     string Position,
+     StaffRole Role,
+     DateOnly? HiredDate,
+     string? AvatarUrl,
+     string? Note,
+     StaffStatus Status
+);

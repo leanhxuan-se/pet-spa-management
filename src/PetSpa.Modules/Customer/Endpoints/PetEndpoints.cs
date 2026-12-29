@@ -53,7 +53,7 @@ public static class PetEndpoints
         long id,
         ClaimsPrincipal currentUser,
         IAuthorizationService authorization,
-        IPetServices petServices,
+        IPetService petService,
         CancellationToken ct)
     {
         // Xác định quyền quản lý và mã khách hàng của người gọi.
@@ -63,7 +63,7 @@ public static class PetEndpoints
             return ApiProblems.Forbidden("Bạn không có quyền xem thú cưng này.");
 
         // Đọc hồ sơ rồi đối chiếu mã chủ nuôi nếu người gọi không có quyền quản lý.
-        var pet = await petServices.GetByIdAsync(id, ct);
+        var pet = await petService.GetByIdAsync(id, ct);
         if (pet.Status == ResultStatus.NotFound)
             return pet.ToHttpResult();
 
@@ -78,7 +78,7 @@ public static class PetEndpoints
         long customerId,
         ClaimsPrincipal currentUser,
         IAuthorizationService authorization,
-        IPetServices petServices,
+        IPetService petService,
         CancellationToken ct)
     {
         if (currentUser.GetCustomerId() != customerId &&
@@ -87,24 +87,24 @@ public static class PetEndpoints
             return ApiProblems.Forbidden("Bạn chỉ được xem thú cưng của chính mình.");
         }
 
-        return (await petServices.GetAllByIdAsync(customerId, ct)).ToHttpResult();
+        return (await petService.GetAllByIdAsync(customerId, ct)).ToHttpResult();
     }
 
     // Tạo thú cưng cho khách hàng ở đường dẫn.
     private static async Task<IResult> CreatePetAsync(
         long customerId,
         CreatePetRequest req,
-        IPetServices petServices,
+        IPetService petService,
         CancellationToken ct)
         // Route đã giới hạn cho quầy (lễ tân, quản lý); cả hai đều được ghi specialNote (BR-CUS-08).
-        => (await petServices.CreateAsync(customerId, req, ct)).ToHttpResult(onSuccess: pet =>
+        => (await petService.CreateAsync(customerId, req, ct)).ToHttpResult(onSuccess: pet =>
             Results.CreatedAtRoute("GetPet", new { id = pet.Id }, pet));
 
     // Chuyển yêu cầu cập nhật thú cưng sang nghiệp vụ và trả kết quả HTTP.
     private static async Task<IResult> UpdatePetAsync(
         long id,
         UpdatePetRequest req,
-        IPetServices petServices,
+        IPetService petService,
         CancellationToken ct)
-        => (await petServices.UpdateAsync(id, req, ct)).ToHttpResult();
+        => (await petService.UpdateAsync(id, req, ct)).ToHttpResult();
 }
