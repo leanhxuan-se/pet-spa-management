@@ -23,27 +23,38 @@ namespace PetSpa.Modules.Operation.Endpoints
 
             // Đăng ký tuyến bàn giao lịch hẹn và đọc nhóm phiên.
             group.MapPost("", CreateGroupAsync).WithName("CreateServiceSessionGroup").RequireAuthorization(AuthorizationPolicies.FrontDesk)
-                .Produces<ServiceSessionGroupResponse>(StatusCodes.Status201Created).Produces<ServiceSessionGroupResponse>();
+                .Produces<ServiceSessionGroupResponse>(StatusCodes.Status201Created).Produces<ServiceSessionGroupResponse>()
+                .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
             // OPS-22: quầy hỏi lại mỗi 15 giây.
             group.MapGet("/current", GetCurrentAsync).WithName("GetCurrentServiceSessionGroups").RequireAuthorization(AuthorizationPolicies.FrontDesk)
-                .Produces<CurrentServiceSessionPage>();
+                .Produces<CurrentServiceSessionPage>().ProducesValidationProblem();
             // Đăng ký các thao tác trong vòng đời một phiên.
-            group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization(AuthorizationPolicies.StaffOnly);
+            group.MapGet("/{id:long}", GetServiceSessionByIdAsync).WithName("GetServiceSessionById").RequireAuthorization(AuthorizationPolicies.StaffOnly)
+                .Produces<ServiceSessionResponse>().Produces(StatusCodes.Status404NotFound);
             // PATCH gộp điều phối phòng/giờ (lễ tân, quản lý) và bắt đầu/hoàn tất (nhân viên được phân công);
             // route mở cho mọi tài khoản nhân sự, service kiểm tra quyền theo từng nhóm trường.
             group.MapPatch("/{id:long}", UpdateServiceSessionAsync).WithName("UpdateServiceSession").RequireAuthorization(AuthorizationPolicies.StaffOnly)
-                .Produces<ServiceSessionResponse>();
+                .Produces<ServiceSessionResponse>().ProducesValidationProblem()
+                .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
             // D-24: lịch đã check-in không hủy được dịch vụ; phiên chỉ dừng khi báo sự cố (quầy hoặc nhân viên được giao).
             group.MapPost("/{id:long}/incident", ReportIncidentAsync).WithName("ReportServiceSessionIncident").RequireAuthorization(AuthorizationPolicies.StaffOnly)
-                .Produces<ServiceSessionResponse>();
+                .Produces<ServiceSessionResponse>().ProducesValidationProblem()
+                .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
             // Đăng ký phân công, thay người và thu hồi phân công.
-            group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapPatch("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPost("/{id:long}/assignments", AssignStaffAsync).WithName("AssignStaffToSession").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<StaffAssignmentResponse>(StatusCodes.Status201Created).Produces<StaffAssignmentResponse>()
+                .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
+            group.MapPatch("/{id:long}/assignments/{assignmentId:long}", ReassignStaffAsync).WithName("ReassignStaffOnSession").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<StaffAssignmentResponse>()
+                .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
+            group.MapDelete("/{id:long}/assignments/{assignmentId:long}", RevokeAssignmentAsync).WithName("RevokeStaffAssignment").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
             // Đăng ký tuyến gửi nhắc việc cho nhân viên.
-            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapPost("/{id:long}/notifications", SendAssignmentReminderAsync).WithName("SendAssignmentReminder").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<StaffNotificationResponse>(StatusCodes.Status201Created)
+                .ProducesValidationProblem().Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
             return app;
         }

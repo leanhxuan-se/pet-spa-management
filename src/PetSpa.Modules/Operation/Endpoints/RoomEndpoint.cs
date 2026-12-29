@@ -30,8 +30,10 @@ namespace PetSpa.Modules.Operation.Endpoints
                 .Produces<RoomResponse>().ProducesValidationProblem()
                 .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
             // Đăng ký các tuyến tra phòng trống và phòng không khả dụng.
-            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
-            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization(AuthorizationPolicies.FrontDesk);
+            group.MapGet("/available", GetAvailableRoomsAsync).WithName("GetRoomsAvailable").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<List<RoomResponse>>();
+            group.MapGet("/unavailable", GetUnavailableRoomsAsync).WithName("GetRoomsUnavailable").RequireAuthorization(AuthorizationPolicies.FrontDesk)
+                .Produces<List<RoomResponse>>();
             return app;
         }
 

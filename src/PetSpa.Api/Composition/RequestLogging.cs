@@ -6,6 +6,14 @@ namespace PetSpa.Api.Composition;
 
 internal static class RequestLogging
 {
+    // Log "Request starting/finished" có sẵn của ASP.NET Core ghi cả query string nên phải tắt. Đặt mức log ở đây vì
+    // gói publish không có appsettings.json, và App Service trên Linux đổi dấu chấm trong tên App setting thành "_".
+    public static WebApplicationBuilder AddRequestLogging(this WebApplicationBuilder builder)
+    {
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+        return builder;
+    }
+
     public static WebApplication UseRequestLogging(this WebApplication app)
     {
         var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("PetSpa.Request");

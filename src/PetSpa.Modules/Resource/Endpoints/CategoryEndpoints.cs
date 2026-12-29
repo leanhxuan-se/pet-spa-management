@@ -21,7 +21,8 @@ public static class CategoryEndpoints
         // 2. Đăng ký các đường dẫn và phương thức HTTP.
         group.MapGet("/", ListAsync).WithName("GetCategories").Produces<CursorPage<CategoryResponse>>()
             .ProducesValidationProblem().AllowAnonymous();
-        group.MapGet("/{id:long}", GetByIdAsync).WithName("GetCategoryById").Produces<CategoryResponse>().AllowAnonymous();
+        group.MapGet("/{id:long}", GetByIdAsync).WithName("GetCategoryById").Produces<CategoryResponse>()
+            .Produces(StatusCodes.Status404NotFound).AllowAnonymous();
         group.MapPost("/", CreateAsync).WithName("CreateCategory")
             .Produces<CategoryResponse>(StatusCodes.Status201Created).WithValidation<CreateCategoryRequest>()
             .Produces(StatusCodes.Status409Conflict).RequireResourceManager();

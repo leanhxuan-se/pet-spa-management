@@ -20,13 +20,18 @@ namespace PetSpa.Modules.Operation.Endpoints
             var group = app.MapGroup("/api/staff-shifts").WithTags("StaffShift");
 
             // Đăng ký các tuyến tra, lập, chỉnh sửa và hủy ca.
-            group.MapGet("", GetStaffShiftsAsync).WithName("GetStaffShifts").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
-            group.MapPost("", CreateStaffShiftAsync).WithName("CreateStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
+            group.MapGet("", GetStaffShiftsAsync).WithName("GetStaffShifts").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin)
+                .Produces<PagedStaffShiftResponse>().ProducesValidationProblem();
+            group.MapPost("", CreateStaffShiftAsync).WithName("CreateStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin)
+                .Produces<StaffShiftResponse>(StatusCodes.Status201Created).ProducesValidationProblem()
+                .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
             // PATCH gộp điều chỉnh lịch ca (quản lý, admin) và vào ca/kết thúc ca (nhân viên của ca, quản lý, admin);
             // route mở cho mọi tài khoản nhân sự, service kiểm tra quyền theo từng nhóm trường.
             group.MapPatch("/{id:long}", UpdateStaffShiftAsync).WithName("UpdateStaffShift").RequireAuthorization(AuthorizationPolicies.StaffOnly)
-                .Produces<StaffShiftResponse>();
-            group.MapDelete("/{id:long}", CancelStaffShiftAsync).WithName("CancelStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
+                .Produces<StaffShiftResponse>().ProducesValidationProblem()
+                .Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
+            group.MapDelete("/{id:long}", CancelStaffShiftAsync).WithName("CancelStaffShift").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin)
+                .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
             return app;
         }

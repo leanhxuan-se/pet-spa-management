@@ -29,7 +29,7 @@ namespace PetSpa.Modules.Operation.Endpoints
             group.MapGet("/notifications", GetMyNotificationsAsync).WithName("GetMyNotifications").RequireAuthorization(AuthorizationPolicies.StaffOnly)
                 .Produces<MyNotificationListResponse>().ProducesValidationProblem();
             group.MapPatch("/notifications/{id:long}", UpdateNotificationAsync).WithName("UpdateMyNotification").RequireAuthorization(AuthorizationPolicies.StaffOnly)
-                .Produces(StatusCodes.Status204NoContent);
+                .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem().Produces(StatusCodes.Status404NotFound);
 
             // Hồ sơ của chính nhân sự đăng nhập (mọi role nhân sự).
             group.MapGet("/profile", GetMyProfileAsync).WithName("GetMyProfile").RequireAuthorization(AuthorizationPolicies.StaffOnly)

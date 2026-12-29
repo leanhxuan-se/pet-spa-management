@@ -87,6 +87,7 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 | `ServerScenarioTests.Bookings.cs` | Kiểm tra request, tạo lịch, giữ giá, chuyển trạng thái, ràng buộc PostgreSQL, bàn giao trong transaction của bên gọi, sửa, tìm, phân trang và hủy lịch. |
 | `ServerScenarioTests.Operations.cs` | Phòng, nhân viên, ca làm, bàn giao phiên, phân công, thông báo, hỏi lại thông báo, lịch trống và hoàn tất phiên. |
 | `ServerScenarioTests.Billing.cs` | BILL-01 đến BILL-04 và E2E-01. |
+| `ApiContractTests.cs` | Kiểm tra không cần PostgreSQL: `openapi.yaml` khớp với các tuyến trong code, mỗi IP sau proxy có hạn mức đăng nhập riêng, log không chứa query string. |
 | `ConcurrencyTests.cs` | Hai request ghi chồng lên nhau (D-28). Mỗi test tự tạo dữ liệu nên chạy riêng được, không nằm trong chuỗi bước. |
 
 Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các bước theo số thứ tự vì bước sau dùng dữ liệu bước trước tạo, như mã khách, booking, phiên và hóa đơn. Hầu hết use case chạy liền nhau. Ba bước chạy sau phần Billing như kịch bản gốc. Bước sửa và hủy lịch cần phòng do Operation tạo. Bước ngừng hoạt động khách cần booking mẫu. Bước đăng xuất thu hồi token khách mà các bước trước dùng. Nếu một bước thất bại, các bước sau báo lỗi ngay và ghi tên bước đó thay vì chạy trên dữ liệu thiếu. Collection tắt chạy song song vì các bước dùng chung một database. Mỗi bước vẫn in các dòng `PASS ...` như trước, và `[assembly: CaptureConsole]` đưa chúng vào kết quả test.

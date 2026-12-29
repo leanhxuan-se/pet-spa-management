@@ -29,13 +29,16 @@ namespace PetSpa.Modules.Operation.Endpoints
             var management = group.MapGroup("").RequireAuthorization(AuthorizationPolicies.ManagerOrAdmin);
             management.MapGet("", GetStaffsAsync).WithName("GetStaffs")
                 .Produces<CursorPage<StaffResponse>>().ProducesValidationProblem();
-            management.MapGet("/{id:long}", GetStaffByIdAsync).WithName("GetStaffById");
+            management.MapGet("/{id:long}", GetStaffByIdAsync).WithName("GetStaffById")
+                .Produces<StaffResponse>().Produces(StatusCodes.Status404NotFound);
             management.MapPost("", CreateStaffAsync).WithName("CreateStaff")
-                .WithValidation<CreateStaffRequest>();
+                .WithValidation<CreateStaffRequest>()
+                .Produces<StaffResponse>(StatusCodes.Status201Created).Produces(StatusCodes.Status409Conflict);
             management.MapPatch("/{id:long}", UpdateStaffAsync).WithName("UpdateStaff")
-                .WithValidation<UpdateStaffRequest>();
+                .WithValidation<UpdateStaffRequest>()
+                .Produces<StaffResponse>().Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
             management.MapDelete("/{id:long}", DeleteStaffAsync).WithName("DeactivateStaff")
-                .Produces(StatusCodes.Status204NoContent);
+                .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).Produces(StatusCodes.Status409Conflict);
 
             return app;
         }
