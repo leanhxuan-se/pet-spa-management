@@ -2,21 +2,20 @@
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using PetSpa.Modules.Auth.Infrastructure.Persistence;
-using PetSpa.Modules.Auth.Infrastructure.Tokens;
+using Microsoft.Extensions.Logging;
+using PetSpa.Modules.Auth.Application.Abstractions;
+using PetSpa.Modules.Auth.Domain.Entities;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Application.Dtos;
-using Microsoft.Extensions.Logging;
 
 namespace PetSpa.Modules.Auth.Application.Services;
 
 internal sealed class LoginService(
-    AuthDbContext db,
+    IAccountRepository accounts,
     IPasswordHasher<Account> passwords,
     ICustomerAuthProfiles customers,
     IStaffAuthProfiles staff,
-    JwtTokenService tokens,
+    IJwtTokenService tokens,
     ILogger<LoginService> logger)
 {
     // Sau MaxFailedLogins lần sai liên tiếp, tài khoản bị chặn đăng nhập mới trong LockoutDuration (D-08).
@@ -37,7 +36,7 @@ internal sealed class LoginService(
     public async Task<LoginResponse?> LoginAsync(string phone, string password, CancellationToken ct)
     {
         // 1. Tra tài khoản theo số đăng nhập.
-        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.LoginPhone == phone, ct);
+        var account = await accounts.GetByPhoneAsync(phone, ct);
 
         // 2. Luôn kiểm tra mật khẩu, kể cả khi không có tài khoản (khi đó so với một mật khẩu băm giả).
         //    Nhờ vậy thời gian phản hồi như nhau, kẻ xấu không đo được số điện thoại nào đã có tài khoản.
@@ -87,29 +86,14 @@ internal sealed class LoginService(
             new(ProfileAccessStampClaim, profile.AccessStamp.ToString("D"))
         ]);
 
-        // 6. Ghi lần đăng nhập và đặt lại bộ đếm sai bằng một câu UPDATE có điều kiện.
-        //    Điều kiện WHERE bảo đảm tài khoản chưa bị đổi (mật khẩu, TokenVersion, bật/tắt, khóa)
-        //    từ lúc đọc ở bước 1; nếu đã bị đổi thì không có dòng nào được cập nhật.
+        // 6. Ghi lần đăng nhập và đặt lại bộ đếm sai, chỉ khi tài khoản chưa bị đổi từ lúc đọc ở bước 1.
         //    Nếu thuật toán băm đã cũ (SuccessRehashNeeded) thì lưu luôn mật khẩu băm theo thuật toán mới.
         string? newHash = null;
         if (passwordResult == PasswordVerificationResult.SuccessRehashNeeded)
             newHash = passwords.HashPassword(account, password);
 
-        var now = DateTimeOffset.UtcNow;
-        var updated = await db.Accounts
-            .Where(x => x.Id == account.Id && x.TokenVersion == account.TokenVersion && x.PasswordHash == account.PasswordHash
-                && x.IsEnabled && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
-            .ExecuteUpdateAsync(set =>
-            {
-                // LastLoginAt chỉ tiến lên, không lùi khi hai lần đăng nhập ghi lệch thứ tự.
-                set.SetProperty(x => x.LastLoginAt, x => x.LastLoginAt == null || x.LastLoginAt < now ? now : x.LastLoginAt)
-                    .SetProperty(x => x.FailedLoginCount, 0);
-                if (newHash is not null)
-                    set.SetProperty(x => x.PasswordHash, newHash).SetProperty(x => x.UpdatedAt, now);
-            }, ct);
-
-        // 7. Không có dòng nào được cập nhật: tài khoản vừa đổi ở yêu cầu khác, từ chối để người dùng thử lại.
-        if (updated == 0)
+        // 7. Tài khoản vừa đổi ở yêu cầu khác: từ chối để người dùng thử lại.
+        if (!await accounts.TryRecordLoginAsync(account, newHash, ct))
         {
             logger.LogWarning("Login for account {AccountId} lost a concurrent update and was rejected.", account.Id);
             return null;
@@ -125,12 +109,8 @@ internal sealed class LoginService(
     {
         // 1. Cập nhật bộ đếm; tài khoản đang bị khóa tạm thì không đếm thêm.
         var now = DateTimeOffset.UtcNow;
-        DateTimeOffset? lockedUntil = now + LockoutDuration;
-        await db.Accounts
-            .Where(x => x.Id == account.Id && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.LockedUntilUtc, x => x.FailedLoginCount + 1 >= MaxFailedLogins ? lockedUntil : x.LockedUntilUtc)
-                .SetProperty(x => x.FailedLoginCount, x => x.FailedLoginCount + 1 >= MaxFailedLogins ? 0 : x.FailedLoginCount + 1), ct);
+        var lockedUntil = now + LockoutDuration;
+        await accounts.RecordFailedLoginAsync(account.Id, MaxFailedLogins, now, lockedUntil, ct);
 
         // 2. Ghi log (dựa trên số lần sai đã đọc trước đó).
         var attempts = account.FailedLoginCount + 1;
@@ -152,7 +132,7 @@ internal sealed class LoginService(
 
         // 2. Tài khoản phải còn bật, cùng TokenVersion và gắn đúng hồ sơ ghi trong token.
         //    Khóa tạm chỉ chặn đăng nhập mới; phiên đang dùng vẫn hợp lệ để người đoán mật khẩu không đá được chủ tài khoản ra.
-        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == accountId, ct);
+        var account = await accounts.GetByIdAsync(accountId, ct);
         if (account is null || !account.IsEnabled || account.TokenVersion != version)
             return false;
         if (account.CustomerId != principal.GetCustomerId() || account.StaffId != principal.GetStaffId())
@@ -176,12 +156,7 @@ internal sealed class LoginService(
             return false;
 
         // 2. Tăng TokenVersion nếu nó vẫn bằng phiên bản trong token (token chưa bị thu hồi trước đó).
-        var updated = await db.Accounts
-            .Where(x => x.Id == accountId && x.TokenVersion == version)
-            .ExecuteUpdateAsync(set => set
-                .SetProperty(x => x.TokenVersion, x => x.TokenVersion + 1)
-                .SetProperty(x => x.UpdatedAt, DateTimeOffset.UtcNow), ct);
-        return updated == 1;
+        return await accounts.TryRevokeTokensAsync(accountId, version, ct);
     }
 
     // Lấy hồ sơ đang hoạt động tương ứng với loại tài khoản.

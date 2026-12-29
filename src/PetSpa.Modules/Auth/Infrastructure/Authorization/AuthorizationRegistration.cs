@@ -1,6 +1,6 @@
-using Microsoft.Extensions.DependencyInjection;
 // Đăng ký các chính sách xác thực và phân quyền dùng chung cho các tuyến API.
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using PetSpa.SharedKernel.Application.Authentication;
 
 namespace PetSpa.Modules.Auth;

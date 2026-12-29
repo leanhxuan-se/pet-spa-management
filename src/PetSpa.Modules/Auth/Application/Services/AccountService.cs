@@ -2,23 +2,21 @@
 using System.Data.Common;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
-using Npgsql;
-using PetSpa.Modules.Auth.Infrastructure.Persistence;
-using PetSpa.Modules.Auth.Infrastructure.Tokens;
+using PetSpa.Modules.Auth.Application.Abstractions;
+using PetSpa.Modules.Auth.Domain.Entities;
 using PetSpa.SharedKernel.Application.Authentication;
 
 namespace PetSpa.Modules.Auth.Application.Services;
 
 internal sealed class AccountService(
-    AuthDbContext db,
+    IAccountRepository accounts,
     IPasswordHasher<Account> passwords,
     ICustomerAuthProfiles customers,
     IStaffAuthProfiles staff,
-    ActivationTokens activation,
-    PasswordResetTokens passwordResets,
+    IActivationTokens activation,
+    IPasswordResetTokens passwordResets,
     LoginService sessions,
     ILogger<AccountService> logger) : IStaffAccountGuard
 {
@@ -31,7 +29,7 @@ internal sealed class AccountService(
             return null;
 
         // 2. Khách chưa có tài khoản.
-        if (await db.Accounts.AnyAsync(x => x.CustomerId == customerId, ct))
+        if (await accounts.ExistsForCustomerAsync(customerId, ct))
             return null;
 
         // 3. Phát hành mã gắn với mã khách và số điện thoại đã chuẩn hóa.
@@ -54,7 +52,7 @@ internal sealed class AccountService(
     public async Task<string?> IssuePasswordResetAsync(long customerId, ClaimsPrincipal actor, CancellationToken ct)
     {
         // 1. Khách phải có tài khoản đang bật.
-        var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(x => x.CustomerId == customerId, ct);
+        var account = await accounts.GetByCustomerAsync(customerId, ct);
         if (account is null || !account.IsEnabled)
             return null;
 
@@ -75,7 +73,7 @@ internal sealed class AccountService(
     public async Task<AccountChangeStatus> ResetCustomerPasswordAsync(string phone, string password, string token, CancellationToken ct)
     {
         // 1. Tìm tài khoản khách theo số đăng nhập; tài khoản phải đang bật.
-        var account = await db.Accounts.SingleOrDefaultAsync(x => x.LoginPhone == phone && x.CustomerId != null, ct);
+        var account = await accounts.GetTrackedCustomerByPhoneAsync(phone, ct);
         if (account is null || !account.IsEnabled || account.CustomerId is null)
             return AccountChangeStatus.Invalid;
 
@@ -95,16 +93,9 @@ internal sealed class AccountService(
         account.TokenVersion++;
         account.UpdatedAt = DateTimeOffset.UtcNow;
 
-        // 5. Lưu. TokenVersion là concurrency token: nếu yêu cầu khác vừa đổi nó thì EF báo xung đột.
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Mã đã được dùng hoặc phiên bản token vừa đổi ở yêu cầu khác.
+        // 5. Lưu. Không lưu được nghĩa là mã đã được dùng hoặc phiên bản token vừa đổi ở yêu cầu khác.
+        if (!await accounts.TrySaveAsync(ct))
             return AccountChangeStatus.Invalid;
-        }
 
         logger.LogInformation("Account {AccountId} reset its password with a front-desk code.", account.Id);
         return AccountChangeStatus.Success;
@@ -121,7 +112,7 @@ internal sealed class AccountService(
             return AccountChangeStatus.Forbidden;
 
         // 2. Tài khoản phải còn bật.
-        var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == accountId.Value && x.IsEnabled, ct);
+        var account = await accounts.GetTrackedEnabledAsync(accountId.Value, ct);
         if (account is null)
             return AccountChangeStatus.Forbidden;
 
@@ -144,16 +135,9 @@ internal sealed class AccountService(
         account.TokenVersion++;
         account.UpdatedAt = DateTimeOffset.UtcNow;
 
-        // 6. Lưu và xử lý xung đột phiên bản.
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Phiên bản token vừa đổi ở yêu cầu khác (đăng xuất, đổi mật khẩu song song).
+        // 6. Lưu. Không lưu được nghĩa là phiên bản token vừa đổi ở yêu cầu khác (đăng xuất, đổi mật khẩu song song).
+        if (!await accounts.TrySaveAsync(ct))
             return AccountChangeStatus.Forbidden;
-        }
 
         logger.LogInformation("Account {AccountId} changed its own password.", account.Id);
         return AccountChangeStatus.Success;
@@ -163,7 +147,7 @@ internal sealed class AccountService(
     public async Task<AccountChange> CreateStaffAsync(long staffId, string password, ClaimsPrincipal actor, CancellationToken ct)
     {
         // 1. Mở giao dịch rồi kiểm tra lại quyền người thao tác.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await accounts.BeginWriteAsync(ct);
         if (!await CanActAsync(actor, ct))
             return new(AccountChangeStatus.Forbidden);
 
@@ -193,7 +177,7 @@ internal sealed class AccountService(
         long staffId, string? password, bool? isEnabled, ClaimsPrincipal actor, CancellationToken ct)
     {
         // 1. Mở giao dịch rồi kiểm tra lại quyền người thao tác.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await accounts.BeginWriteAsync(ct);
         if (!await CanActAsync(actor, ct))
             return AccountChangeStatus.Forbidden;
 
@@ -207,7 +191,7 @@ internal sealed class AccountService(
             return AccountChangeStatus.Conflict;
 
         // 3. Đọc tài khoản đích.
-        var account = await db.Accounts.SingleOrDefaultAsync(x => x.StaffId == staffId, ct);
+        var account = await accounts.GetTrackedByStaffAsync(staffId, ct);
         if (account is null)
             return AccountChangeStatus.Missing;
 
@@ -233,14 +217,8 @@ internal sealed class AccountService(
         account.UpdatedAt = DateTimeOffset.UtcNow;
 
         // 7. Lưu, xử lý xung đột đồng thời và xác nhận giao dịch.
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
+        if (!await accounts.TrySaveAsync(ct))
             return AccountChangeStatus.Conflict;
-        }
         await transaction.CommitAsync(ct);
         return AccountChangeStatus.Success;
     }
@@ -250,33 +228,14 @@ internal sealed class AccountService(
     {
         // 1. Khóa tài khoản của mọi admin đang hoạt động trong giao dịch của bên gọi (D-28). Yêu cầu vô hiệu hóa
         //    admin khác phải chờ ở đây, nên các bước sau đọc được kết quả của yêu cầu đến trước.
-        await LockAccountsAsync(await staff.GetActiveAdminIdsAsync(ct), transaction, ct);
+        await accounts.LockByStaffAsync(await staff.GetActiveAdminIdsAsync(ct), transaction, ct);
 
         // 2. "Admin đăng nhập được" = hồ sơ admin đang hoạt động + tài khoản đang bật + không bị khóa tạm.
-        var now = DateTimeOffset.UtcNow;
-        var activeAdmins = await staff.GetActiveAdminIdsAsync(ct);
-        var enabledAdmins = db.Accounts.Where(x => x.StaffId.HasValue && activeAdmins.Contains(x.StaffId.Value)
-            && x.IsEnabled && (x.LockedUntilUtc == null || x.LockedUntilUtc <= now));
+        var enabledAdmins = await accounts.GetStaffIdsAbleToLogInAsync(await staff.GetActiveAdminIdsAsync(ct), ct);
 
         // 3. Người bị vô hiệu hóa vốn không đăng nhập được thì không làm giảm số admin: cho phép.
-        var targetCanLogIn = await enabledAdmins.AnyAsync(x => x.StaffId == staffId, ct);
-        if (!targetCanLogIn)
-            return true;
-
-        // 4. Ngược lại, chỉ cho phép khi còn admin khác đăng nhập được.
-        return await enabledAdmins.AnyAsync(x => x.StaffId != staffId, ct);
-    }
-
-    // Khóa hàng tài khoản của các nhân viên theo mã tăng dần, giữ đến khi giao dịch của bên gọi kết thúc.
-    private static async Task LockAccountsAsync(long[] staffIds, DbTransaction transaction, CancellationToken ct)
-    {
-        if (transaction is not NpgsqlTransaction { Connection: NpgsqlConnection connection } active)
-            throw new ArgumentException("An active PostgreSQL transaction is required.", nameof(transaction));
-
-        await using var command = new NpgsqlCommand(
-            "SELECT id FROM petspa_auth.accounts WHERE staff_id = ANY($1) ORDER BY id FOR UPDATE", connection, active);
-        command.Parameters.Add(new NpgsqlParameter { Value = staffIds });
-        await command.ExecuteNonQueryAsync(ct);
+        //    Ngược lại, chỉ cho phép khi còn admin khác đăng nhập được.
+        return !enabledAdmins.Contains(staffId) || enabledAdmins.Any(id => id != staffId);
     }
 
     // Kiểm tra lại quyền quản lý tài khoản: vai trò trong token và phiên đăng nhập còn hợp lệ.
@@ -293,21 +252,12 @@ internal sealed class AccountService(
     // Băm mật khẩu, lưu tài khoản và trả xung đột nếu vi phạm ràng buộc duy nhất.
     private async Task<AccountChange> InsertAsync(Account account, string password, CancellationToken ct)
     {
-        // 1. Băm mật khẩu trước khi đưa tài khoản vào DbContext (không bao giờ lưu mật khẩu gốc).
+        // 1. Băm mật khẩu trước khi lưu tài khoản (không bao giờ lưu mật khẩu gốc).
         account.PasswordHash = passwords.HashPassword(account, password);
-        db.Accounts.Add(account);
 
-        // 2. Lưu; trùng số đăng nhập hoặc hồ sơ đã có tài khoản thì PostgreSQL báo lỗi unique.
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            // Gỡ tài khoản lỗi khỏi DbContext để lần lưu sau không gửi lại nó.
-            db.Entry(account).State = EntityState.Detached;
+        // 2. Lưu; trùng số đăng nhập hoặc hồ sơ đã có tài khoản thì báo xung đột.
+        if (!await accounts.TryInsertAsync(account, ct))
             return new(AccountChangeStatus.Conflict);
-        }
 
         return new(AccountChangeStatus.Success, account.CustomerId ?? account.StaffId);
     }

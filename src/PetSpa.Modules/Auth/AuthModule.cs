@@ -13,10 +13,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using PetSpa.Modules.Auth.Application.Abstractions;
 using PetSpa.Modules.Auth.Application.Services;
+using PetSpa.Modules.Auth.Domain.Entities;
 using PetSpa.Modules.Auth.Endpoints;
 using PetSpa.Modules.Auth.Infrastructure.Configuration;
 using PetSpa.Modules.Auth.Infrastructure.Persistence;
+using PetSpa.Modules.Auth.Infrastructure.Persistence.Repositories;
 using PetSpa.Modules.Auth.Infrastructure.Services;
 using PetSpa.Modules.Auth.Infrastructure.Tokens;
 using PetSpa.SharedKernel.Application.Authentication;
@@ -33,13 +36,14 @@ public static class AuthModule
         services.AddDbContext<AuthDbContext>(options => options.UseNpgsql(connectionString, postgres =>
             postgres.MigrationsHistoryTable("__EFMigrationsHistory", AuthDbContext.Schema)));
         services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
+        services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<LoginService>();
         services.AddScoped<AccountService>();
         services.AddScoped<IStaffAccountGuard>(sp => sp.GetRequiredService<AccountService>());
         services.AddSingleton<IAccountLoginPhones, AccountLoginPhones>();
-        services.AddSingleton<JwtTokenService>();
-        services.AddSingleton<ActivationTokens>();
-        services.AddSingleton<PasswordResetTokens>();
+        services.AddSingleton<IJwtTokenService, JwtTokenService>();
+        services.AddSingleton<IActivationTokens, ActivationTokens>();
+        services.AddSingleton<IPasswordResetTokens, PasswordResetTokens>();
         services.AddDataProtection().SetApplicationName("PetSpa");
 
         // Đọc và kiểm tra cấu hình JWT ngay khi ứng dụng khởi động.
