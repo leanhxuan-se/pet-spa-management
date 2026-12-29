@@ -35,8 +35,69 @@ jobs:
 
       - name: Architecture tests
         run: dotnet test --project tests/PetSpa.ArchitectureTests --configuration Release --no-build
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore PetSpa.slnx
+
+      # Lệnh liệt kê luôn trả mã 0, nên phải tự tìm gói có lỗ hổng trong kết quả.
+      - name: Vulnerable packages
+        shell: bash
+        run: |
+          dotnet list PetSpa.slnx package --vulnerable --include-transitive | tee vulnerable.txt
+          if grep -q "has the following vulnerable packages" vulnerable.txt; then exit 1; fi
+
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Chỉ để tạo DbContext; lệnh kiểm tra không kết nối database.
+      ConnectionStrings__DefaultConnection: Host=127.0.0.1;Database=unused;Username=unused
+      Jwt__Issuer: PetSpa.Api
+      Jwt__Audience: PetSpa.Client
+      Jwt__SigningKey: ci-only-signing-key-not-used-anywhere-else
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install EF CLI
+        run: dotnet tool install --global dotnet-ef --version 10.0.13
+
+      - name: Build
+        run: dotnet build src/PetSpa.Api/PetSpa.Api.csproj
+
+      - name: Models match migrations
+        run: |
+          for module in Auth Billing Booking Customer Operation Resource; do
+            dotnet ef migrations has-pending-model-changes --no-build \
+              --project "src/PetSpa.Modules/$module/PetSpa.Modules.$module.csproj" \
+              --startup-project src/PetSpa.Api/PetSpa.Api.csproj --context "${module}DbContext"
+          done
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build images
+        run: |
+          docker build --target migrate .
+          docker build .
+
   server-tests:
-    needs: quick-tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
