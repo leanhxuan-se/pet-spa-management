@@ -1,6 +1,5 @@
 // Khai báo các thao tác truy vấn và ghi dữ liệu tùy chọn dịch vụ mà tầng nghiệp vụ sử dụng.
 using PetSpa.Modules.Resource.Domain.Entities;
-using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Application.Abstractions;

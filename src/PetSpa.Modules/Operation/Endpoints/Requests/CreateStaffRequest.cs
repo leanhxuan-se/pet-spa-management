@@ -1,9 +1,5 @@
 ﻿// Định nghĩa dữ liệu gửi lên khi tạo nhân viên.
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using PetSpa.Modules.Operation.Domain.Enums;
-using System;
-using System.Collections.Generic;
-using System.Text;
 using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Operation.Endpoints.Requests;

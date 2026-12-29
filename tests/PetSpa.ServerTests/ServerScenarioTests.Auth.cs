@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Routing;
 using Npgsql;
 using PetSpa.SharedKernel.Application.Authentication;
 using static System.Net.Http.HttpMethod;

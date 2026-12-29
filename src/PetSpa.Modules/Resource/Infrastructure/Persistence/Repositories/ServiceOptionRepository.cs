@@ -2,7 +2,6 @@
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Resource.Application.Abstractions;
 using PetSpa.Modules.Resource.Domain.Entities;
-using PetSpa.Modules.Resource.Domain.Enums;
 using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;

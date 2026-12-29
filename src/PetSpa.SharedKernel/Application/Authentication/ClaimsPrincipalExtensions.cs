@@ -43,20 +43,9 @@ public static class ClaimsPrincipalExtensions
     // Kiểm tra quyền ghi nhận vào ca hoặc kết thúc ca: chỉ chính nhân viên của ca, để giờ thực tế không bị ghi hộ.
     public static bool CanRecordStaffShift(this ClaimsPrincipal user, long shiftStaffId) =>
         shiftStaffId > 0 && ReadAccount(user) is { Type: AccountTypes.Staff } account && account.Id == shiftStaffId;
-    // Kiểm tra tài khoản có quyền quản lý hồ sơ khách hàng (lễ tân, quản lý).
-    public static bool CanManageCustomers(this ClaimsPrincipal user) => user.HasFrontDeskRole();
 
     // Kiểm tra quyền điều phối vận hành tại quầy (lễ tân, quản lý), cùng tập vai trò với chính sách FrontDesk.
     public static bool CanManageOperations(this ClaimsPrincipal user) => user.HasFrontDeskRole();
-
-    // Kiểm tra quyền truy cập khách hàng.
-    public static bool CanAccessCustomer(this ClaimsPrincipal user, long customerId) =>
-        customerId > 0 && ReadAccount(user) switch
-        {
-            { Type: AccountTypes.Staff, Role: AccountRoles.Receptionist or AccountRoles.Manager } => true,
-            { Type: AccountTypes.Customer } account => account.Id == customerId,
-            _ => false
-        };
 
     // Đọc và kiểm tra các claim tài khoản.
     private static (string Type, string Role, long Id)? ReadAccount(ClaimsPrincipal user)

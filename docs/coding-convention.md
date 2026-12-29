@@ -6,7 +6,7 @@
 | **Nhóm** | Lê Anh Xuân · Đỗ Hoàng Huy · Bùi Phạm Hồng Kha |
 | **Phiên bản** | 0.1 (bản nháp chờ duyệt), 25/12/2026 |
 
-Quy tắc áp dụng cho **mã mới và mã được sửa**. Phần mã cũ chưa khớp được liệt kê ở [mục 11](#11-mã-hiện-có-chưa-khớp).
+Quy tắc áp dụng cho mọi mã trong repo. Phần còn khác quy tắc được liệt kê ở [mục 11](#11-mã-hiện-có-chưa-khớp).
 
 ## 1. Nguyên tắc chung
 
@@ -97,7 +97,8 @@ Một tệp chứa một kiểu chính, tên tệp trùng tên kiểu. Được 
 - Bật `Nullable` và `ImplicitUsings`. Build không có warning mới.
 - Dùng `var` khi kiểu đã rõ từ vế phải.
 - Ưu tiên primary constructor cho dependency: `class CategoryService(ICategoryRepository repository)`.
-- Mặc định `internal`. Chỉ `public` khi project khác cần dùng.
+- Mặc định `internal`. Chỉ `public` khi project khác cần dùng: `Contracts`, lớp `<Module>Module`, và enum trong `Domain/Enums` (contract và tham số của test dùng chúng).
+- Validator để `internal` thì module phải đăng ký với `includeInternalTypes: true`.
 - Dòng dài quá khoảng 120 ký tự thì xuống dòng.
 - Không để `using` thừa, mã bị comment, mã chết.
 
@@ -111,7 +112,7 @@ Một tệp chứa một kiểu chính, tên tệp trùng tên kiểu. Được 
 
 ```csharp
 // Xử lý tra cứu, tạo, sửa và ngừng sử dụng danh mục dịch vụ.
-public class CategoryService(ICategoryRepository repository)
+internal class CategoryService(ICategoryRepository repository)
 {
     // Yêu cầu chuyển sang không hoạt động cho danh mục dịch vụ.
     public async Task<Result<bool>> DeleteAsync(long id, CancellationToken ct)
@@ -143,6 +144,7 @@ public class CategoryService(ICategoryRepository repository)
 - Ánh xạ bằng `IEntityTypeConfiguration<T>`, khai báo rõ tên cột, kiểu, độ dài, ràng buộc.
 - Truy vấn chỉ đọc dùng `AsNoTracking()`. Tránh truy vấn trong vòng lặp (N+1).
 - Nhiều thao tác ghi phải cùng thành công thì dùng transaction.
+- Thao tác đọc trạng thái rồi mới ghi thì khóa hàng trước, đọc sau (`GetForUpdateAsync`, D-28).
 
 ## 7. Kiểm tra dữ liệu và lỗi
 
@@ -197,19 +199,10 @@ Ví dụ: `feat(booking): add service incident reporting`
 
 ## 11. Mã hiện có chưa khớp
 
-Sửa dần khi chạm tới tệp, không mở PR chỉ để đổi hàng loạt.
+Mã C# đã được sửa theo quy tắc trong đợt kiểm tra trước deploy (30/12/2026). Phần còn lại nằm trong database và **được giữ nguyên**, vì đổi tên cần migration mà không thay đổi hành vi. Quy tắc áp dụng cho bảng, cột và ràng buộc đặt mới.
 
 | Hiện trạng | Quy tắc | Mục |
 |---|---|---|
-| Nhiều tệp ở Operation, Customer, Booking, Resource dùng `namespace { }` | File-scoped | 4 |
-| Có `ResourceResult<T>`, `BookingResult<T>`, `BookingContractResult<T>` | `Result<T>` | 6.2 |
-| `RoomService.GetAllRoom`, `CreateRoom`... thiếu hậu tố | `Async` | 3.1 |
-| `RoomEndpoint`, `StaffEndpoint`... số ít | `XxxEndpoints` | 3.2 |
-| `PetDTO.cs` | `PetDto` | 3.2 |
-| Tham số `ConnectionString`, `Builder` viết hoa | camelCase | 3.1 |
-| Phần lớn class ở Resource để `public` | Mặc định `internal` | 4 |
-| Một số service Auth, Customer, Operation dùng thẳng Infrastructure | Qua `Abstractions` | 2.2 |
-| Một số tệp (phần lớn ở Billing) thiếu comment đầu tệp | Có mô tả đầu tệp | 5 |
 | Index, khóa do EF sinh tên `IX_`, `PK_`, `FK_` | Tiền tố thường cho ràng buộc đặt mới | 3.3 |
-| Cột `"Id"` ở `customer`, `pet` | `id` (giữ nguyên, không đổi tên) | 3.3 |
+| Cột `"Id"` ở `customer`, `pet` | `id` | 3.3 |
 | `booking_time`, `check_in`, `check_out`, `locked_until_utc` | Cột mới dùng hậu tố `_at` | 3.3 |

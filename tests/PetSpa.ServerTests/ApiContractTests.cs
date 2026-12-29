@@ -1,7 +1,7 @@
+// Hợp đồng API không cần PostgreSQL: openapi.yaml khớp các tuyến, hạn mức đăng nhập theo IP sau proxy, định dạng lỗi và log.
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.AspNetCore.OpenApi;

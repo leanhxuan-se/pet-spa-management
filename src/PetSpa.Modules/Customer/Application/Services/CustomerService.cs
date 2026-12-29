@@ -8,7 +8,6 @@ using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
 using CustomerTable = PetSpa.Modules.Customer.Domain.Entities.Customer;
-using PetSpa.SharedKernel.Domain;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Application.Services;

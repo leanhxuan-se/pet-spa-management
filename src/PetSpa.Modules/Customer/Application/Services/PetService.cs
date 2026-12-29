@@ -6,7 +6,6 @@ using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
-using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Services;
 

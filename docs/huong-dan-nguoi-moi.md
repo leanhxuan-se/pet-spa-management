@@ -51,7 +51,7 @@ Thêm hai thứ:
 - `Contracts/`: "cửa sổ" để **module khác** hỏi mình. Module không được thò tay vào bảng của module khác.
 - `<Tên>Module.cs`: đăng ký mọi thành phần của module vào ứng dụng.
 
-Không phải module nào cũng đủ các thư mục; `Auth` chẳng hạn để `Account` và các lớp token trong `Infrastructure/`.
+Không phải module nào cũng đủ các thư mục.
 
 ## 5. Một yêu cầu đi qua code thế nào?
 
@@ -70,7 +70,7 @@ Ví dụ xem một hóa đơn, `GET /api/invoices/15`:
 
 Nhớ chuỗi **Endpoint → Service → Repository → Database** là đọc được hầu hết code. Đăng ký "ai dùng ai" nằm trong `<Tên>Module.cs` (gọi là dependency injection: lớp chỉ khai báo mình cần gì, hệ thống tự đưa vào).
 
-Một số module đơn giản hơn: Service truy vấn thẳng qua `DbContext`, không có Repository riêng (ví dụ `LoginService`, `CustomerService`).
+Service không gọi thẳng `DbContext` mà đi qua interface trong `Application/Abstractions/`; test kiến trúc báo lỗi nếu làm khác. Chỉ các lớp trong `Infrastructure/` được dùng `DbContext`.
 
 ## 6. Các module nhờ nhau
 
@@ -102,6 +102,7 @@ Auth      ↔ Customer, Operation   qua interface trong SharedKernel
 | Thêm hoặc đổi đường dẫn API, quyền truy cập | `Endpoints/` của module |
 | Đổi quy tắc nghiệp vụ | `Application/Services/` |
 | Đổi điều kiện kiểm tra dữ liệu gửi lên | `Application/Validators/` (một số kiểm tra nằm trong Service) |
+| Đổi câu truy vấn database | `Infrastructure/Persistence/Repositories/` |
 | Thêm cột, bảng | `Domain/Entities/`, `Infrastructure/Persistence/`, rồi tạo migration |
 | Đổi định dạng lỗi | `SharedKernel/Http/`, `Api/Composition/ErrorHandling.cs` |
 | Hiểu vì sao code khác thiết kế | `docs/decisions.md` (các mục D-01...) |
@@ -113,6 +114,7 @@ Auth      ↔ Customer, Operation   qua interface trong SharedKernel
 - **DTO:** gói dữ liệu để chuyển giữa các tầng.
 - **Entity:** lớp C# ứng với một bảng.
 - **Repository:** lớp chuyên truy vấn database.
+- **Khóa hàng (`GetForUpdateAsync`, `Lock...Async`):** giữ một dòng trong database để yêu cầu khác phải chờ, tránh hai người cùng sửa (D-28).
 - **Migration:** kịch bản thay đổi cấu trúc database. Các file trong `Migrations/` do công cụ sinh ra, người mới chưa cần đọc.
 - **`async` / `...Async`:** hàm chạy bất đồng bộ (chờ database mà không chặn máy chủ).
 - **`CancellationToken ct`:** tín hiệu hủy khi client bỏ yêu cầu.
@@ -139,6 +141,7 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 - **[ErrorHandling.cs](../src/PetSpa.Api/Composition/ErrorHandling.cs)**: Chuẩn hóa mọi phản hồi lỗi của API thành ProblemDetails có "code" và "traceId".
   - `AddPetSpaErrorHandling`: Đăng ký dịch vụ ProblemDetails và bộ xử lý ngoại lệ toàn cục.
   - `UsePetSpaErrorHandling`: Bắt ngoại lệ chưa xử lý và gắn ProblemDetails cho các mã lỗi không có nội dung (401, 403, 429...).
+  - `DefaultDetail`: Thông điệp cho lỗi do middleware trả ra (xác thực, phân quyền, giới hạn tần suất), vốn không có nội dung.
   - `IsDatabaseUnavailable`: Lỗi kết nối, timeout hoặc lỗi PostgreSQL thuộc loại tạm thời (hết tài nguyên, deadlock...) mới được xem là tạm thời. PostgresException là lớp con của NpgsqlException: lỗi ràng buộc dữ liệu không được báo 503.
   - `ClassifyConstraintViolation`: Lỗi vi phạm ràng buộc dữ liệu chưa được module bắt riêng: trả 409 hoặc 400 thay vì 503/500.
   - `FindNpgsqlException`: Lần theo chuỗi ngoại lệ để tìm lỗi của PostgreSQL.
@@ -150,7 +153,8 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `MapHealthEndpoint`: Đăng ký GET /health và /health/ready.
 - **[OpenApiRegistration.cs](../src/PetSpa.Api/Composition/OpenApiRegistration.cs)**: Cấu hình tài liệu OpenAPI và khai báo xác thực Bearer để thử các tuyến cần đăng nhập trên Swagger UI.
   - `AddPetSpaOpenApi`: Cấu hình tài liệu API và Swagger.
-- **[RequestLogging.cs](../src/PetSpa.Api/Composition/RequestLogging.cs)**: Ghi một dòng log cho mỗi request: phương thức, đường dẫn, mã trạng thái và thời gian xử lý.
+- **[RequestLogging.cs](../src/PetSpa.Api/Composition/RequestLogging.cs)**: Ghi một dòng log cho mỗi request: phương thức, đường dẫn, mã trạng thái và thời gian xử lý. Không ghi body, query string hay header để không lộ mật khẩu, token hay số điện thoại (BR-GEN-08).
+  - `AddRequestLogging`: Log "Request starting/finished" có sẵn của ASP.NET Core ghi cả query string nên phải tắt. Đặt mức log ở đây vì gói publish không có appsettings.json, và App Service trên Linux đổi dấu chấm trong tên App setting thành "_".
   - `UseRequestLogging`: Ghi một dòng log cho mỗi request.
 
 ### `(gốc)`
@@ -209,9 +213,7 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `IsManager`: Kiểm tra tài khoản nhân sự có vai trò quản lý (chính sách Manager).
   - `CanManageStaff`: Kiểm tra tài khoản nhân sự có vai trò quản lý hoặc quản trị viên (chính sách ManagerOrAdmin).
   - `CanRecordStaffShift`: Kiểm tra quyền ghi nhận vào ca hoặc kết thúc ca: chỉ chính nhân viên của ca, để giờ thực tế không bị ghi hộ.
-  - `CanManageCustomers`: Kiểm tra tài khoản có quyền quản lý hồ sơ khách hàng (lễ tân, quản lý).
   - `CanManageOperations`: Kiểm tra quyền điều phối vận hành tại quầy (lễ tân, quản lý), cùng tập vai trò với chính sách FrontDesk.
-  - `CanAccessCustomer`: Kiểm tra quyền truy cập khách hàng.
   - `ReadAccount`: Đọc và kiểm tra các claim tài khoản.
   - `SingleValue`: Lấy giá trị claim duy nhất.
 
@@ -272,11 +274,6 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 ### `Application/Dtos/`
 
 - **[CategoryDto.cs](../src/PetSpa.Modules/Resource/Application/Dtos/CategoryDto.cs)**: Định nghĩa dữ liệu danh mục dịch vụ trả về cho bên gọi.
-- **[ResourceResult.cs](../src/PetSpa.Modules/Resource/Application/Dtos/ResourceResult.cs)**: Định nghĩa kết quả nghiệp vụ danh mục dịch vụ và lỗi tương ứng.
-  - `Success`: Tạo kết quả thành công kèm dữ liệu trả về.
-  - `NotFound`: Tạo kết quả báo không tìm thấy bản ghi.
-  - `Conflict`: Tạo kết quả báo xung đột dữ liệu hoặc trạng thái.
-  - `Invalid`: Tạo kết quả kèm lỗi kiểm tra theo từng trường.
 - **[ServiceDto.cs](../src/PetSpa.Modules/Resource/Application/Dtos/ServiceDto.cs)**: Định nghĩa dữ liệu dịch vụ trả về cho bên gọi.
 - **[ServiceOptionDto.cs](../src/PetSpa.Modules/Resource/Application/Dtos/ServiceOptionDto.cs)**: Định nghĩa dữ liệu tùy chọn dịch vụ trả về cho bên gọi.
 - **[ServiceSuggestionDto.cs](../src/PetSpa.Modules/Resource/Application/Dtos/ServiceSuggestionDto.cs)**: Định nghĩa dữ liệu một tùy chọn dịch vụ được gợi ý kèm lý do.
@@ -365,8 +362,7 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ### `Endpoints/`
 
-- **[ResourceEndpointResults.cs](../src/PetSpa.Modules/Resource/Endpoints/ResourceEndpointResults.cs)**: Định nghĩa cách chuyển kết quả danh mục thành phản hồi HTTP và gắn chính sách quản lý.
-  - `ToHttpResult`: Chuyển trạng thái nghiệp vụ và dữ liệu đi kèm thành phản hồi HTTP.
+- **[ResourceEndpointResults.cs](../src/PetSpa.Modules/Resource/Endpoints/ResourceEndpointResults.cs)**: Gắn chính sách quản lý danh mục và mã lỗi quyền cho các tuyến ghi của Resource.
   - `RequireResourceManager`: Gắn chính sách yêu cầu quyền quản lý danh mục vào tuyến.
 
 ### `Endpoints/Responses/`
@@ -463,8 +459,10 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ### `Application/Abstractions/`
 
+- **[ICustomerRepository.cs](../src/PetSpa.Modules/Customer/Application/Abstractions/ICustomerRepository.cs)**: Khai báo các thao tác đọc và ghi hồ sơ khách hàng mà tầng nghiệp vụ sử dụng.
 - **[ICustomerService.cs](../src/PetSpa.Modules/Customer/Application/Abstractions/ICustomerService.cs)**: Khai báo các thao tác đọc và xử lý hồ sơ khách hàng cho tầng gọi.
-- **[IPetServices.cs](../src/PetSpa.Modules/Customer/Application/Abstractions/IPetServices.cs)**: Khai báo các thao tác đọc và xử lý hồ sơ thú cưng cho tầng gọi.
+- **[IPetRepository.cs](../src/PetSpa.Modules/Customer/Application/Abstractions/IPetRepository.cs)**: Khai báo các thao tác đọc và ghi hồ sơ thú cưng mà tầng nghiệp vụ sử dụng.
+- **[IPetService.cs](../src/PetSpa.Modules/Customer/Application/Abstractions/IPetService.cs)**: Khai báo các thao tác đọc và xử lý hồ sơ thú cưng cho tầng gọi.
 
 ### `Application/`
 
@@ -478,12 +476,10 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 - **[CustomerService.cs](../src/PetSpa.Modules/Customer/Application/Services/CustomerService.cs)**: Xử lý tra cứu và cập nhật hồ sơ khách hàng.
   - `GetAsync`: Đọc khách hàng ACTIVE; keyword khớp một phần họ tên (không phân biệt hoa thường) hoặc một phần số điện thoại.
-  - `EscapeLikePattern`: Trong mẫu LIKE, '%' và '_' là ký tự đại diện. Thêm '\' trước chúng (và trước chính '\') để khách gõ "50%" thì tìm đúng chuỗi "50%" chứ không phải "50 + bất kỳ".
   - `GetByIdAsync`: Đọc khách hàng theo mã và trả kết quả tìm thấy.
   - `CreateAsync`: Lưu hồ sơ khách hàng mới. Dữ liệu đã được kiểm tra ở endpoint bằng validator của request.
   - `UpdateAsync`: Cập nhật các trường được gửi và làm mới dấu quyền nếu trạng thái đổi.
   - `SaveAsync`: Lưu hồ sơ, ánh xạ phản hồi và xử lý lỗi trùng thông tin liên hệ.
-  - `IsDuplicateContact`: Lỗi lưu có phải do trùng số điện thoại hoặc email (vi phạm chỉ mục unique) hay không.
 - **[PetService.cs](../src/PetSpa.Modules/Customer/Application/Services/PetService.cs)**: Xử lý tra cứu và cập nhật hồ sơ thú cưng.
   - `GetByIdAsync`: Đọc hồ sơ thú cưng theo mã và trả phản hồi tương ứng.
   - `GetAllByIdAsync`: Đọc danh sách thú cưng theo mã khách hàng và phân biệt hồ sơ khách hàng không tồn tại.
@@ -507,9 +503,7 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 - **[BookingContactDto.cs](../src/PetSpa.Modules/Customer/Contracts/Dtos/BookingContactDto.cs)**: Định nghĩa dữ liệu thông tin liên hệ lưu trên lịch hẹn trả về cho bên gọi.
 - **[BookingCustomerDto.cs](../src/PetSpa.Modules/Customer/Contracts/Dtos/BookingCustomerDto.cs)**: Định nghĩa dữ liệu hồ sơ khách hàng và thú cưng dùng để đặt lịch trả về cho bên gọi.
-- **[CustomerDto.cs](../src/PetSpa.Modules/Customer/Contracts/Dtos/CustomerDto.cs)**: Định nghĩa dữ liệu khách hàng trả về cho bên gọi.
 - **[PetCareInfoDto.cs](../src/PetSpa.Modules/Customer/Contracts/Dtos/PetCareInfoDto.cs)**: Định nghĩa thông tin chăm sóc thú cưng trả về cho module khác để nhân viên thực hiện dịch vụ đọc.
-- **[PetDTO.cs](../src/PetSpa.Modules/Customer/Contracts/Dtos/PetDTO.cs)**: Định nghĩa dữ liệu thú cưng trả về cho bên gọi.
 
 ### `Contracts/`
 
@@ -574,6 +568,25 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `CustomerDbContext`: Khởi tạo DbContext với cấu hình được cung cấp.
   - `OnModelCreating`: Cấu hình mô hình dữ liệu của DbContext.
 
+### `Infrastructure/Persistence/Repositories/`
+
+- **[CustomerRepository.cs](../src/PetSpa.Modules/Customer/Infrastructure/Persistence/Repositories/CustomerRepository.cs)**: Triển khai các thao tác đọc và ghi hồ sơ khách hàng qua EF Core.
+  - `BeginWriteAsync`: Mở giao dịch ghi cho hồ sơ khách hàng.
+  - `GetPageAsync`: Đọc một trang khách ACTIVE theo mã tăng dần; đọc thêm một người để biết còn trang sau.
+  - `GetByIdAsync`: Đọc khách hàng theo mã.
+  - `GetTrackedAsync`: Tải khách hàng kèm thú cưng (có theo dõi thay đổi) để cập nhật.
+  - `Add`: Đánh dấu hồ sơ mới để thêm khi lưu.
+  - `SaveAsync`: Lưu hồ sơ và báo lỗi trùng thông tin liên hệ.
+  - `FindDuplicate`: Cho biết trường bị trùng khi lỗi lưu là vi phạm chỉ mục unique của số điện thoại hoặc email; lỗi khác trả null.
+  - `EscapeLikePattern`: Trong mẫu LIKE, '%' và '_' là ký tự đại diện. Thêm '\' trước chúng (và trước chính '\') để khách gõ "50%" thì tìm đúng chuỗi "50%" chứ không phải "50 + bất kỳ".
+- **[PetRepository.cs](../src/PetSpa.Modules/Customer/Infrastructure/Persistence/Repositories/PetRepository.cs)**: Triển khai các thao tác đọc và ghi hồ sơ thú cưng qua EF Core.
+  - `GetByIdAsync`: Đọc thú cưng theo mã, không theo dõi thay đổi.
+  - `GetByCustomerAsync`: Đọc thú cưng của khách theo mã tăng dần; trả null nếu không có khách.
+  - `GetCustomerStatusAsync`: Đọc trạng thái chủ nuôi; trả null nếu không có khách.
+  - `GetTrackedAsync`: Tải thú cưng (có theo dõi thay đổi) để cập nhật.
+  - `Add`: Đánh dấu hồ sơ mới để thêm khi lưu.
+  - `SaveChangesAsync`: Lưu các thay đổi đang theo dõi.
+
 ### `Infrastructure/Services/`
 
 - **[CustomerAuthProfiles.cs](../src/PetSpa.Modules/Customer/Infrastructure/Services/CustomerAuthProfiles.cs)**: Xử lý truy vấn hồ sơ khách hàng để đăng ký và xác thực tài khoản.
@@ -599,12 +612,6 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `ParseStatus`: Đổi tên trạng thái HTTP sang trạng thái nghiệp vụ; null khi giá trị không được phép.
 - **[BookingDto.cs](../src/PetSpa.Modules/Booking/Application/Dtos/BookingDto.cs)**: Định nghĩa dữ liệu lịch hẹn, chi tiết, phân trang và người thao tác.
   - `CanAccess`: Kiểm tra người gọi thuộc nhóm lễ tân hoặc quản lý, hoặc là khách sở hữu lịch.
-- **[BookingResult.cs](../src/PetSpa.Modules/Booking/Application/Dtos/BookingResult.cs)**: Định nghĩa kết quả nghiệp vụ lịch hẹn và các trạng thái trả về.
-  - `Success`: Tạo kết quả thành công kèm dữ liệu trả về.
-  - `NotFound`: Tạo kết quả báo không tìm thấy bản ghi.
-  - `Forbidden`: Tạo kết quả từ chối thao tác do thiếu quyền.
-  - `Conflict`: Tạo kết quả báo xung đột dữ liệu hoặc trạng thái.
-  - `Invalid`: Tạo kết quả kèm lỗi kiểm tra theo từng trường.
 
 ### `Application/Services/`
 
@@ -638,9 +645,6 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 ### `Contracts/`
 
 - **[BookingContractDtos.cs](../src/PetSpa.Modules/Booking/Contracts/BookingContractDtos.cs)**: Định nghĩa dữ liệu lịch hẹn dùng khi bàn giao phiên, đồng bộ tiến độ hoặc tính tiền.
-  - `Success`: Tạo kết quả thành công kèm dữ liệu trả về.
-  - `NotFound`: Tạo kết quả báo không tìm thấy bản ghi.
-  - `Conflict`: Tạo kết quả báo xung đột dữ liệu hoặc trạng thái.
 - **[IBookingModule.cs](../src/PetSpa.Modules/Booking/Contracts/IBookingModule.cs)**: Khai báo hợp đồng bàn giao, đồng bộ tiến độ và dữ liệu tính tiền của lịch hẹn cho các module khác.
   - `GetHandoffCandidateAsync`: Chạy trong giao dịch của Operation để lịch và nhóm phiên được lưu cùng nhau. Đọc lịch và xác định các chi tiết có thể bàn giao hoặc đã bàn giao.
   - `MarkSessionsCreatedAsync`: Ghi mốc đã tạo phiên và tập chi tiết bàn giao trong giao dịch của module gọi.
@@ -698,7 +702,7 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 - **[BookingRepository.cs](../src/PetSpa.Modules/Booking/Infrastructure/Persistence/Repositories/BookingRepository.cs)**: Triển khai các thao tác truy vấn và ghi dữ liệu lịch hẹn qua EF Core.
   - `GetByIdAsync`: Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
-  - `GetTrackedAsync`: Tải lịch hẹn kèm chi tiết (có theo dõi thay đổi) để cập nhật.
+  - `GetForUpdateAsync`: Khóa hàng lịch hẹn đến hết giao dịch rồi mới đọc lịch kèm chi tiết (D-28). Yêu cầu đến sau chờ ở câu khóa, nên luôn thấy trạng thái mà yêu cầu trước vừa lưu.
   - `ReadPageAsync`: Áp dụng bộ lọc và cursor rồi đọc lịch hẹn cùng các dòng chi tiết.
   - `InTransactionAsync`: Mở giao dịch, chạy thao tác được truyền vào và xác nhận giao dịch khi hoàn tất.
   - `Add`: Đưa bản ghi mới vào danh sách chờ lưu.
@@ -822,6 +826,11 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ## Module Auth
 
+### `Application/Abstractions/`
+
+- **[IAccountRepository.cs](../src/PetSpa.Modules/Auth/Application/Abstractions/IAccountRepository.cs)**: Khai báo các thao tác đọc và ghi tài khoản đăng nhập mà tầng nghiệp vụ sử dụng.
+- **[ITokens.cs](../src/PetSpa.Modules/Auth/Application/Abstractions/ITokens.cs)**: Khai báo việc phát hành và kiểm tra các loại mã mà tầng nghiệp vụ xác thực sử dụng.
+
 ### `Application/Services/`
 
 - **[AccountService.cs](../src/PetSpa.Modules/Auth/Application/Services/AccountService.cs)**: Xử lý cấp mã kích hoạt cho khách hàng và quản lý tài khoản đăng nhập.
@@ -853,6 +862,10 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `IsDatabaseUnavailable`: Chỉ lỗi kết nối hoặc lỗi PostgreSQL tạm thời; lỗi ràng buộc (PostgresException không tạm thời) không tính.
   - `LimitByIp`: Áp dụng giới hạn theo địa chỉ IP kết nối và số yêu cầu trong mỗi cửa sổ.
   - `MapAuthModuleEndpoint`: Gắn các nhóm tuyến API của module xác thực.
+
+### `Domain/Entities/`
+
+- **[Account.cs](../src/PetSpa.Modules/Auth/Domain/Entities/Account.cs)**: Lưu thông tin đăng nhập, liên kết hồ sơ và phiên bản token của tài khoản.
 
 ### `Endpoints/`
 
@@ -888,9 +901,27 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ### `Infrastructure/Persistence/`
 
-- **[Account.cs](../src/PetSpa.Modules/Auth/Infrastructure/Persistence/Account.cs)**: Lưu thông tin đăng nhập, liên kết hồ sơ và phiên bản token của tài khoản.
 - **[AuthDbContext.cs](../src/PetSpa.Modules/Auth/Infrastructure/Persistence/AuthDbContext.cs)**: Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module xác thực.
   - `OnModelCreating`: Ánh xạ bảng tài khoản và ràng buộc mỗi tài khoản liên kết đúng một loại hồ sơ.
+
+### `Infrastructure/Persistence/Repositories/`
+
+- **[AccountRepository.cs](../src/PetSpa.Modules/Auth/Infrastructure/Persistence/Repositories/AccountRepository.cs)**: Triển khai các thao tác đọc và ghi tài khoản đăng nhập qua EF Core.
+  - `BeginWriteAsync`: Mở giao dịch ghi cho tài khoản.
+  - `GetByPhoneAsync`: Đọc tài khoản theo số đăng nhập, không theo dõi thay đổi.
+  - `GetByIdAsync`: Đọc tài khoản theo mã, không theo dõi thay đổi.
+  - `GetByCustomerAsync`: Đọc tài khoản của khách hàng, không theo dõi thay đổi.
+  - `ExistsForCustomerAsync`: Khách hàng đã có tài khoản hay chưa.
+  - `GetTrackedCustomerByPhoneAsync`: Tải tài khoản khách hàng theo số đăng nhập (có theo dõi thay đổi) để cập nhật.
+  - `GetTrackedEnabledAsync`: Tải tài khoản đang bật theo mã (có theo dõi thay đổi) để cập nhật.
+  - `GetTrackedByStaffAsync`: Tải tài khoản nhân viên (có theo dõi thay đổi) để cập nhật.
+  - `TryRecordLoginAsync`: Ghi lần đăng nhập và đặt lại bộ đếm sai bằng một câu UPDATE có điều kiện. Điều kiện WHERE bảo đảm tài khoản chưa bị đổi (mật khẩu, TokenVersion, bật/tắt, khóa) từ lúc đọc; nếu đã bị đổi thì không có dòng nào được cập nhật.
+  - `RecordFailedLoginAsync`: Tăng số lần sai trong một câu UPDATE nguyên tử; đủ `maxAttempts` thì khóa tạm và đếm lại từ 0. Tài khoản đang bị khóa tạm thì không đếm thêm.
+  - `TryRevokeTokensAsync`: Tăng TokenVersion nếu nó vẫn bằng `version`; trả false nếu đã bị đổi.
+  - `LockByStaffAsync`: Khóa hàng tài khoản của các nhân viên theo mã tăng dần, giữ đến khi giao dịch của bên gọi kết thúc.
+  - `GetStaffIdsAbleToLogInAsync`: Trong các nhân viên cho trước, lấy mã của những người có tài khoản đang bật và không bị khóa tạm.
+  - `TryInsertAsync`: Thêm tài khoản mới; trùng số đăng nhập hoặc hồ sơ đã có tài khoản thì PostgreSQL báo lỗi unique.
+  - `TrySaveAsync`: Lưu tài khoản đang theo dõi. TokenVersion là concurrency token: nếu yêu cầu khác vừa đổi nó thì EF báo xung đột.
 
 ### `Infrastructure/Services/`
 
@@ -933,10 +964,10 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 - **[CurrentSessionQueue.cs](../src/PetSpa.Modules/Operation/Application/Services/CurrentSessionQueue.cs)**: Quy tắc giữ nhóm phiên trong hàng chờ của quầy (OPS-21, D-25).
   - `Classify`: Phân loại một nhóm theo trạng thái lịch, phiên còn mở và hóa đơn hiệu lực (nếu có). Chỉ đóng khi kết quả không thể đổi nữa: lịch đã hủy, lịch đã chốt mà không có dịch vụ hoàn thành (D-24, không lập hóa đơn) hoặc hóa đơn đã PAID (chưa có nghiệp vụ hủy hay hoàn tiền hóa đơn PAID, D-15).
 - **[RoomService.cs](../src/PetSpa.Modules/Operation/Application/Services/RoomService.cs)**: Xử lý quản lý phòng và tra tình trạng sử dụng theo thời gian.
-  - `GetAllRoom`: Lấy danh sách phòng theo quyền điều phối vận hành.
-  - `GetRoom`: Đọc một phòng theo mã.
-  - `CreateRoom`: Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.
-  - `UpdateRoom`: Kiểm tra quyền, mã phòng và trạng thái trước khi cập nhật.
+  - `GetAllRoomAsync`: Lấy danh sách phòng theo quyền điều phối vận hành.
+  - `GetRoomAsync`: Đọc một phòng theo mã.
+  - `CreateRoomAsync`: Kiểm tra quyền và dữ liệu trước khi yêu cầu tạo phòng.
+  - `UpdateRoomAsync`: Kiểm tra quyền, mã phòng và trạng thái trước khi cập nhật.
   - `ValidateText`: Bỏ khoảng trắng đầu cuối; báo lỗi nếu thiếu, rỗng hoặc vượt độ dài cột.
   - `GetAvailableRoomsAsync`: OPS-04: Tra phòng trống tại thời điểm hiện tại hoặc theo khoảng thời gian.
   - `GetUnavailableRoomsAsync`: OPS-04: Tra phòng không khả dụng tại thời điểm hiện tại hoặc theo khoảng thời gian.
@@ -1031,8 +1062,8 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ### `Endpoints/`
 
-- **[MeEndpoint.cs](../src/PetSpa.Modules/Operation/Endpoints/MeEndpoint.cs)**: Đăng ký các tuyến để nhân viên xem ca làm, phiên được giao và thông báo của mình.
-  - `MapMeEndpoint`: Đăng ký các route đọc dữ liệu cá nhân và đánh dấu thông báo đã đọc.
+- **[MeEndpoints.cs](../src/PetSpa.Modules/Operation/Endpoints/MeEndpoints.cs)**: Đăng ký các tuyến để nhân viên xem ca làm, phiên được giao và thông báo của mình.
+  - `MapMeEndpoints`: Đăng ký các route đọc dữ liệu cá nhân và đánh dấu thông báo đã đọc.
   - `GetMyProfileAsync`: Đọc hồ sơ của tôi.
   - `UpdateMyProfileAsync`: Sửa một phần hồ sơ của tôi; không đổi được role, trạng thái, chức vụ.
   - `GetMyStaffShiftsAsync`: Ca của tôi theo khoảng ngày giờ Việt Nam; mặc định 7 ngày trước đến 30 ngày sau hôm nay.
@@ -1045,7 +1076,6 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 - **[AssignStaffRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/AssignStaffRequest.cs)**: Định nghĩa yêu cầu phân công nhân viên phụ trách phiên.
 - **[CreateRoomRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/CreateRoomRequest.cs)**: Định nghĩa dữ liệu gửi lên khi tạo phòng dịch vụ; tầng nghiệp vụ kiểm tra bắt buộc và độ dài.
 - **[CreateServiceSessionGroupRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/CreateServiceSessionGroupRequest.cs)**: Định nghĩa yêu cầu tạo nhóm phiên và kế hoạch phòng, giờ cho từng chi tiết lịch.
-- **[CreateServiceSessionRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/CreateServiceSessionRequest.cs)**: Định nghĩa dữ liệu gửi lên khi tạo phiên dịch vụ.
 - **[CreateStaffRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/CreateStaffRequest.cs)**: Định nghĩa dữ liệu gửi lên khi tạo nhân viên.
 - **[CreateStaffShiftRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/CreateStaffShiftRequest.cs)**: Định nghĩa dữ liệu gửi lên khi tạo ca làm của nhân viên.
 - **[ReassignStaffRequest.cs](../src/PetSpa.Modules/Operation/Endpoints/Requests/ReassignStaffRequest.cs)**: Định nghĩa yêu cầu thay nhân viên phụ trách một phân công.
@@ -1060,7 +1090,6 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ### `Endpoints/Responses/`
 
-- **[AvailableRoomListResponse.cs](../src/PetSpa.Modules/Operation/Endpoints/Responses/AvailableRoomListResponse.cs)**: Định nghĩa dữ liệu trả về cho danh sách phòng trả về khi tra khả dụng.
 - **[MyNotificationListResponse.cs](../src/PetSpa.Modules/Operation/Endpoints/Responses/MyNotificationListResponse.cs)**: Định nghĩa một trang thông báo của nhân viên; UnreadCount tính trên mọi thông báo, NextCursor null khi hết dữ liệu.
 - **[MyServiceSessionResponse.cs](../src/PetSpa.Modules/Operation/Endpoints/Responses/MyServiceSessionResponse.cs)**: Định nghĩa dữ liệu trả về cho phiên dịch vụ có phân công còn hiệu lực của nhân viên.
 - **[PagedStaffShiftResponse.cs](../src/PetSpa.Modules/Operation/Endpoints/Responses/PagedStaffShiftResponse.cs)**: Định nghĩa dữ liệu trả về cho một trang ca làm và khóa để tải trang tiếp theo.
@@ -1075,16 +1104,16 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 
 ### `Endpoints/`
 
-- **[RoomEndpoint.cs](../src/PetSpa.Modules/Operation/Endpoints/RoomEndpoint.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho phòng dịch vụ.
-  - `MapRoomEndpoint`: Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho phòng dịch vụ.
+- **[RoomEndpoints.cs](../src/PetSpa.Modules/Operation/Endpoints/RoomEndpoints.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho phòng dịch vụ.
+  - `MapRoomEndpoints`: Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho phòng dịch vụ.
   - `GetRoomsAsync`: Đọc danh sách phòng dịch vụ.
   - `GetRoomAsync`: Đọc một phòng dịch vụ theo mã.
   - `CreateRoomAsync`: Chuyển yêu cầu HTTP đến nghiệp vụ tạo phòng dịch vụ; 201 kèm Location tới GET /api/rooms/{id}.
   - `UpdateRoomAsync`: Cập nhật một phần phòng dịch vụ; trường không gửi giữ nguyên.
   - `GetAvailableRoomsAsync`: Tra phòng trống tại thời điểm hiện tại hoặc trong khoảng giờ yêu cầu.
   - `GetUnavailableRoomsAsync`: Tra phòng không khả dụng tại thời điểm hiện tại hoặc trong khoảng giờ yêu cầu.
-- **[ServiceSessionEndpoint.cs](../src/PetSpa.Modules/Operation/Endpoints/ServiceSessionEndpoint.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho phiên dịch vụ.
-  - `MapServiceSessionEndpoint`: Đăng ký các route phiên dịch vụ, phân công (OPS-07 -> OPS-07C) và bắt đầu thực hiện phiên (OPS-08).
+- **[ServiceSessionEndpoints.cs](../src/PetSpa.Modules/Operation/Endpoints/ServiceSessionEndpoints.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho phiên dịch vụ.
+  - `MapServiceSessionEndpoints`: Đăng ký các route phiên dịch vụ, phân công (OPS-07 -> OPS-07C) và bắt đầu thực hiện phiên (OPS-08).
   - `CreateGroupAsync`: Gửi kế hoạch phòng và khung giờ từng chi tiết để tạo nhóm phiên.
   - `GetCurrentAsync`: Đọc nhóm phiên dịch vụ đang được theo dõi theo trang.
   - `GetServiceSessionByIdAsync`: OPS-07C: Xem chi tiết phiên dịch vụ (kiểm tra quyền lễ tân/quản lý hoặc nhân viên còn phân công hiệu lực).
@@ -1094,8 +1123,8 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `ReassignStaffAsync`: OPS-07A: Đổi nhân viên phụ trách phân công và lưu lịch sử.
   - `RevokeAssignmentAsync`: OPS-07B: Hủy phân công mềm trên phiên WAITING.
   - `SendAssignmentReminderAsync`: OPS-07C: Gửi nhắc việc thủ công.
-- **[StaffEndpoint.cs](../src/PetSpa.Modules/Operation/Endpoints/StaffEndpoint.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho nhân viên.
-  - `MapStaffEndpoint`: Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho nhân viên.
+- **[StaffEndpoints.cs](../src/PetSpa.Modules/Operation/Endpoints/StaffEndpoints.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho nhân viên.
+  - `MapStaffEndpoints`: Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho nhân viên.
   - `GetStaffsAsync`: Đọc danh sách hồ sơ nhân viên theo quyền quản lý.
   - `GetStaffByIdAsync`: Đọc hồ sơ nhân viên theo mã.
   - `CreateStaffAsync`: Chuyển yêu cầu HTTP đến nghiệp vụ tạo nhân viên.
@@ -1103,8 +1132,8 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `DeleteStaffAsync`: Yêu cầu chuyển sang không hoạt động cho nhân viên.
   - `GetAvailableStaffAsync`: Tra nhân viên có thể nhận việc theo khung giờ yêu cầu.
   - `GetUnAvailableStaffAsync`: Tra nhân viên đang bận theo khung giờ yêu cầu.
-- **[StaffShiftEndpoint.cs](../src/PetSpa.Modules/Operation/Endpoints/StaffShiftEndpoint.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho ca làm của nhân viên.
-  - `MapStaffShiftEndpoint`: Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho ca làm của nhân viên.
+- **[StaffShiftEndpoints.cs](../src/PetSpa.Modules/Operation/Endpoints/StaffShiftEndpoints.cs)**: Đăng ký các tuyến HTTP và chính sách truy cập cho ca làm của nhân viên.
+  - `MapStaffShiftEndpoints`: Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho ca làm của nhân viên.
   - `GetStaffShiftsAsync`: Đọc danh sách ca làm của nhân viên theo bộ lọc được gửi.
   - `CreateStaffShiftAsync`: Chuyển yêu cầu HTTP đến nghiệp vụ tạo ca làm của nhân viên.
   - `UpdateStaffShiftAsync`: Cập nhật một phần ca làm: lịch ca hoặc trạng thái.
@@ -1128,6 +1157,9 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 ### `Infrastructure/Persistence/`
 
 - **[OperationDbContext.cs](../src/PetSpa.Modules/Operation/Infrastructure/Persistence/OperationDbContext.cs)**: Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module vận hành.
+  - `LockSessionAsync`: Khóa hàng trong giao dịch đang mở, giữ đến khi giao dịch kết thúc (D-28). Khóa trước, đọc dữ liệu sau. Mọi thao tác khóa theo cùng thứ tự phiên, phòng, nhân viên và theo mã tăng dần, để không chờ vòng tròn lẫn nhau.
+  - `LockRoomAsync`: Khóa hàng phòng trong giao dịch đang mở (D-28).
+  - `LockStaffAsync`: Khóa các hàng nhân viên theo mã tăng dần (D-28).
   - `OperationDbContext`: Khởi tạo DbContext với cấu hình được cung cấp.
   - `OnModelCreating`: Cấu hình mô hình dữ liệu của DbContext.
 
@@ -1156,17 +1188,18 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `HasSessionsForDetailsAsync`: Kiểm tra có phiên nào đã được tạo cho các chi tiết lịch hẹn được chỉ định.
   - `HasRunningRoomSessionAsync`: Kiểm tra phòng đang có phiên thực hiện, có thể loại trừ một phiên.
   - `AddRange`: Đưa nhóm phiên dịch vụ mới vào danh sách chờ lưu.
-  - `GetByIdWithDetailsAsync`: Đọc phiên kèm phòng và toàn bộ phân công (kèm thông tin nhân viên) có tracking để cập nhật hoặc bắt đầu phiên.
+  - `GetForUpdateAsync`: Khóa phiên rồi đọc kèm phòng và toàn bộ phân công (kèm thông tin nhân viên) để cập nhật hoặc bắt đầu phiên.
   - `GetByIdReadOnlyAsync`: Đọc chi tiết phiên dịch vụ không tracking để kiểm tra quyền truy cập và trả dữ liệu cho client.
   - `GetActiveAssignedSessionsByStaffIdAsync`: Truy vấn phiên gắn với phân công còn hiệu lực của nhân viên: phiên chưa xong, phiên hoàn tất và phiên dừng vì sự cố trong khoảng (OPS-11). Sự cố giữ phân công nên nhân viên vẫn thấy việc đã nhận (D-24).
-  - `GetRoomByIdAsync`: Lấy thông tin phòng theo Id (không tracking).
+  - `LockStaffAsync`: Khóa các nhân viên theo mã tăng dần.
+  - `GetRoomForUpdateAsync`: Khóa phòng rồi đọc thông tin phòng (không tracking).
   - `HasOverlappingRoomSessionAsync`: Kiểm tra phòng có phiên hiệu lực nào khác giao khoảng [startUtc, endUtc) hay không.
   - `GetStaffIdsWithCoveringShiftAsync`: Trả về các staffId có ca làm SCHEDULED hoặc WORKING bao phủ trọn [startTime, endTime] trong ngày shiftDate.
   - `GetStaffIdsWithOverlappingAssignmentAsync`: Trả về các staffId đang có phân công còn hiệu lực trùng khoảng [startUtc, endUtc) trên phiên hiệu lực khác.
   - `SaveChangesAsync`: Lưu thay đổi phiên dịch vụ xuống cơ sở dữ liệu.
 - **[StaffAssignmentRepository.cs](../src/PetSpa.Modules/Operation/Infrastructure/Persistence/Repositories/StaffAssignmentRepository.cs)**: Triển khai các thao tác truy vấn và ghi dữ liệu phân công nhân viên qua EF Core.
-  - `GetSessionWithAssignmentsAsync`: Đọc phiên dịch vụ kèm thông tin phòng và danh sách phân công (kèm nhân viên) để phục vụ kiểm tra và cập nhật.
-  - `GetStaffByIdAsync`: Lấy hồ sơ nhân viên (không tracking) để kiểm tra tồn tại và trạng thái hoạt động.
+  - `GetSessionForUpdateAsync`: Khóa phiên rồi đọc kèm thông tin phòng và danh sách phân công (kèm nhân viên) để kiểm tra và cập nhật.
+  - `GetStaffForUpdateAsync`: Khóa nhân viên rồi đọc hồ sơ (không tracking) để kiểm tra tồn tại và trạng thái hoạt động.
   - `HasCoveringShiftAsync`: Kiểm tra có ca làm SCHEDULED hoặc WORKING của nhân viên trong ngày shiftDate bao phủ trọn [startTime, endTime].
   - `HasOverlappingActiveAssignmentAsync`: Kiểm tra phân công hiệu lực khác của nhân viên có giao khoảng [startUtc, endUtc) trên phiên hiệu lực khác không.
   - `AddAsync`: Thêm bản ghi phân công mới vào DbContext.
@@ -1180,6 +1213,9 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `AddAsync`: Thêm thông báo mới vào DbContext.
   - `SaveChangesAsync`: Ghi thay đổi thông báo xuống cơ sở dữ liệu.
 - **[StaffRepository.cs](../src/PetSpa.Modules/Operation/Infrastructure/Persistence/Repositories/StaffRepository.cs)**: Triển khai các thao tác truy vấn và ghi dữ liệu nhân viên qua EF Core.
+  - `BeginWriteAsync`: Mở giao dịch ghi cho hồ sơ nhân viên.
+  - `GetForUpdateAsync`: Khóa hàng nhân viên rồi mới đọc (D-28), giữ khóa đến khi giao dịch kết thúc.
+  - `CountPendingWorkAsync`: Đếm phân công còn hiệu lực trên phiên chưa xong, và ca đang làm hoặc đã lên lịch từ `today` trở đi.
   - `GetPageAsync`: Đọc một trang nhân viên theo mã tăng dần; đọc thêm một người để biết còn trang sau.
   - `GetByIdAsync`: Đọc nhân viên theo mã và trả kết quả tìm thấy.
   - `CreateAsync`: Tạo và lưu nhân viên.
@@ -1192,10 +1228,9 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
   - `GetByStaffIdAsync`: Đọc các ca làm của một nhân viên.
   - `GetPageAsync`: Lọc ca làm rồi lấy một trang theo thứ tự ngày, giờ và mã ca.
   - `ProjectShifts`: Chọn ra các trường của ca làm để trả về.
-  - `GetStaffInfoAsync`: Đọc mã, tên và trạng thái nhân viên phục vụ kiểm tra ca làm.
+  - `GetStaffForUpdateAsync`: Khóa nhân viên rồi đọc mã, tên và trạng thái phục vụ kiểm tra ca làm.
   - `HasOverlappingShiftAsync`: Kiểm tra ca còn hiệu lực của nhân viên có giao với khung giờ yêu cầu.
-  - `GetByIdAsync`: Đọc ca làm của nhân viên theo mã và trả kết quả tìm thấy.
-  - `GetByIdWithStaffAsync`: Đọc ca làm theo mã kèm thông tin nhân viên.
+  - `GetForUpdateAsync`: Khóa nhân viên của ca rồi đọc ca kèm thông tin nhân viên. Khóa nhân viên (không khóa ca) vì việc xếp ca và phân công của một người đều kiểm tra lẫn nhau; ca không bao giờ đổi sang người khác.
   - `GetConflictingSessionIdsForShiftUpdateAsync`: Tìm các phiên đã phân công từng được ca cũ bao phủ nhưng sẽ nằm ngoài ca mới.
   - `HasActiveAssignedSessionsInWindowAsync`: Kiểm tra nhân viên có phân công còn hiệu lực trong khung giờ của ca.
   - `HasInProgressAssignedSessionsAsync`: Kiểm tra nhân viên còn phân công trên phiên đang thực hiện.
@@ -1228,7 +1263,9 @@ Mô tả lấy từ chú thích trong code (một số chỗ thiếu chú thích
 ### `tests/PetSpa.ServerTests/`
 
 - **[ApiAssert.cs](../tests/PetSpa.ServerTests/ApiAssert.cs)**: Các hàm kiểm tra và đọc JSON dùng chung cho kịch bản server.
+- **[ApiContractTests.cs](../tests/PetSpa.ServerTests/ApiContractTests.cs)**: Hợp đồng API không cần PostgreSQL: openapi.yaml khớp các tuyến, hạn mức đăng nhập theo IP sau proxy, định dạng lỗi và log.
 - **[ApiClient.cs](../tests/PetSpa.ServerTests/ApiClient.cs)**: Gửi request HTTP tới API đang chạy trên Kestrel và đọc phản hồi; dùng chung cho mọi bước kịch bản.
+- **[ConcurrencyTests.cs](../tests/PetSpa.ServerTests/ConcurrencyTests.cs)**: Hai request ghi chồng lên nhau phải cho kết quả như chạy lần lượt (D-28); chạy trên PostgreSQL thật.
 - **[DatabaseFixture.cs](../tests/PetSpa.ServerTests/DatabaseFixture.cs)**: Áp dụng migration của sáu module và ghi tài khoản nhân viên mẫu; chạy một lần cho mỗi lần chạy test.
 - **[ErrorHandlingTests.cs](../tests/PetSpa.ServerTests/ErrorHandlingTests.cs)**: Chỉ lỗi kết nối hoặc lỗi PostgreSQL tạm thời mới trả 503; lỗi ràng buộc dữ liệu trả 409/400. Không cần database.
 - **[ScenarioState.cs](../tests/PetSpa.ServerTests/ScenarioState.cs)**: Dữ liệu một bước tạo ra để các bước sau dùng: token, mã khách, danh mục, booking, phiên và hóa đơn.

@@ -1,5 +1,4 @@
 // Khai báo truy vấn tùy chọn có thể đặt và mô tả dùng cho lịch hẹn đã tạo.
-using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Contracts;
 

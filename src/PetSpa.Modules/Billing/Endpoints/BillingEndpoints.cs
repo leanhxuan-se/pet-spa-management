@@ -7,7 +7,6 @@ using PetSpa.Modules.Billing.Application.Dtos;
 using PetSpa.Modules.Billing.Application.Services;
 using PetSpa.Modules.Billing.Domain.Enums;
 using PetSpa.Modules.Billing.Endpoints.Requests;
-using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Http;
 

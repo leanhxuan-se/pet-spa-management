@@ -1,3 +1,4 @@
+// Hai request ghi chồng lên nhau phải cho kết quả như chạy lần lượt (D-28); chạy trên PostgreSQL thật.
 using System.Net;
 using System.Text.Json;
 using PetSpa.SharedKernel.Domain;
