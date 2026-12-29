@@ -1,27 +1,22 @@
 ﻿// Xử lý tra cứu và cập nhật hồ sơ thú cưng.
 using Mapster;
-using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Customer.Application.Abstractions;
 using PetSpa.Modules.Customer.Domain.Entities;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
-using PetSpa.Modules.Customer.Infrastructure.Persistence;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Services;
 
-internal class PetService(
-    CustomerDbContext db) : IPetService
+internal class PetService(IPetRepository repository) : IPetService
 {
     // Đọc hồ sơ thú cưng theo mã và trả phản hồi tương ứng.
     public async Task<Result<PetResponse>> GetByIdAsync(long petId, CancellationToken ct)
     {
         // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
-        var pet = await db.Pets
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == petId, ct);
+        var pet = await repository.GetByIdAsync(petId, ct);
         if (pet is null)
         {
             return Result<PetResponse>.NotFound($"Pet with id {petId} not found");
@@ -31,14 +26,12 @@ internal class PetService(
         // 3. Trả kết quả xử lý.
         return Result<PetResponse>.Success(petResponse);
     }
+
     // Đọc danh sách thú cưng theo mã khách hàng và phân biệt hồ sơ khách hàng không tồn tại.
     public async Task<Result<List<PetResponse>>> GetAllByIdAsync(long id, CancellationToken ct)
     {
         // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
-        var pets = await db.Customers.AsNoTracking()
-            .Where(c => c.Id == id)
-            .Select(c => c.Pets.OrderBy(p => p.Id).ToList())
-            .SingleOrDefaultAsync(ct);
+        var pets = await repository.GetByCustomerAsync(id, ct);
         if (pets is null)
             return Result<List<PetResponse>>.NotFound($"Customer with id {id} not found");
 
@@ -48,19 +41,19 @@ internal class PetService(
         // 3. Trả kết quả xử lý.
         return Result<List<PetResponse>>.Success(petResponse);
     }
+
     // Tạo hồ sơ thú cưng cho chủ nuôi đang hoạt động.
     public async Task<Result<PetResponse>> CreateAsync(long customerId, CreatePetRequest req, CancellationToken ct)
     {
         // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng CreatePetRequestValidator.
         // 1. Chủ nuôi phải tồn tại và đang hoạt động.
-        var customer = await db.Customers.AsNoTracking().SingleOrDefaultAsync(c => c.Id == customerId, ct);
-
-        if (customer is null)
+        var customerStatus = await repository.GetCustomerStatusAsync(customerId, ct);
+        if (customerStatus is null)
         {
             return Result<PetResponse>.NotFound($"Customer with id {customerId} not found");
         }
 
-        if (customer.Status != CustomerStatus.ACTIVE)
+        if (customerStatus != CustomerStatus.ACTIVE)
         {
             return Result<PetResponse>.UnActive("CustomerInactive", $"Customer with id {customerId} is inactive");
         }
@@ -79,9 +72,9 @@ internal class PetService(
             Status = req.Status
         };
 
-        // 3. Thêm vào DbContext rồi lưu xuống DB.
-        db.Pets.Add(pet);
-        await db.SaveChangesAsync(ct);
+        // 3. Thêm và lưu xuống DB.
+        repository.Add(pet);
+        await repository.SaveChangesAsync(ct);
 
         // 4. Chuyển dữ liệu sang dạng trả về (Mapster chép các thuộc tính cùng tên).
         var petResponse = pet.Adapt<PetResponse>();
@@ -93,7 +86,7 @@ internal class PetService(
     {
         // Dữ liệu đầu vào đã được kiểm tra ở endpoint bằng UpdatePetRequestValidator.
         // 1. Lấy thông tin thú cưng từ cơ sở dữ liệu.
-        var pet = await db.Pets.SingleOrDefaultAsync(p => p.Id == petId, ct);
+        var pet = await repository.GetTrackedAsync(petId, ct);
         if (pet is null)
         {
             return Result<PetResponse>.NotFound($"Pet with id {petId} not found");
@@ -119,7 +112,7 @@ internal class PetService(
         pet.UpdatedAt = DateTime.UtcNow;
 
         // 4. Lưu các thay đổi.
-        await db.SaveChangesAsync(ct);
+        await repository.SaveChangesAsync(ct);
 
         // 5. Chuyển dữ liệu sang dạng trả về.
         var petResponse = pet.Adapt<PetResponse>();

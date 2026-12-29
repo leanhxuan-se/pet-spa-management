@@ -1,6 +1,5 @@
 ﻿// Định nghĩa dữ liệu khách hàng trả về cho bên gọi.
 using PetSpa.Modules.Customer.Domain.Enums;
-using PetSpa.Modules.Customer.Endpoints.Responses;
 using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Contracts.Dtos;
@@ -18,6 +17,4 @@ public record CustomerDto
     public CustomerStatus Status { get; init; } = CustomerStatus.ACTIVE;
 
     public IReadOnlyList<PetDto>? Pets { get; init; } = [];
-
-
 }

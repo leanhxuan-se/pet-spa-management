@@ -1,14 +1,10 @@
 // Xử lý tra cứu và cập nhật hồ sơ khách hàng.
 using Mapster;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Npgsql;
 using PetSpa.Modules.Customer.Application.Abstractions;
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.Modules.Customer.Endpoints.Requests;
 using PetSpa.Modules.Customer.Endpoints.Responses;
-using PetSpa.Modules.Customer.Infrastructure.Persistence;
-using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
 using PetSpa.SharedKernel.Application.Abstractions;
 using PetSpa.SharedKernel.Application.Authentication;
 using CustomerTable = PetSpa.Modules.Customer.Domain.Entities.Customer;
@@ -18,57 +14,32 @@ using PetSpa.SharedKernel.Http;
 namespace PetSpa.Modules.Customer.Application.Services;
 
 internal sealed class CustomerService(
-    CustomerDbContext db, IAccountLoginPhones loginPhones) : ICustomerService
+    ICustomerRepository repository, IAccountLoginPhones loginPhones) : ICustomerService
 {
     // Đọc khách hàng ACTIVE; keyword khớp một phần họ tên (không phân biệt hoa thường) hoặc một phần số điện thoại.
     public async Task<Result<CursorPage<CustomerResponse>>> GetAsync(string? keyword, PageWindow window, CancellationToken ct)
     {
-        // 1. Bắt đầu từ truy vấn "mọi khách ACTIVE". IQueryable chỉ là câu truy vấn, chưa chạy xuống DB.
-        var query = db.Customers.AsNoTracking().Where(x => x.Status == CustomerStatus.ACTIVE);
-
-        // 2. Có từ khóa thì thêm điều kiện tìm kiếm.
+        // 1. Kiểm tra từ khóa. Từ khóa trông như số điện thoại thì tìm cả theo số, ngược lại chỉ tìm theo tên.
+        string? name = null;
+        string? phoneDigits = null;
         if (!string.IsNullOrWhiteSpace(keyword))
         {
-            var name = keyword.Trim().Normalize();
+            name = keyword.Trim().Normalize();
             if (name.Length > CustomerContact.FullNameMaxLength || name.Contains('\0'))
                 return Result<CursorPage<CustomerResponse>>.BadRequest("keyword",
                     $"Từ khóa phải là văn bản hợp lệ tối đa {CustomerContact.FullNameMaxLength} ký tự.");
-
-            // Mẫu ILIKE "%từ khóa%" = chứa từ khóa, không phân biệt hoa thường.
-            var namePattern = "%" + EscapeLikePattern(name) + "%";
-
-            // Từ khóa trông như số điện thoại thì tìm cả theo số, ngược lại chỉ tìm theo tên.
-            var digits = CustomerContact.PhoneSearchDigits(name);
-            if (digits is not null)
-                query = query.Where(x => x.Phone.Contains(digits) || EF.Functions.ILike(x.FullName, namePattern, "\\"));
-            else
-                query = query.Where(x => EF.Functions.ILike(x.FullName, namePattern, "\\"));
+            phoneDigits = CustomerContact.PhoneSearchDigits(name);
         }
 
-        // 3. Sắp theo mã, lấy đúng một trang rồi mới chạy truy vấn (ToListAsync).
-        var customers = await query
-            .OrderBy(x => x.Id)
-            .Skip(window.Skip).Take(window.Take)
-            .ProjectToType<CustomerResponse>()
-            .ToListAsync(ct);
-
-        // 4. Trang rỗng vẫn là kết quả hợp lệ (200 với items rỗng).
+        // 2. Đọc một trang; trang rỗng vẫn là kết quả hợp lệ (200 với items rỗng).
+        var customers = await repository.GetPageAsync(name, phoneDigits, window, ct);
         return Result<CursorPage<CustomerResponse>>.Success(CursorPaging.ToPage(customers, window));
     }
-
-    // Trong mẫu LIKE, '%' và '_' là ký tự đại diện. Thêm '\' trước chúng (và trước chính '\')
-    // để khách gõ "50%" thì tìm đúng chuỗi "50%" chứ không phải "50 + bất kỳ".
-    private static string EscapeLikePattern(string value)
-        => value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     // Đọc khách hàng theo mã và trả kết quả tìm thấy.
     public async Task<Result<CustomerResponse>> GetByIdAsync(long id, CancellationToken ct)
     {
-        var customer = await db.Customers.AsNoTracking()
-            .Where(x => x.Id == id)
-            .ProjectToType<CustomerResponse>()
-            .FirstOrDefaultAsync(ct);
-
+        var customer = await repository.GetByIdAsync(id, ct);
         if (customer is null)
             return Result<CustomerResponse>.NotFound("Customer not found");
         return Result<CustomerResponse>.Success(customer);
@@ -87,7 +58,7 @@ internal sealed class CustomerService(
             DateOfBirth = req.DateOfBirth,
             Status = CustomerStatus.ACTIVE
         };
-        db.Customers.Add(customer);
+        repository.Add(customer);
 
         // 2. Lưu; trùng số điện thoại hoặc email thì trả lỗi trùng.
         return await SaveAsync(customer, ct);
@@ -97,10 +68,10 @@ internal sealed class CustomerService(
     public async Task<Result<CustomerResponse>> UpdateAsync(long id, UpdateCustomerRequest req, CancellationToken ct)
     {
         // 1. Mở giao dịch: hồ sơ (Customer) và số đăng nhập (Auth) phải đổi cùng nhau.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await repository.BeginWriteAsync(ct);
 
         // 2. Đọc hồ sơ khách hàng cùng danh sách thú cưng.
-        var customer = await db.Customers.Include(x => x.Pets).SingleOrDefaultAsync(x => x.Id == id, ct);
+        var customer = await repository.GetTrackedAsync(id, ct);
         if (customer is null)
             return Result<CustomerResponse>.NotFound("Customer not found");
 
@@ -144,32 +115,10 @@ internal sealed class CustomerService(
 
     // Lưu hồ sơ, ánh xạ phản hồi và xử lý lỗi trùng thông tin liên hệ.
     private async Task<Result<CustomerResponse>> SaveAsync(CustomerTable customer, CancellationToken ct)
-    {
-        try
+        => await repository.SaveAsync(customer, ct) switch
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (IsDuplicateContact(ex, out var constraintName))
-        {
-            // Gỡ hồ sơ lỗi khỏi DbContext để lần lưu sau không gửi lại nó.
-            db.Entry(customer).State = EntityState.Detached;
-            if (constraintName == CustomerConfiguration.UniquePhoneIndex)
-                return Result<CustomerResponse>.Duplicate("phone", "Số điện thoại đã được đăng ký.");
-            return Result<CustomerResponse>.Duplicate("email", "Email đã được đăng ký.");
-        }
-
-        return Result<CustomerResponse>.Success(customer.Adapt<CustomerResponse>());
-    }
-
-    // Lỗi lưu có phải do trùng số điện thoại hoặc email (vi phạm chỉ mục unique) hay không.
-    private static bool IsDuplicateContact(DbUpdateException ex, out string? constraintName)
-    {
-        constraintName = null;
-        if (ex.InnerException is not PostgresException postgres || postgres.SqlState != PostgresErrorCodes.UniqueViolation)
-            return false;
-
-        constraintName = postgres.ConstraintName;
-        return constraintName == CustomerConfiguration.UniquePhoneIndex
-            || constraintName == CustomerConfiguration.UniqueEmailIndex;
-    }
+            CustomerSaveResult.DuplicatePhone => Result<CustomerResponse>.Duplicate("phone", "Số điện thoại đã được đăng ký."),
+            CustomerSaveResult.DuplicateEmail => Result<CustomerResponse>.Duplicate("email", "Email đã được đăng ký."),
+            _ => Result<CustomerResponse>.Success(customer.Adapt<CustomerResponse>())
+        };
 }

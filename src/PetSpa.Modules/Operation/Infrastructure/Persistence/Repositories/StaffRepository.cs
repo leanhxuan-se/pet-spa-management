@@ -5,16 +5,43 @@ using PetSpa.Modules.Operation.Domain.Enums;
 using PetSpa.Modules.Operation.Domain.Entities;
 using PetSpa.Modules.Operation.Endpoints.Requests;
 using Mapster;
-
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.SharedKernel.Application.Authentication;
 using PetSpa.SharedKernel.Domain;
 using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Repositories;
 
-internal class StaffRepository(OperationDbContext db): IStaffRepository
+internal class StaffRepository(OperationDbContext db) : IStaffRepository
 {
+    // Mở giao dịch ghi cho hồ sơ nhân viên.
+    public Task<IDbContextTransaction> BeginWriteAsync(CancellationToken ct) => db.Database.BeginTransactionAsync(ct);
+
+    // Khóa hàng nhân viên rồi mới đọc (D-28), giữ khóa đến khi giao dịch kết thúc.
+    public async Task<StaffResponse?> GetForUpdateAsync(long id, CancellationToken ct)
+    {
+        await db.LockStaffAsync([id], ct);
+        return await GetByIdAsync(id, ct);
+    }
+
+    // Đếm phân công còn hiệu lực trên phiên chưa xong, và ca đang làm hoặc đã lên lịch từ `today` trở đi.
+    public async Task<(int Assignments, int Shifts)> CountPendingWorkAsync(long staffId, DateOnly today, CancellationToken ct)
+    {
+        // 1. Đếm phân công chưa thu hồi trên phiên đang chờ hoặc đang làm.
+        var assignments = await db.StaffAssignments.AsNoTracking().CountAsync(assignment =>
+            assignment.StaffId == staffId && assignment.RevokedAt == null
+            && (assignment.ServiceSession.Status == ServiceSessionStatus.WAITING
+                || assignment.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS), ct);
+
+        // 2. Đếm ca đang làm và ca đã lên lịch từ hôm nay trở đi.
+        var shifts = await db.StaffShifts.AsNoTracking().CountAsync(shift =>
+            shift.StaffId == staffId
+            && (shift.Status == StaffShiftStatus.WORKING
+                || (shift.Status == StaffShiftStatus.SCHEDULED && shift.ShiftDate >= today)), ct);
+
+        return (assignments, shifts);
+    }
 
     // Đọc một trang nhân viên theo mã tăng dần; đọc thêm một người để biết còn trang sau.
     public Task<List<StaffResponse>> GetPageAsync(PageWindow window, CancellationToken ct)

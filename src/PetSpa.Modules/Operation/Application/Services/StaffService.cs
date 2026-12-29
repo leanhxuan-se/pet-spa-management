@@ -1,8 +1,6 @@
 // Xử lý quản lý hồ sơ, quyền và khả năng nhận việc của nhân viên.
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using PetSpa.Modules.Operation.Domain.Enums;
-using PetSpa.Modules.Operation.Infrastructure.Persistence;
 using PetSpa.Modules.Operation.Application.Abstractions;
 using PetSpa.Modules.Operation.Endpoints.Responses;
 using PetSpa.SharedKernel.Application.Abstractions;
@@ -16,7 +14,7 @@ namespace PetSpa.Modules.Operation.Application.Services;
 
 // accountGuard do module Auth cung cấp: kiểm tra lại phiên đăng nhập của người thao tác
 // và bảo đảm hệ thống luôn còn ít nhất một admin đăng nhập được.
-internal class StaffService(IStaffRepository staffRepository, OperationDbContext db,
+internal class StaffService(IStaffRepository staffRepository,
     IStaffAccountGuard accountGuard, IAccountLoginPhones loginPhones)
 {
     // Đọc danh sách hồ sơ nhân viên theo quyền quản lý.
@@ -73,7 +71,7 @@ internal class StaffService(IStaffRepository staffRepository, OperationDbContext
             return Result<StaffResponse>.BadRequest("body", "Cần gửi ít nhất một trường cần sửa.");
 
         // 2. Mở giao dịch: hồ sơ (Operation) và số đăng nhập (Auth) phải đổi cùng nhau để hai số không lệch.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await staffRepository.BeginWriteAsync(ct);
 
         // 3. Hồ sơ phải tồn tại và còn hoạt động.
         var current = await staffRepository.GetByIdAsync(staffId.Value, ct);
@@ -158,13 +156,12 @@ internal class StaffService(IStaffRepository staffRepository, OperationDbContext
             return Result<StaffResponse>.Forbidden("Không có quyền thay đổi hồ sơ nhân viên này.");
 
         // 2. Mở giao dịch rồi kiểm tra lại phiên đăng nhập của người thao tác (tài khoản có thể vừa bị khóa).
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await staffRepository.BeginWriteAsync(ct);
         if (!await accountGuard.CanActAsync(actor, ct))
             return Result<StaffResponse>.Forbidden("Không còn quyền thay đổi hồ sơ nhân viên.");
 
         // 3. Khóa và đọc hồ sơ đích (D-28); người thao tác phải quản lý được vai trò hiện tại của người đó.
-        await db.LockStaffAsync([id], ct);
-        var staff = await staffRepository.GetByIdAsync(id, ct);
+        var staff = await staffRepository.GetForUpdateAsync(id, ct);
         if (staff is null)
             return Result<StaffResponse>.NotFound("Không tìm thấy nhân viên với ID đã cho!");
         if (!CanManage(actor, staff.Role))
@@ -210,20 +207,7 @@ internal class StaffService(IStaffRepository staffRepository, OperationDbContext
     // ca đang làm, hoặc ca đã lên lịch từ hôm nay (giờ Việt Nam) trở đi. Trả null nếu không còn gì.
     private async Task<string?> FindPendingWorkAsync(long staffId, CancellationToken ct)
     {
-        var today = BusinessTime.Today;
-
-        // 1. Đếm phân công chưa thu hồi trên phiên đang chờ hoặc đang làm.
-        var assignments = await db.StaffAssignments.AsNoTracking().CountAsync(assignment =>
-            assignment.StaffId == staffId && assignment.RevokedAt == null
-            && (assignment.ServiceSession.Status == ServiceSessionStatus.WAITING
-                || assignment.ServiceSession.Status == ServiceSessionStatus.IN_PROGRESS), ct);
-
-        // 2. Đếm ca đang làm và ca đã lên lịch từ hôm nay trở đi.
-        var shifts = await db.StaffShifts.AsNoTracking().CountAsync(shift =>
-            shift.StaffId == staffId
-            && (shift.Status == StaffShiftStatus.WORKING
-                || (shift.Status == StaffShiftStatus.SCHEDULED && shift.ShiftDate >= today)), ct);
-
+        var (assignments, shifts) = await staffRepository.CountPendingWorkAsync(staffId, BusinessTime.Today, ct);
         if (assignments == 0 && shifts == 0)
             return null;
 

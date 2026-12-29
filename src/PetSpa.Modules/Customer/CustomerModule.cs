@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PetSpa.Modules.Customer.Infrastructure.Persistence;
+using PetSpa.Modules.Customer.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Routing;
 using PetSpa.Modules.Customer.Endpoints;
 using FluentValidation;
@@ -37,6 +38,8 @@ public static class CustomerModule
         // 2. Đăng ký các dịch vụ cần sử dụng.
 
         // Đăng ký các interface và dịch vụ liên quan đến CustomerModule
+        services.AddScoped<ICustomerRepository, CustomerRepository>();
+        services.AddScoped<IPetRepository, PetRepository>();
         services.AddScoped<IPetService, PetService>();
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<ICustomerAuthProfiles, CustomerAuthProfiles>();

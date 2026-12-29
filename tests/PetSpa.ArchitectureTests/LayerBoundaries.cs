@@ -11,13 +11,6 @@ internal static class LayerBoundaries
         ("Auth/Application/Services/AccountService.cs", "Infrastructure.Tokens"),
         ("Auth/Application/Services/LoginService.cs", "Infrastructure.Persistence"),
         ("Auth/Application/Services/LoginService.cs", "Infrastructure.Tokens"),
-        ("Customer/Application/Services/CustomerService.cs", "Infrastructure.Persistence"),
-        ("Customer/Application/Services/CustomerService.cs", "Infrastructure.Persistence.Configurations"),
-        ("Customer/Application/Services/PetService.cs", "Infrastructure.Persistence"),
-        ("Customer/Application/Validators/CreatePetRequestValidator.cs", "Infrastructure.Persistence.Configurations"),
-        ("Customer/Application/Validators/UpdatePetRequestValidator.cs", "Infrastructure.Persistence.Configurations"),
-        ("Customer/Contracts/Dtos/CustomerDto.cs", "Endpoints.Responses"),
-        ("Operation/Application/Services/StaffService.cs", "Infrastructure.Persistence")
     ];
 
     internal static void Check(string[] projects, string assemblyDirectory, ISet<string> violations)

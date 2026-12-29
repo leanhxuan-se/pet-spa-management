@@ -6,10 +6,13 @@ namespace PetSpa.Modules.Customer.Domain.Entities;
 
 internal class Pet
 {
+    // Độ dài tối đa của tên thú cưng, dùng chung cho validator và cấu hình cột.
+    public const int NameMaxLength = 100;
+
     public long Id { get; set; }
 
     public long CustomerId { get; set; }
-    // // reference to get Customer from Pet, obligated for a 1 (Customer) : N (pet) relationship, will not create Customer column in database
+    // Thuộc tính điều hướng để đọc chủ nuôi từ thú cưng (quan hệ 1 khách : N thú cưng), không tạo thêm cột.
     public Customer Customer { get; set; } = null!;
     public string Name { get; set; } = string.Empty;
     public Species Species { get; set; }

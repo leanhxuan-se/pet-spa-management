@@ -8,7 +8,6 @@ namespace PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
 
 internal class PetConfiguration: IEntityTypeConfiguration<Pet>
 {
-    public const int NameMaxLength = 100;
 
     // Cấu hình bảng, cột và các ràng buộc cho thú cưng.
     public void Configure(EntityTypeBuilder<Pet> builder)
@@ -40,7 +39,7 @@ internal class PetConfiguration: IEntityTypeConfiguration<Pet>
 
         builder.Property(x => x.Name)
             .HasColumnName("name")
-            .HasMaxLength(NameMaxLength)
+            .HasMaxLength(Pet.NameMaxLength)
             .IsRequired();
 
         builder.Property(x => x.Species)

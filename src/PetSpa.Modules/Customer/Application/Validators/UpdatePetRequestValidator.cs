@@ -1,7 +1,7 @@
 // Khai báo quy tắc kiểm tra dữ liệu khi cập nhật hồ sơ thú cưng.
 using FluentValidation;
+using PetSpa.Modules.Customer.Domain.Entities;
 using PetSpa.Modules.Customer.Endpoints.Requests;
-using PetSpa.Modules.Customer.Infrastructure.Persistence.Configurations;
 using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Customer.Application.Validators;
@@ -15,7 +15,7 @@ public sealed class UpdatePetRequestValidator : AbstractValidator<UpdatePetReque
         RuleFor(x => x).Must(HasChanges).WithMessage("Cần cung cấp ít nhất một thông tin để cập nhật.");
         RuleFor(x => x.Name!.Trim())
             .NotEmpty().WithMessage("Tên pet không được để trống.")
-            .MaximumLength(PetConfiguration.NameMaxLength).WithMessage("Tên pet tối đa 100 ký tự.")
+            .MaximumLength(Pet.NameMaxLength).WithMessage("Tên pet tối đa 100 ký tự.")
             .OverridePropertyName(nameof(UpdatePetRequest.Name))
             .When(x => x.Name is not null);
         RuleFor(x => x.Species).IsInEnum().WithMessage("Loài thú cưng không hợp lệ.");
