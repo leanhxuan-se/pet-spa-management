@@ -5,7 +5,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Endpoints.Requests;
 
-public sealed record UpdateServiceOptionRequest
+internal sealed record UpdateServiceOptionRequest
 {
     public Species? Species { get; init; }
     public int? DurationMinutes { get; init; }

@@ -31,7 +31,7 @@ internal sealed class BillingService(
 
         // 3. Hỏi module Booking các dòng dịch vụ được tính tiền.
         var billable = await booking.GetBillableBookingAsync(bookingId, ct);
-        if (billable.Status == BookingContractStatus.NotFound)
+        if (billable.Status == ResultStatus.NotFound)
             return Result<InvoiceDto>.NotFound(billable.Message!);
 
         var source = billable.Value;

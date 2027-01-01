@@ -10,17 +10,17 @@ Từ thư mục gốc, chạy chế độ nhanh để build solution và chạy 
 ./tests/run-tests.ps1 -Quick
 ```
 
-Để chạy cả kiểm thử server, dùng một database PostgreSQL thử nghiệm trống. Bộ test áp dụng migration của cả sáu module và ghi dữ liệu mẫu. Có thể dùng PostgreSQL sẵn có hoặc khởi động container dùng một lần.
+Để chạy cả kiểm thử server, dùng một database PostgreSQL thử nghiệm trống. Bộ test áp dụng migration của cả sáu module và ghi dữ liệu mẫu. Với PostgreSQL 17 cài trên máy, tạo database như sau.
 
 ```powershell
-docker run --rm -d --name petspa-test-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_USER=petspa_test -e POSTGRES_PASSWORD=petspa_test -e POSTGRES_DB=petspa_test postgres:17
-docker exec petspa-test-postgres pg_isready -h 127.0.0.1 -U petspa_test -d petspa_test
+$pg = 'C:\Program Files\PostgreSQL\17\bin'
+& "$pg\createdb.exe" -h 127.0.0.1 -U postgres petspa_test
 ```
 
-Khi PostgreSQL báo `accepting connections`, chạy các lệnh sau.
+Thay mật khẩu của tài khoản `postgres` rồi chạy các lệnh sau.
 
 ```powershell
-$env:PETSPA_TEST_CONNECTION = 'Host=127.0.0.1;Port=55432;Database=petspa_test;Username=petspa_test;Password=petspa_test'
+$env:PETSPA_TEST_CONNECTION = 'Host=127.0.0.1;Port=5432;Database=petspa_test;Username=postgres;Password=<mật khẩu>'
 ./tests/run-tests.ps1
 ```
 
@@ -32,7 +32,7 @@ Thêm `-Coverage` để ghi báo cáo độ bao phủ Cobertura vào `TestResult
 
 Có thể chạy từng project bằng `dotnet test --project tests/PetSpa.UnitTests`, hoặc cả solution bằng `dotnet test --solution PetSpa.slnx`. Khi chưa đặt `PETSPA_TEST_CONNECTION`, test server được đánh dấu skipped; `run-tests.ps1` ở chế độ đầy đủ coi skipped là lỗi.
 
-Sau khi chạy, dùng `docker stop petspa-test-postgres` để xóa container và dữ liệu thử nghiệm. Tạo lại container hoặc dùng database trống khác cho lần chạy đầy đủ tiếp theo.
+Sau khi chạy, dùng `& "$pg\dropdb.exe" -h 127.0.0.1 -U postgres petspa_test` để xóa database thử nghiệm, rồi tạo lại database trống cho lần chạy đầy đủ tiếp theo.
 
 ## Dữ liệu mẫu để thử API thủ công
 
@@ -69,7 +69,7 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 | Architecture Test | P0 | Kiểm tra tham chiếu giữa module và phụ thuộc giữa các layer của từng module. |
 | Authentication & Authorization Test | P0 | Kích hoạt đúng hồ sơ, mật khẩu sai, quyền sở hữu, bảo vệ quản trị viên cuối cùng và thu hồi token của hai phiên đăng nhập. |
 | Database Test | P0 | Áp dụng migration của sáu module và kiểm chứng PostgreSQL từ chối số đăng nhập trùng, chi tiết lịch mồ côi và đơn giá âm. |
-| Concurrency Test | P0 | Hai lần đăng ký cùng tài khoản gửi cùng lúc chỉ tạo một tài khoản nhờ ràng buộc unique của PostgreSQL. |
+| Concurrency Test | P0 | Hai lần đăng ký cùng tài khoản gửi cùng lúc chỉ tạo một tài khoản nhờ ràng buộc unique của PostgreSQL. `ConcurrencyTests` giữ khóa PostgreSQL để hai request chắc chắn chồng nhau, rồi kiểm tra thu tiền, giảm giá, bàn giao, hủy lịch, ca, phân công, phòng và admin cuối cùng (D-28). |
 | End-to-End Test | P0 | Tạo và tiếp nhận lịch, bàn giao phiên, phân công, thực hiện dịch vụ, chốt booking, lập hóa đơn và ghi nhận thu tiền. |
 
 `PetSpa.UnitTests` chia theo module thành các lớp test xUnit (`AuthTests`, `CustomerValidationTests`, `ResourceValidationTests`, `BookingHandoffTests`, `SharedKernelHttpTests`...). `PetSpa.ArchitectureTests` tách mỗi luật thành một test riêng. Hai project này chạy độc lập. `PetSpa.ServerTests` chạy sáu hạng mục còn lại qua Kestrel, JWT và PostgreSQL thật, với cùng điểm cấu hình API và middleware như ứng dụng. Kho khóa Data Protection dùng bộ nhớ để cô lập lần chạy.
@@ -87,6 +87,8 @@ Script tạo lịch tương đối theo thời điểm chạy. Nếu đã nạp 
 | `ServerScenarioTests.Bookings.cs` | Kiểm tra request, tạo lịch, giữ giá, chuyển trạng thái, ràng buộc PostgreSQL, bàn giao trong transaction của bên gọi, sửa, tìm, phân trang và hủy lịch. |
 | `ServerScenarioTests.Operations.cs` | Phòng, nhân viên, ca làm, bàn giao phiên, phân công, thông báo, hỏi lại thông báo, lịch trống và hoàn tất phiên. |
 | `ServerScenarioTests.Billing.cs` | BILL-01 đến BILL-04 và E2E-01. |
+| `ApiContractTests.cs` | Kiểm tra không cần PostgreSQL: `openapi.yaml` khớp với các tuyến trong code, mỗi IP sau proxy có hạn mức đăng nhập riêng, log không chứa query string. |
+| `ConcurrencyTests.cs` | Hai request ghi chồng lên nhau (D-28). Mỗi test tự tạo dữ liệu nên chạy riêng được, không nằm trong chuỗi bước. |
 
 Mỗi bước là một test riêng có `[Step(n)]`. `StepOrderer` chạy các bước theo số thứ tự vì bước sau dùng dữ liệu bước trước tạo, như mã khách, booking, phiên và hóa đơn. Hầu hết use case chạy liền nhau. Ba bước chạy sau phần Billing như kịch bản gốc. Bước sửa và hủy lịch cần phòng do Operation tạo. Bước ngừng hoạt động khách cần booking mẫu. Bước đăng xuất thu hồi token khách mà các bước trước dùng. Nếu một bước thất bại, các bước sau báo lỗi ngay và ghi tên bước đó thay vì chạy trên dữ liệu thiếu. Collection tắt chạy song song vì các bước dùng chung một database. Mỗi bước vẫn in các dòng `PASS ...` như trước, và `[assembly: CaptureConsole]` đưa chúng vào kết quả test.
 

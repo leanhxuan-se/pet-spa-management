@@ -2,14 +2,12 @@
 using PetSpa.Modules.Customer.Domain.Enums;
 using PetSpa.SharedKernel.Domain;
 
-namespace PetSpa.Modules.Customer.Endpoints.Requests
-{
-    public record CreateCustomerRequest(
-        string FullName,
-        string Phone,
-        Gender? Gender = null,
-        DateOnly? DateOfBirth = null,
-        string? Email = null,
-        CustomerStatus Status = CustomerStatus.ACTIVE
-   );
-}
+namespace PetSpa.Modules.Customer.Endpoints.Requests;
+
+internal record CreateCustomerRequest(
+    string FullName,
+    string Phone,
+    Gender? Gender = null,
+    DateOnly? DateOfBirth = null,
+    string? Email = null,
+    CustomerStatus Status = CustomerStatus.ACTIVE);

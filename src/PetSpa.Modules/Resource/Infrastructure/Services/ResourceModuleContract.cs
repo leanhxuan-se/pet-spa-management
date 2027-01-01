@@ -2,11 +2,10 @@
 using Microsoft.EntityFrameworkCore;
 using PetSpa.Modules.Resource.Contracts;
 using PetSpa.Modules.Resource.Infrastructure.Persistence;
-using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Services;
 
-public sealed class ResourceModuleContract(ResourceDbContext db) : IResourceModule
+internal sealed class ResourceModuleContract(ResourceDbContext db) : IResourceModule
 {
     // Lấy các tùy chọn dịch vụ đang hoạt động.
     public async Task<IReadOnlyList<BookableServiceOption>> GetActiveServiceOptionsAsync(

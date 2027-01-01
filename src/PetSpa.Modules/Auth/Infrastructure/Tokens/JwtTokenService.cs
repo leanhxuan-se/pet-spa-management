@@ -1,15 +1,15 @@
 // Xử lý tạo JWT có chữ ký và thời hạn từ các claim.
-
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using PetSpa.Modules.Auth.Application.Abstractions;
 using PetSpa.Modules.Auth.Infrastructure.Configuration;
 
 namespace PetSpa.Modules.Auth.Infrastructure.Tokens;
 
-internal sealed class JwtTokenService(IOptions<JwtOptions> jwtOptions)
+internal sealed class JwtTokenService(IOptions<JwtOptions> jwtOptions) : IJwtTokenService
 {
     private readonly JwtOptions options = jwtOptions.Value;
 

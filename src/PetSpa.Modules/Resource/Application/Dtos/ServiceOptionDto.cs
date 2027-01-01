@@ -4,7 +4,7 @@ using PetSpa.SharedKernel.Domain;
 
 namespace PetSpa.Modules.Resource.Application.Dtos;
 
-public record ServiceOptionDto(
+internal record ServiceOptionDto(
     long Id,
     long ServiceId,
     Species Species,

@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using PetSpa.Modules.Auth.Domain.Entities;
 using PetSpa.Modules.Auth.Infrastructure.Persistence;
 using PetSpa.SharedKernel.Application.Authentication;
 

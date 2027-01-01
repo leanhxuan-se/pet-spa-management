@@ -4,7 +4,7 @@ using PetSpa.Modules.Resource.Domain.Enums;
 
 namespace PetSpa.Modules.Resource.Endpoints.Requests;
 
-public sealed record UpdateServiceRequest
+internal sealed record UpdateServiceRequest
 {
     // Khóa ngoại tới danh mục: gửi khi cần chuyển dịch vụ sang danh mục khác.
     public long? CategoryId { get; init; }

@@ -2,6 +2,7 @@ using PetSpa.Modules.Booking.Contracts;
 using PetSpa.Modules.Booking.Domain.Entities;
 using PetSpa.Modules.Booking.Domain.Enums;
 using PetSpa.Modules.Booking.Infrastructure.Services;
+using PetSpa.SharedKernel.Application.Abstractions;
 
 namespace PetSpa.UnitTests;
 
@@ -34,7 +35,7 @@ public sealed class BookingBillableTests
         var result = BookingModuleContract.GetBillableResult(NewBooking(BookingStatus.COMPLETED,
             (2, BookingDetailStatus.INTERRUPTED, 80_000m), (1, BookingDetailStatus.COMPLETED, 120_500.50m)));
 
-        Assert.Equal(BookingContractStatus.Success, result.Status);
+        Assert.Equal(ResultStatus.Success, result.Status);
         Assert.Equal([new BillableBookingDetail(1, 10, 120_500.50m)], result.Value!.Details);
         Assert.Equal((7L, 5L, BookingStatus.COMPLETED), (result.Value.BookingId, result.Value.CustomerId, result.Value.Status));
     }
@@ -46,7 +47,7 @@ public sealed class BookingBillableTests
         var result = BookingModuleContract.GetBillableResult(NewBooking(BookingStatus.COMPLETED,
             (1, BookingDetailStatus.COMPLETED, 100m), (2, BookingDetailStatus.CANCELLED, 50m)));
 
-        Assert.Equal(BookingContractStatus.Success, result.Status);
+        Assert.Equal(ResultStatus.Success, result.Status);
         Assert.Equal([1L], result.Value!.Details.Select(detail => detail.BookingDetailId));
     }
 
@@ -58,7 +59,7 @@ public sealed class BookingBillableTests
         var result = BookingModuleContract.GetBillableResult(NewBooking(BookingStatus.COMPLETED,
             (1, stopped, 100m), (2, BookingDetailStatus.INTERRUPTED, 50m)));
 
-        Assert.Equal(BookingContractStatus.Conflict, result.Status);
+        Assert.Equal(ResultStatus.Conflict, result.Status);
         Assert.Null(result.Value);
     }
 
@@ -67,7 +68,7 @@ public sealed class BookingBillableTests
     [InlineData(BookingStatus.CONFIRMED)]
     [InlineData(BookingStatus.CANCELLED)]
     public void Only_completed_bookings_are_billable(BookingStatus status)
-        => Assert.Equal(BookingContractStatus.Conflict, BookingModuleContract.GetBillableResult(
+        => Assert.Equal(ResultStatus.Conflict, BookingModuleContract.GetBillableResult(
             NewBooking(status, (1, BookingDetailStatus.COMPLETED, 100m))).Status);
 
     [Fact]
@@ -81,8 +82,8 @@ public sealed class BookingBillableTests
         var noHandoff = NewBooking(BookingStatus.COMPLETED, (1, BookingDetailStatus.COMPLETED, 100m));
         noHandoff.SessionsCreatedAt = null;
 
-        Assert.Equal(BookingContractStatus.Conflict, BookingModuleContract.GetBillableResult(working).Status);
-        Assert.Equal(BookingContractStatus.Conflict, BookingModuleContract.GetBillableResult(notHandedOff).Status);
-        Assert.Equal(BookingContractStatus.Conflict, BookingModuleContract.GetBillableResult(noHandoff).Status);
+        Assert.Equal(ResultStatus.Conflict, BookingModuleContract.GetBillableResult(working).Status);
+        Assert.Equal(ResultStatus.Conflict, BookingModuleContract.GetBillableResult(notHandedOff).Status);
+        Assert.Equal(ResultStatus.Conflict, BookingModuleContract.GetBillableResult(noHandoff).Status);
     }
 }

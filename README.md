@@ -36,7 +36,12 @@ tests/
 ├── PetSpa.UnitTests/
 └── run-tests.ps1
 docs/
+├── Base/                       # ERD, quy tắc nghiệp vụ, use case, sơ đồ trình tự (bản 4.0)
+├── coding-convention.md
+├── database.md
 ├── decisions.md
+├── huong-dan-nguoi-moi.md
+├── pre-deploy-report.md
 ├── wpf-client-contract.md
 └── plans/
 ```
@@ -63,6 +68,12 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    ```
 
    Trên server, dùng biến môi trường (`ConnectionStrings__DefaultConnection`, `Jwt__SigningKey`) hoặc App Settings của Azure. `appsettings.json` đã bị Git bỏ qua, nhưng không nên giữ secret thật trong đó lâu dài.
+   Tính năng gợi ý dịch vụ dùng Gemini. Tạo khóa trong [Google AI Studio](https://aistudio.google.com), giới hạn khóa chỉ dùng cho Gemini API, rồi lưu như sau. Không có khóa thì ứng dụng vẫn chạy, chỉ `POST /api/services/suggestions` trả 503.
+
+   ```powershell
+   dotnet user-secrets set "Gemini:ApiKey" "<khóa Gemini>" --project src/PetSpa.Api
+   ```
+
 3. [Áp dụng migration](#khởi-tạo-cơ-sở-dữ-liệu) nếu cần sử dụng các API truy cập dữ liệu. `GET /health` có thể chạy trước bước này, miễn là ứng dụng đã có cấu hình kết nối và JWT hợp lệ.
 4. Khởi động ứng dụng.
 
@@ -70,7 +81,7 @@ Cài .NET 10 SDK. Để gọi API đọc hoặc ghi dữ liệu, cần thêm m�
    dotnet run --project src/PetSpa.Api/PetSpa.Api.csproj --launch-profile http
    ```
 
-5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` mở thử một kết nối PostgreSQL và trả `503` nếu không kết nối được.
+5. Từ một cửa sổ PowerShell khác, kiểm tra `/health` trả `200 OK` và `{"status":"ok"}`. `/health/ready` chạy thử một câu lệnh trên PostgreSQL và trả `503` nếu không kết nối được.
 
    ```powershell
    curl.exe -i http://localhost:5052/health
@@ -107,7 +118,36 @@ foreach ($module in 'Auth', 'Billing', 'Booking', 'Customer', 'Operation', 'Reso
 
 ## Cấu hình trên Azure App Service
 
-`dotnet publish` loại các tệp `appsettings*.json` khỏi gói API. Trong **App settings** của Web App, đặt `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Issuer`, `Jwt__Audience` và `Jwt__SigningKey`. Tạo khóa JWT ngẫu nhiên riêng có ít nhất 32 byte. Dùng `/health/ready` làm đường dẫn **Health check** của Azure.
+`dotnet publish` loại các tệp `appsettings*.json` khỏi gói API. Đặt các giá trị sau trong **App settings** của Web App:
+
+| Tên | Giá trị |
+| --- | --- |
+| `ASPNETCORE_ENVIRONMENT` | `Production` |
+| `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | `true`. API lấy IP thật của client từ proxy của Azure. Thiếu giá trị này thì mọi người dùng chung hạn mức 30 lần đăng nhập mỗi phút. |
+| `ConnectionStrings__DefaultConnection` | Chuỗi kết nối PostgreSQL. Với Supabase, dùng session pooler (cổng 5432) và thêm `Maximum Pool Size=12`: pooler mặc định chỉ có 15 kết nối, còn Npgsql mặc định mở tới 100. |
+| `Jwt__Issuer`, `Jwt__Audience` | Như khi chạy cục bộ. |
+| `Jwt__SigningKey` | Khóa ngẫu nhiên riêng cho môi trường này, ít nhất 32 byte. |
+| `Gemini__ApiKey` | Chỉ cần khi dùng gợi ý dịch vụ. |
+| `Cors__AllowedOrigins__0` | Chỉ cần khi có client chạy trong trình duyệt. |
+
+Bật **HTTPS Only** cho Web App và dùng `/health/ready` làm đường dẫn **Health check**. App Service tự lưu khóa Data Protection cho mã kích hoạt và mã đặt lại mật khẩu; mỗi deployment slot có bộ khóa riêng, nên mã cấp trước khi đổi slot phải cấp lại. Trên Linux, App Service đổi dấu chấm trong tên App setting thành `_`, nên không đặt được `Logging__LogLevel__Microsoft.AspNetCore`; API tự tắt dòng log có query string.
+
+Trước khi deploy, sao lưu database rồi [áp dụng migration](#khởi-tạo-cơ-sở-dữ-liệu). Quay lui bằng cách phục hồi bản sao lưu, không dùng `Down()` của migration.
+
+### Deploy lên Web App
+
+Cài [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) rồi chạy từ thư mục gốc. Xem tên Web App và resource group ở trang **Overview** của Web App trên Azure Portal.
+
+```powershell
+dotnet publish src/PetSpa.Api -c Release -o artifacts/publish
+tar.exe -a -c -f artifacts/petspa-api.zip -C artifacts/publish .
+az login
+az webapp deploy --resource-group <resource-group> --name <web-app> --src-path artifacts/petspa-api.zip --type zip
+```
+
+Xóa `artifacts/publish` trước khi publish lại để gói không lẫn tệp cũ. Dùng `tar.exe` thay cho `Compress-Archive` vì bản có sẵn trong Windows PowerShell 5.1 ghi đường dẫn bằng dấu `\`, có thể giải nén sai trên Linux.
+
+Nếu mọi đường dẫn trả `403` với trang "This web app is stopped", bấm **Start** ở trang Overview hoặc chạy `az webapp start`. Nếu app tự dừng lại, kiểm tra mục **Quotas** của gói Free.
 
 ## Kiểm thử
 
@@ -164,4 +204,8 @@ Về validation ở server:
 - [Tài khoản quản trị ban đầu](#tài-khoản-quản-trị-ban-đầu)
 - [Các quyết định lệch so với thiết kế gốc](docs/decisions.md)
 - [Các thay đổi API dự kiến](docs/plans/api-changes.md)
-- Thiết kế gốc (ERD, Quy tắc nghiệp vụ, Use Case, sơ đồ trình tự) nằm trong `docs/Base/`. Thư mục này chỉ lưu cục bộ, không đưa lên Git.
+- [Hướng dẫn cho người mới](docs/huong-dan-nguoi-moi.md)
+- [Quy ước viết code](docs/coding-convention.md)
+- [Cơ sở dữ liệu](docs/database.md): sơ đồ, từng bảng và script tạo schema
+- [Báo cáo kiểm tra trước khi deploy](docs/pre-deploy-report.md)
+- Thiết kế bản 4.0: [ERD](docs/Base/02_ERD_v4.md), [Quy tắc nghiệp vụ](docs/Base/03_Quy_tac_nghiep_vu_v4.md), [Use Case](docs/Base/UseCase_v4.md), [sơ đồ trình tự](docs/Base/PetSpa_Sequence_Diagrams_Editable.md)

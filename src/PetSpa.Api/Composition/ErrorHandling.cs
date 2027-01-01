@@ -20,6 +20,7 @@ internal static class ErrorHandling
             var problem = context.ProblemDetails;
             var status = problem.Status ?? context.HttpContext.Response.StatusCode;
             problem.Extensions.TryAdd("code", ProblemCodes.ForStatus(status));
+            problem.Detail ??= DefaultDetail(status);
             // Mã của request để đối chiếu lỗi phía client với log server.
             problem.Extensions.TryAdd("traceId", context.HttpContext.TraceIdentifier);
         });
@@ -37,6 +38,16 @@ internal static class ErrorHandling
         return app;
     }
 
+    // Thông điệp cho lỗi do middleware trả ra (xác thực, phân quyền, giới hạn tần suất), vốn không có nội dung.
+    private static string? DefaultDetail(int status) => status switch
+    {
+        StatusCodes.Status401Unauthorized => "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn.",
+        StatusCodes.Status403Forbidden => "Bạn không có quyền thực hiện thao tác này.",
+        StatusCodes.Status404NotFound => "Không tìm thấy nội dung được yêu cầu.",
+        StatusCodes.Status429TooManyRequests => "Bạn đã thử quá nhiều lần. Vui lòng chờ một phút rồi thử lại.",
+        _ => null
+    };
+
     // Lỗi kết nối, timeout hoặc lỗi PostgreSQL thuộc loại tạm thời (hết tài nguyên, deadlock...) mới được xem là tạm thời.
     // PostgresException là lớp con của NpgsqlException: lỗi ràng buộc dữ liệu không được báo 503.
     internal static bool IsDatabaseUnavailable(Exception exception) =>
@@ -53,6 +64,7 @@ internal static class ErrorHandling
                     ProblemCodes.Conflict, "Dữ liệu tham chiếu không tồn tại hoặc đang được sử dụng."),
                 PostgresErrorCodes.NotNullViolation or PostgresErrorCodes.CheckViolation
                     or PostgresErrorCodes.StringDataRightTruncation or PostgresErrorCodes.NumericValueOutOfRange
+                    or PostgresErrorCodes.CharacterNotInRepertoire // Chuỗi chứa ký tự NUL, PostgreSQL không lưu được.
                     => (StatusCodes.Status400BadRequest, ProblemCodes.ValidationFailed,
                         "Dữ liệu thiếu, sai giá trị hoặc vượt độ dài cho phép."),
                 _ => null

@@ -26,7 +26,7 @@ public static class OpenApiRegistration
                 return Task.CompletedTask;
             });
 
-            // Tuyến không cho phép truy cập ẩn danh thì yêu cầu token Bearer.
+            // Tuyến không cho phép truy cập ẩn danh thì yêu cầu token Bearer và có thể trả 401.
             options.AddOperationTransformer((operation, context, _) =>
             {
                 if (!context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
@@ -38,6 +38,8 @@ public static class OpenApiRegistration
                             [new OpenApiSecuritySchemeReference(BearerScheme, context.Document)] = []
                         }
                     ];
+                    operation.Responses ??= [];
+                    operation.Responses.TryAdd("401", new OpenApiResponse { Description = "Unauthorized" });
                 }
                 return Task.CompletedTask;
             });

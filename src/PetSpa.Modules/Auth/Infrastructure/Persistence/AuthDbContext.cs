@@ -1,5 +1,6 @@
 // Quản lý truy cập PostgreSQL và cấu hình mô hình dữ liệu của module xác thực.
 using Microsoft.EntityFrameworkCore;
+using PetSpa.Modules.Auth.Domain.Entities;
 
 namespace PetSpa.Modules.Auth.Infrastructure.Persistence;
 

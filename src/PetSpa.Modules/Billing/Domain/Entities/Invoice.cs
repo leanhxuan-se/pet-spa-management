@@ -4,7 +4,7 @@ using PetSpa.Modules.Billing.Domain.Enums;
 
 namespace PetSpa.Modules.Billing.Domain.Entities;
 
-public class Invoice
+internal class Invoice
 {
     public long Id { get; set; }
 

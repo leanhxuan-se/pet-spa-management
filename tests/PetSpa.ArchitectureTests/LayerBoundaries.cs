@@ -4,22 +4,6 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 internal static class LayerBoundaries
 {
-    // Ghi rõ các phụ thuộc cũ để ca kiểm thử phát hiện những phụ thuộc mới.
-    private static readonly HashSet<(string File, string Target)> ExistingDependencies =
-    [
-        ("Auth/Application/Services/AccountService.cs", "Infrastructure.Persistence"),
-        ("Auth/Application/Services/AccountService.cs", "Infrastructure.Tokens"),
-        ("Auth/Application/Services/LoginService.cs", "Infrastructure.Persistence"),
-        ("Auth/Application/Services/LoginService.cs", "Infrastructure.Tokens"),
-        ("Customer/Application/Services/CustomerService.cs", "Infrastructure.Persistence"),
-        ("Customer/Application/Services/CustomerService.cs", "Infrastructure.Persistence.Configurations"),
-        ("Customer/Application/Services/PetService.cs", "Infrastructure.Persistence"),
-        ("Customer/Application/Validators/CreatePetRequestValidator.cs", "Infrastructure.Persistence.Configurations"),
-        ("Customer/Application/Validators/UpdatePetRequestValidator.cs", "Infrastructure.Persistence.Configurations"),
-        ("Customer/Contracts/Dtos/CustomerDto.cs", "Endpoints.Responses"),
-        ("Operation/Application/Services/StaffService.cs", "Infrastructure.Persistence")
-    ];
-
     internal static void Check(string[] projects, string assemblyDirectory, ISet<string> violations)
     {
         var runtimeAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
@@ -67,7 +51,7 @@ internal static class LayerBoundaries
                             => NamespaceOf(symbol),
                         _ => null
                     };
-                    if (target is not null && !Allowed(layer, module, file, target))
+                    if (target is not null && !Allowed(layer, module, target))
                     {
                         var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                         violations.Add($"{file}:{line} -> {target}: dependency crosses a layer boundary.");
@@ -84,16 +68,13 @@ internal static class LayerBoundaries
         _ => symbol?.ContainingNamespace?.ToDisplayString()
     };
 
-    private static bool Allowed(string layer, string module, string file, string target)
+    private static bool Allowed(string layer, string module, string target)
     {
         if (!target.StartsWith(module + ".", StringComparison.Ordinal))
             return layer != "Domain" || !(Under(target, "PetSpa.Modules") || Under(target, "PetSpa.Api") ||
                 Under(target, "Microsoft.AspNetCore") || Under(target, "Microsoft.EntityFrameworkCore") || Under(target, "Npgsql"));
 
         var local = target[(module.Length + 1)..];
-        if (ExistingDependencies.Contains((file, local)))
-            return true;
-
         return layer switch
         {
             "Domain" => Under(local, "Domain"),

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using PetSpa.Modules.Resource.Contracts;
 using static System.Net.Http.HttpMethod;
 using static System.Net.HttpStatusCode;
@@ -46,6 +47,21 @@ public sealed partial class ServerScenarioTests
             ContainsId(await ExpectAsync(Get, $"/api/services/{serviceId}/options?species=DOG&weight=4&activeOnly=true", OK), firstOption) &&
             (await ExpectAsync(Get, $"/api/services/{serviceId}/options?species=CAT&weight=4&activeOnly=true", OK)).GetArrayLength() == 0,
             "Resource search and option filtering return only the requested catalog/species.");
+        // Gợi ý dịch vụ (D-27): bộ test không cấu hình khóa Gemini nên lần hỏi có ứng viên phải trả 503.
+        const string suggestions = "/api/services/suggestions";
+        var need = new { description = "Chó cần tắm sạch", species = "DOG", weight = 4 };
+        await ExpectAsync(Post, suggestions, Unauthorized, body: need);
+        await ExpectAsync(Post, suggestions, Forbidden, manager, need);
+        await ExpectAsync(Post, suggestions, BadRequest, S.Customer, new { species = "DOG" });
+        var noMatch = await ExpectAsync(Post, suggestions, OK, S.Customer, new { description = "Cá cần làm sạch hồ", species = "FISH" });
+        Require(noMatch.GetProperty("items").GetArrayLength() == 0, "No bookable option gives an empty suggestion list.");
+        var unavailable = await SendAsync(Post, suggestions, S.Customer, need);
+        Require(unavailable.Status == ServiceUnavailable, $"A missing Gemini key should return 503, got {(int)unavailable.Status}.");
+        RequireProblem(JsonSerializer.Deserialize<JsonElement>(unavailable.Text), 503, "TemporaryFailure", "Missing Gemini key");
+        // Ba lần gọi của khách ở trên đã tính vào hạn mức 5 lần/phút.
+        await ExpectAsync(Post, suggestions, ServiceUnavailable, S.Customer, need);
+        await ExpectAsync(Post, suggestions, ServiceUnavailable, S.Customer, need);
+        await ExpectAsync(Post, suggestions, TooManyRequests, S.Customer, need);
         var extraCategory = Id(await ExpectAsync(Post, "/api/categories", Created, manager, new { name = "Temporary catalog" }));
         var extraService = Id(await ExpectAsync(Post, $"/api/categories/{extraCategory}/services", Created, manager,
             new { serviceName = "Temporary service" }));

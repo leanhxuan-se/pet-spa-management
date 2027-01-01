@@ -11,7 +11,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Booking.Endpoints;
 
-public static class BookingEndpoints
+internal static class BookingEndpoints
 {
     // Gắn các tuyến lịch hẹn và chính sách truy cập tương ứng.
     public static IEndpointRouteBuilder MapBookingEndpoints(this IEndpointRouteBuilder app)
@@ -41,7 +41,7 @@ public static class BookingEndpoints
     // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     private static async Task<IResult> GetByIdAsync(
         long id, BookingService service, ClaimsPrincipal user, CancellationToken ct)
-        => ToHttpResult(await service.GetByIdAsync(id, Actor(user), ct), Results.Ok);
+        => (await service.GetByIdAsync(id, Actor(user), ct)).ToHttpResult();
 
     // Đọc bộ lọc HTTP, chuyển trạng thái sang enum rồi yêu cầu trang lịch hẹn.
     private static async Task<IResult> GetPageAsync(DateOnly? date, string? status, long? customerId,
@@ -66,38 +66,27 @@ public static class BookingEndpoints
 
         // Chuyển bộ lọc đã đọc sang yêu cầu của tầng nghiệp vụ.
         var query = new BookingListQuery(date, bookingStatus, customerId, contactPhone, cursor, pageSize);
-        return ToHttpResult(await service.GetPageAsync(query, Actor(user), ct), Results.Ok);
+        return (await service.GetPageAsync(query, Actor(user), ct)).ToHttpResult();
     }
 
     // Chuyển yêu cầu HTTP đến nghiệp vụ tạo lịch hẹn.
     private static async Task<IResult> CreateAsync(
         CreateBookingCommand command, BookingService service, ClaimsPrincipal user, CancellationToken ct)
-        => ToHttpResult(await service.CreateAsync(command, Actor(user), ct),
+        => (await service.CreateAsync(command, Actor(user), ct)).ToHttpResult(
             dto => Results.CreatedAtRoute("GetBookingById", new { id = dto.Id }, dto));
 
     // Chuyển yêu cầu cập nhật một phần lịch hẹn đến nghiệp vụ.
     private static async Task<IResult> UpdateAsync(
         long id, UpdateBookingCommand command, BookingService service, ClaimsPrincipal user, CancellationToken ct)
-        => ToHttpResult(await service.UpdateAsync(id, command, Actor(user), ct), Results.Ok);
+        => (await service.UpdateAsync(id, command, Actor(user), ct)).ToHttpResult();
 
     // Yêu cầu hủy lịch hẹn theo mã được gửi.
     private static async Task<IResult> CancelAsync(
         long id, BookingService service, ClaimsPrincipal user, CancellationToken ct)
-        => ToHttpResult(await service.CancelAsync(id, Actor(user), ct), _ => Results.NoContent());
+        => (await service.CancelAsync(id, Actor(user), ct)).ToHttpResult(_ => Results.NoContent());
 
     // Tạo thông tin người gọi từ vai trò và mã khách hàng trong tài khoản.
     private static BookingActor Actor(ClaimsPrincipal user)
         => new(user.HasFrontDeskRole(), user.GetCustomerId(), user.GetAccountId());
 
-    // Chuyển trạng thái nghiệp vụ và dữ liệu đi kèm thành phản hồi HTTP.
-    private static IResult ToHttpResult<T>(BookingResult<T> result, Func<T, IResult> onSuccess)
-        => result.Status switch
-        {
-            BookingResultStatus.Success => onSuccess(result.Value!),
-            BookingResultStatus.NotFound => ApiProblems.NotFound(result.Message),
-            BookingResultStatus.ValidationFailed => ApiProblems.Validation(result.Errors!),
-            BookingResultStatus.Conflict => ApiProblems.Conflict(result.Message),
-            BookingResultStatus.Forbidden => ApiProblems.Forbidden(result.Message),
-            _ => throw new InvalidOperationException("Unsupported booking result.")
-        };
 }

@@ -1,3 +1,4 @@
+// Đọc và ghi hóa đơn, khoản thu trong PostgreSQL.
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using PetSpa.Modules.Billing.Application.Abstractions;
@@ -50,12 +51,16 @@ internal sealed class BillingRepository(BillingDbContext db, ILogger<BillingRepo
         }
     }
 
-    // Mở giao dịch, tải hóa đơn kèm dòng dịch vụ và khoản thu rồi chạy thao tác; chỉ commit khi thao tác thành công.
+    // Khóa hóa đơn trong một giao dịch, tải kèm dòng dịch vụ và khoản thu rồi chạy thao tác; chỉ commit khi thao tác thành công.
     public async Task<Result<T>> WithInvoiceAsync<T>(long id, Func<Invoice, Task<Result<T>>> action, CancellationToken ct)
     {
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+            // Khóa hàng trước, đọc hóa đơn sau (D-28): yêu cầu đến sau chờ ở đây rồi mới đọc,
+            // nên luôn thấy trạng thái và khoản thu mà yêu cầu trước vừa lưu.
+            await db.Database.ExecuteSqlAsync($"SELECT id FROM billing.invoice WHERE id = {id} FOR UPDATE", ct);
             var invoice = await Details().SingleOrDefaultAsync(invoice => invoice.Id == id, ct);
             if (invoice is null)
                 return Result<T>.NotFound("Không tìm thấy hóa đơn.");

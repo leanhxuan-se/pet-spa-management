@@ -17,8 +17,9 @@ internal static class ApiAssert
         Require(problem.ValueKind == JsonValueKind.Object &&
             problem.TryGetProperty("status", out var actualStatus) && actualStatus.GetInt32() == status &&
             problem.TryGetProperty("code", out var actualCode) && actualCode.GetString() == code &&
+            problem.TryGetProperty("detail", out var detail) && !string.IsNullOrEmpty(detail.GetString()) &&
             problem.TryGetProperty("traceId", out var traceId) && !string.IsNullOrEmpty(traceId.GetString()),
-            $"{scenario}: expected ProblemDetails with status {status} and code {code}, got {problem}.");
+            $"{scenario}: expected ProblemDetails with detail, status {status} and code {code}, got {problem}.");
     }
 
     internal static long Id(JsonElement row) => row.GetProperty("id").GetInt64();

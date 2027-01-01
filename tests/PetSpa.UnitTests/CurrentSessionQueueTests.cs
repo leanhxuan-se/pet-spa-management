@@ -227,11 +227,12 @@ public sealed class CurrentSessionQueueTests
         public Task<bool> HasSessionsForDetailsAsync(long[] bookingDetailIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasRunningRoomSessionAsync(long roomId, CancellationToken ct) => throw new NotSupportedException();
         public void AddRange(IReadOnlyCollection<ServiceSession> sessions) => throw new NotSupportedException();
-        public Task<ServiceSession?> GetByIdWithDetailsAsync(long id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<ServiceSession?> GetForUpdateAsync(long id, CancellationToken ct) => throw new NotSupportedException();
         public Task<ServiceSession?> GetByIdReadOnlyAsync(long id, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<MyServiceSessionResponse>> GetActiveAssignedSessionsByStaffIdAsync(
             long staffId, PersonalDateWindow window, CancellationToken ct) => throw new NotSupportedException();
-        public Task<Room?> GetRoomByIdAsync(long roomId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Room?> GetRoomForUpdateAsync(long roomId, CancellationToken ct) => throw new NotSupportedException();
+        public Task LockStaffAsync(IReadOnlyCollection<long> staffIds, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> HasOverlappingRoomSessionAsync(long roomId, DateTime startUtc, DateTime endUtc,
             long excludeSessionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<long>> GetStaffIdsWithCoveringShiftAsync(IReadOnlyCollection<long> staffIds,
@@ -256,16 +257,16 @@ public sealed class CurrentSessionQueueTests
                 .Where(Groups.ContainsKey).ToDictionary(id => id, id => Groups[id]));
         }
 
-        public Task<BookingContractResult<BookingHandoffCandidate>> GetHandoffCandidateAsync(long bookingId,
+        public Task<Result<BookingHandoffCandidate>> GetHandoffCandidateAsync(long bookingId,
             DbTransaction transaction, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<BookingContractResult<BookingHandoff>> MarkSessionsCreatedAsync(long bookingId,
+        public Task<Result<BookingHandoff>> MarkSessionsCreatedAsync(long bookingId,
             IReadOnlyCollection<long> bookingDetailIds, DbTransaction transaction, CancellationToken ct = default)
             => throw new NotSupportedException();
-        public Task<BookingContractResult<BookingSessionDetail>> SyncDetailStatusAsync(long bookingDetailId,
+        public Task<Result<BookingSessionDetail>> SyncDetailStatusAsync(long bookingDetailId,
             BookingDetailStatus status, DbTransaction transaction, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<BookingDetailCareContext>> GetDetailCareContextsAsync(
             IReadOnlyCollection<long> bookingDetailIds, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<BookingContractResult<BillableBooking>> GetBillableBookingAsync(long bookingId,
+        public Task<Result<BillableBooking>> GetBillableBookingAsync(long bookingId,
             CancellationToken ct = default) => throw new NotSupportedException();
     }
 

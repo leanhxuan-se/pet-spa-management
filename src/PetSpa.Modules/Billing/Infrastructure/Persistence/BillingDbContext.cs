@@ -4,7 +4,7 @@ using PetSpa.Modules.Billing.Domain.Entities;
 
 namespace PetSpa.Modules.Billing.Infrastructure.Persistence;
 
-public class BillingDbContext : DbContext
+internal class BillingDbContext : DbContext
 {
     // Khởi tạo DbContext với cấu hình được cung cấp.
     public BillingDbContext(DbContextOptions<BillingDbContext> options) : base(options)

@@ -2,16 +2,15 @@
 using System.Text.Json.Serialization;
 using PetSpa.Modules.Operation.Domain.Enums;
 
-namespace PetSpa.Modules.Operation.Endpoints.Requests
+namespace PetSpa.Modules.Operation.Endpoints.Requests;
+
+internal record UpdateRoomRequest(
+    string? RoomName,
+    string? RoomType,
+    RoomStatus? Status
+    )
 {
-    internal record UpdateRoomRequest(
-        string? RoomName,
-        string? RoomType,
-        RoomStatus? Status
-        )
-    {
-        // Có ít nhất một trường cần sửa.
-        [JsonIgnore]
-        public bool HasChanges => RoomName is not null || RoomType is not null || Status is not null;
-    }
+    // Có ít nhất một trường cần sửa.
+    [JsonIgnore]
+    public bool HasChanges => RoomName is not null || RoomType is not null || Status is not null;
 }

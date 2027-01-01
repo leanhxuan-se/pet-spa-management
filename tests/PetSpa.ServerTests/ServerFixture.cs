@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -11,6 +12,7 @@ using static PetSpa.ServerTests.ApiAssert;
 namespace PetSpa.ServerTests;
 
 [CollectionDefinition(Name, DisableParallelization = true)]
+[TestClassOrderer(typeof(ScenarioFirstOrderer))]
 public sealed class ServerCollection : ICollectionFixture<ServerFixture>
 {
     internal const string Name = "PetSpa server on PostgreSQL";
@@ -88,6 +90,60 @@ public sealed class ServerFixture : IAsyncLifetime
             failedStep = step;
             throw;
         }
+    }
+
+    // Chạy một test độc lập, không nằm trong chuỗi kịch bản: thất bại không làm dừng các bước khác.
+    internal async Task RunIndependentAsync(CancellationToken cancellationToken, Func<Task> body)
+    {
+        Assert.SkipWhen(connection is null,
+            $"Set {ConnectionVariable} to a fresh disposable PostgreSQL database to run the server scenarios.");
+        Token = cancellationToken;
+        await body();
+    }
+
+    // Mở một kết nối riêng tới database test, dùng khi test cần giao dịch của chính nó.
+    internal async Task<NpgsqlConnection> OpenConnectionAsync()
+    {
+        var opened = new NpgsqlConnection(connection);
+        await opened.OpenAsync(Token);
+        return opened;
+    }
+
+    // Giữ khóa PostgreSQL, gửi hai request cùng lúc và chỉ nhả khóa khi cả hai đang chờ khóa.
+    // Nhờ vậy hai request chắc chắn chồng lên nhau, không phụ thuộc máy chạy nhanh hay chậm.
+    internal async Task<(HttpStatusCode Status, string Text)[]> SubmitConcurrentlyAsync(string lockSql, object[] lockParameters,
+        Func<Task<(HttpStatusCode Status, string Text)>> first, Func<Task<(HttpStatusCode Status, string Text)>> second)
+    {
+        await using var lockConnection = await OpenConnectionAsync();
+        await using var transaction = await lockConnection.BeginTransactionAsync(Token);
+        await using var command = new NpgsqlCommand(lockSql, lockConnection, transaction);
+        foreach (var value in lockParameters)
+            command.Parameters.Add(new NpgsqlParameter { Value = value });
+        await command.ExecuteNonQueryAsync(Token);
+
+        var requests = Task.WhenAll(first(), second());
+        var timer = Stopwatch.StartNew();
+        var overlapped = false;
+        try
+        {
+            while (!overlapped && !requests.IsCompleted && timer.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                overlapped = await SqlAsync("""
+                    SELECT count(*) FROM pg_stat_activity
+                    WHERE datname = current_database() AND application_name = $1 AND wait_event_type = 'Lock'
+                    """, TestApplication) is >= 2L;
+                if (!overlapped)
+                    await Task.Delay(50, Token);
+            }
+        }
+        finally
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+        }
+
+        var results = await requests;
+        Require(overlapped, "Expected both requests to wait on PostgreSQL locks at the same time.");
+        return results;
     }
 
     internal Task<object?> SqlAsync(string sql, params object[] values) => DatabaseFixture.ScalarAsync(Database, Token, sql, values);

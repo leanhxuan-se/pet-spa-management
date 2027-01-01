@@ -1,10 +1,11 @@
 // Định nghĩa phát hành và kiểm tra mã đặt lại mật khẩu cho khách hàng (D-20).
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
+using PetSpa.Modules.Auth.Application.Abstractions;
 
 namespace PetSpa.Modules.Auth.Infrastructure.Tokens;
 
-internal sealed class PasswordResetTokens(IDataProtectionProvider provider)
+internal sealed class PasswordResetTokens(IDataProtectionProvider provider) : IPasswordResetTokens
 {
     private readonly ITimeLimitedDataProtector protector = provider
         .CreateProtector("PetSpa.Auth.CustomerPasswordReset.v1").ToTimeLimitedDataProtector();

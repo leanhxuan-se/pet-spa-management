@@ -11,7 +11,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Endpoints;
 
-public static class ServiceOptionEndpoints
+internal static class ServiceOptionEndpoints
 {
     private const string OptionById = "GetServiceOptionById";
 

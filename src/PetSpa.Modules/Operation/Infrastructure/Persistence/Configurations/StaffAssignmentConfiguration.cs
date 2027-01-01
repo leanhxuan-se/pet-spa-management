@@ -3,72 +3,71 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using PetSpa.Modules.Operation.Domain.Entities;
 
-namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations
+namespace PetSpa.Modules.Operation.Infrastructure.Persistence.Configurations;
+
+internal class StaffAssignmentConfiguration : IEntityTypeConfiguration<StaffAssignment>
 {
-    internal class StaffAssignmentConfiguration : IEntityTypeConfiguration<StaffAssignment>
+    // Cấu hình bảng, cột và các ràng buộc cho phân công nhân viên.
+    public void Configure(EntityTypeBuilder<StaffAssignment> builder)
     {
-        // Cấu hình bảng, cột và các ràng buộc cho phân công nhân viên.
-        public void Configure(EntityTypeBuilder<StaffAssignment> Builder)
-        {
-            // 1. Cấu hình tên bảng; phân công còn hiệu lực khi revoked_at IS NULL.
-            Builder.ToTable("staff_assignment");
+        // 1. Cấu hình tên bảng; phân công còn hiệu lực khi revoked_at IS NULL.
+        builder.ToTable("staff_assignment");
 
-            // 2. Cấu hình khóa chính.
-            Builder.HasKey(x => x.Id);
+        // 2. Cấu hình khóa chính.
+        builder.HasKey(x => x.Id);
 
-            // 3. Cấu hình các cột và kiểu dữ liệu.
-            Builder.Property(x => x.Id)
-                .HasColumnName("id")
-                .HasColumnType("bigint")
-                .UseIdentityByDefaultColumn();
+        // 3. Cấu hình các cột và kiểu dữ liệu.
+        builder.Property(x => x.Id)
+            .HasColumnName("id")
+            .HasColumnType("bigint")
+            .UseIdentityByDefaultColumn();
 
-            // Chỉ ngăn trùng lặp giữa các phân công còn hiệu lực; giữ lại lịch sử nhân viên cũ nếu đổi người rồi giao lại.
-            Builder.HasIndex(x => new { x.ServiceSessionId, x.StaffId })
-                .IsUnique()
-                .HasFilter("revoked_at IS NULL");
+        // Chỉ ngăn trùng lặp giữa các phân công còn hiệu lực; giữ lại lịch sử nhân viên cũ nếu đổi người rồi giao lại.
+        builder.HasIndex(x => new { x.ServiceSessionId, x.StaffId })
+            .IsUnique()
+            .HasFilter("revoked_at IS NULL");
 
-            // 4. Cấu hình quan hệ và chỉ mục theo khóa ngoại.
-            Builder.HasIndex(x => x.ServiceSessionId);
-            Builder.HasIndex(x => x.StaffId);
+        // 4. Cấu hình quan hệ và chỉ mục theo khóa ngoại.
+        builder.HasIndex(x => x.ServiceSessionId);
+        builder.HasIndex(x => x.StaffId);
 
-            Builder.Property(x => x.ServiceSessionId)
-                .HasColumnName("service_session_id");
+        builder.Property(x => x.ServiceSessionId)
+            .HasColumnName("service_session_id");
 
-            // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
-            Builder.HasOne(x => x.ServiceSession)
-                .WithMany(y => y.StaffAssignments)
-                .HasForeignKey(z => z.ServiceSessionId)
-                .HasConstraintName("fk_staff_assignment_service_session")
-                .OnDelete(DeleteBehavior.Restrict);
+        // Khai báo quan hệ và khóa ngoại với các bảng liên quan.
+        builder.HasOne(x => x.ServiceSession)
+            .WithMany(y => y.StaffAssignments)
+            .HasForeignKey(z => z.ServiceSessionId)
+            .HasConstraintName("fk_staff_assignment_service_session")
+            .OnDelete(DeleteBehavior.Restrict);
 
-            Builder.Property(x => x.StaffId)
-                .HasColumnName("staff_id");
+        builder.Property(x => x.StaffId)
+            .HasColumnName("staff_id");
 
-            Builder.HasOne(x => x.Staff)
-                .WithMany(y => y.StaffAssignments)
-                .HasForeignKey(z => z.StaffId)
-                .HasConstraintName("fk_staff_assignment_staff")
-                .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne(x => x.Staff)
+            .WithMany(y => y.StaffAssignments)
+            .HasForeignKey(z => z.StaffId)
+            .HasConstraintName("fk_staff_assignment_staff")
+            .OnDelete(DeleteBehavior.Restrict);
 
 
-            Builder.Property(x => x.AssignedAt)
-                .HasColumnName("assigned_at")
-                .HasColumnType("timestamp with time zone")
-                .HasDefaultValueSql("NOW()");
+        builder.Property(x => x.AssignedAt)
+            .HasColumnName("assigned_at")
+            .HasColumnType("timestamp with time zone")
+            .HasDefaultValueSql("NOW()");
 
-            Builder.Property(x => x.RevokedAt)
-                .HasColumnName("revoked_at")
-                .HasColumnType("timestamp with time zone");
+        builder.Property(x => x.RevokedAt)
+            .HasColumnName("revoked_at")
+            .HasColumnType("timestamp with time zone");
 
-            Builder.Property(x => x.AssignedByAccountId)
-                .HasColumnName("assigned_by_account_id");
+        builder.Property(x => x.AssignedByAccountId)
+            .HasColumnName("assigned_by_account_id");
 
-            Builder.Property(x => x.RevokedByAccountId)
-                .HasColumnName("revoked_by_account_id");
+        builder.Property(x => x.RevokedByAccountId)
+            .HasColumnName("revoked_by_account_id");
 
-            Builder.Property(x => x.ReplacedByAssignmentId)
-                .HasColumnName("replaced_by_assignment_id")
-                .HasColumnType("bigint");
-        }
+        builder.Property(x => x.ReplacedByAssignmentId)
+            .HasColumnName("replaced_by_assignment_id")
+            .HasColumnType("bigint");
     }
 }

@@ -7,7 +7,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Infrastructure.Persistence.Repositories;
 
-public class CategoryRepository(ResourceDbContext db) : ICategoryRepository
+internal class CategoryRepository(ResourceDbContext db) : ICategoryRepository
 {
     // Đọc danh sách danh mục dịch vụ.
     public async Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct, PageWindow? window = null)

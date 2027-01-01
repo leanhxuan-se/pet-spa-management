@@ -1,3 +1,4 @@
+// Khai báo các thao tác đọc và ghi hóa đơn, khoản thu mà tầng Application cần.
 using PetSpa.Modules.Billing.Application.Dtos;
 using PetSpa.Modules.Billing.Domain.Entities;
 using PetSpa.SharedKernel.Application.Abstractions;

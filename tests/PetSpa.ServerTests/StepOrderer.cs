@@ -22,3 +22,12 @@ public sealed class StepOrderer : ITestMethodOrderer
         => (testMethod as IXunitTestMethod)?.Method.GetCustomAttribute<StepAttribute>()?.Order
             ?? throw new InvalidOperationException($"{testMethod?.MethodName} needs a [Step] order.");
 }
+
+// Kịch bản chính chạy trước vì cần database trống; các lớp khác tự tạo dữ liệu nên chạy sau.
+// Không có lớp này thì xUnit xáo thứ tự lớp, và dữ liệu của test khác làm hỏng kịch bản.
+public sealed class ScenarioFirstOrderer : ITestClassOrderer
+{
+    public IReadOnlyCollection<TTestClass?> OrderTestClasses<TTestClass>(IReadOnlyCollection<TTestClass?> testClasses)
+        where TTestClass : notnull, ITestClass
+        => testClasses.OrderBy(testClass => testClass?.TestClassName == typeof(ServerScenarioTests).FullName ? 0 : 1).ToArray();
+}

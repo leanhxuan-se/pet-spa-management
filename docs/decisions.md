@@ -1,6 +1,6 @@
 # Các quyết định lệch so với thiết kế gốc
 
-Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 19/11/2026), lưu cục bộ trong `docs/Base/`. Tài liệu này ghi các điểm code **cố ý** làm khác thiết kế đó, để người đọc không coi chúng là lỗi. Mỗi mục nêu thiết kế gốc, cách làm hiện tại và lý do.
+Thiết kế gốc là ERD, Quy tắc nghiệp vụ và Use Case bản 3.0 (19/11/2026), chỉ lưu cục bộ. Các tệp bản 4.0 trong `docs/Base/` mô tả hệ thống đang chạy, đã tính các quyết định dưới đây. Tài liệu này ghi các điểm code **cố ý** làm khác thiết kế đó, để người đọc không coi chúng là lỗi. Mỗi mục nêu thiết kế gốc, cách làm hiện tại và lý do.
 
 ## D-01. Auth có kho tài khoản riêng
 
@@ -67,7 +67,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   - `PATCH /api/staff-shifts/{id}` nhận `shiftDate`, `startTime`, `endTime` (quản lý, admin) hoặc `status` (`WORKING` vào ca, `COMPLETED` kết thúc ca). Thay cho `PUT` và `POST .../start`, `.../finish`.
   - `PATCH /api/service-sessions/{id}` nhận `roomId`, `expectedStartAt`, `expectedFinishAt` (lễ tân, quản lý) hoặc `status` (`IN_PROGRESS`, `COMPLETED`; nhân viên được phân công). Thay cho `PUT` và `POST .../start`, `.../complete`.
   - Ca làm và phiên không nhận lịch/phòng cùng `status` trong một request (400), vì hai nhóm trường do hai vai trò khác nhau thực hiện. Route mở cho mọi tài khoản nhân sự (`StaffOnly`); service kiểm tra quyền theo nhóm trường như trước. Hủy vẫn dùng `DELETE`.
-  - `PATCH /api/pets/{id}` nhận cả `specialNote` (chỉ lễ tân), thay cho `PUT /api/pets/{id}/special-note`.
+  - `PATCH /api/pets/{id}` nhận cả `specialNote` (lễ tân, quản lý; D-22), thay cho `PUT /api/pets/{id}/special-note`.
   - `PATCH /api/invoices/{id}` với `discountAmount` thay cho `PUT /api/invoices/{id}/discount`.
 - **Tài nguyên con:** `PATCH /api/service-sessions/{id}/assignments/{assignmentId}` (thay người), `PATCH /api/me/notifications/{id}` với `{ "isRead": true }` (thay `PUT .../read`, vẫn trả 204).
 - **Resource:** dịch vụ tạo và liệt kê qua `/api/categories/{categoryId}/services`; tìm kiếm và thao tác trực tiếp qua `/api/services`, `/api/services/{serviceId}`. Tùy chọn lồng dưới `/api/services/{serviceId}/options[/{optionId}]`; tùy chọn thuộc dịch vụ khác trả 404. Bỏ `POST /api/services` và toàn bộ `/api/service-options`.
@@ -100,7 +100,7 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
   Thông báo lỗi nêu số phân công và số ca còn lại. Quản lý đổi người cho phiên (OPS-07A), rút phân công, hủy hoặc kết thúc ca rồi mới vô hiệu hóa.
 - **Không chặn:** ca SCHEDULED của những ngày đã qua (ca bị bỏ quên không khóa nhân viên mãi); tắt tài khoản đăng nhập ở Auth (chỉ chặn đăng nhập, hồ sơ vẫn ACTIVE).
 - **Lý do:** trước đây vô hiệu hóa để lại phiên có người làm không còn hoạt động; đến lúc đổi giờ phiên mới báo lỗi, và lịch phiên hiện như đã có người nhận.
-- **Đánh đổi:** kiểm tra chạy trong một giao dịch thường, không khóa bảng phân công (D-26). Một phân công tạo đúng lúc đang vô hiệu hóa vẫn có thể lọt; khi đó các bước đổi giờ và bắt đầu phiên vẫn chặn nhân viên INACTIVE như trước.
+- **Đồng thời:** thao tác khóa hàng nhân viên trước khi kiểm tra, nên ca hoặc phân công tạo đúng lúc đó phải chờ và thấy nhân viên đã INACTIVE (D-28).
 
 ## D-14. CHECK trong DB cho enum của Customer và Pet
 
@@ -227,17 +227,46 @@ Thiết kế gốc gồm ERD, Quy tắc nghiệp vụ và Use Case (bản 3.0, 1
 - **Trước đây:** code có thêm một số kỹ thuật dành cho hệ thống chạy thật ở quy mô lớn: correlation id và log JSON, ETag/304 cho hai route hỏi lại định kỳ (BR-OPS-14), `Idempotency-Key` cho thu tiền (BR-BILL-09) và nhắc việc (BR-OPS-12), khóa PostgreSQL bằng `pg_advisory_xact_lock` và `SELECT … FOR UPDATE/FOR SHARE` (BR-TX-04, BR-TX-07), cùng tiện ích alias route cũ và các tinh chỉnh schema OpenAPI.
 - **Hiện tại:**
   - **Log:** console mặc định của ASP.NET Core, mỗi request một dòng (phương thức, đường dẫn, mã trạng thái, thời gian). Không còn header `X-Correlation-ID`; `traceId` trong ProblemDetails là mã request.
-  - **Health:** `/health` báo API đang chạy, `/health/ready` mở thử kết nối PostgreSQL và trả 503 khi không kết nối được.
+  - **Health:** `/health` báo API đang chạy, `/health/ready` chạy thử một câu lệnh trên PostgreSQL và trả 503 khi không kết nối được.
   - **Hỏi lại định kỳ:** `GET /api/service-sessions/current` và `GET /api/me/notifications` luôn trả 200 kèm dữ liệu; không còn `ETag`, `If-None-Match`, 304.
   - **Thu tiền:** bỏ header `Idempotency-Key` và cột `billing.payment.idempotency_key`. Gửi lại khi hóa đơn đã PAID trả 409 vì hóa đơn không còn UNPAID; client tải lại hóa đơn để in biên nhận. `ck_payment_method` nhận `CASH`, `BANK_TRANSFER`, `CARD`, `E_WALLET` (API vẫn chỉ ghi hai giá trị đầu).
   - **Nhắc việc:** bỏ `Idempotency-Key` và cột `operation.staff_notification.idempotency_key`; mỗi lần gửi tạo một thông báo mới.
-  - **Đồng thời:** các thao tác ghi dùng giao dịch EF Core thông thường (`BeginTransactionAsync`), không còn khóa advisory hay khóa hàng. Ràng buộc trong DB (unique, CHECK, khóa ngoại) vẫn chặn dữ liệu sai như cũ.
+  - **Đồng thời:** các thao tác ghi dùng giao dịch EF Core thông thường (`BeginTransactionAsync`), không còn khóa advisory. Khóa hàng từng bị bỏ ở đây và đã được đưa lại ở D-28. Ràng buộc trong DB (unique, CHECK, khóa ngoại) vẫn chặn dữ liệu sai như cũ.
   - Migration `RemoveIdempotencyKey` của Billing và Operation xóa hai cột cùng chỉ mục unique.
 - **Lý do:** đồ án chạy với một quầy và vài nhân viên, số request đồng thời rất thấp. Bỏ các kỹ thuật này giúp code ngắn và dễ giải thích hơn mà không đổi quy tắc nghiệp vụ.
 - **Đánh đổi:**
-  - Hai request ghi cùng một bản ghi đúng cùng lúc có thể vượt qua kiểm tra trạng thái. Ví dụ: hai lần thu tiền song song của cùng một hóa đơn có thể ghi hai khoản thu; hai ca trùng giờ của cùng nhân viên tạo cùng lúc có thể cùng được lưu; khóa tài khoản admin cuối cùng song song có thể lọt. Với tải của đồ án, khả năng này rất nhỏ; WPF khóa nút trong lúc chờ phản hồi để giảm thêm rủi ro.
+  - Bỏ khóa hàng từng cho phép hai request ghi cùng lúc vượt qua kiểm tra trạng thái; D-28 đã sửa.
   - Client hỏi lại định kỳ nhận lại toàn bộ body mỗi nhịp.
   - Client WPF nên bỏ các header `If-None-Match`, `Idempotency-Key`, `X-Correlation-ID`; nếu vẫn gửi thì server bỏ qua, không báo lỗi.
+
+## D-27. Gợi ý dịch vụ bằng Gemini
+
+- **Thiết kế gốc:** không có; khách chỉ tìm dịch vụ theo tên và danh mục.
+- **Hiện tại:**
+  - `POST /api/services/suggestions` nhận mô tả nhu cầu, loài và cân nặng, trả tối đa 5 tùy chọn đang bán kèm lý do. Chỉ khách hàng được gọi (chính sách `CustomerOnly`), 5 lần mỗi phút cho mỗi khách.
+  - Server lọc trước các tùy chọn đặt được theo loài và cân nặng. Gemini chỉ chọn mã và viết lý do; mã lạ hoặc trùng bị loại, tên, giá và thời lượng luôn lấy từ database.
+  - Gemini lỗi, hết hạn mức, quá 15 giây hoặc chưa cấu hình `Gemini:ApiKey` thì trả 503 `TemporaryFailure`, không tự thử lại. Các tính năng khác không bị ảnh hưởng.
+  - Dữ liệu gửi Google: mô tả của khách, loài, cân nặng và danh mục đang bán. Không gửi tên, số điện thoại hay mã khách; không ghi log mô tả và phản hồi.
+- **Lý do:** khách không cần biết tên dịch vụ. Đặt ở Resource vì chỉ cần dữ liệu danh mục; client gửi loài và cân nặng nên Resource không phải tham chiếu Customer.
+- **Đánh đổi:** phụ thuộc dịch vụ ngoài và hạn mức của khóa. Ở free tier, Google được dùng nội dung gửi lên để cải thiện sản phẩm, nên client phải nhắc khách không nhập thông tin cá nhân. Lý do do AI viết có thể chưa chính xác; đây là gợi ý, không phải tư vấn thú y.
+
+## D-28. Khóa hàng cho các thao tác ghi có kiểm tra trước
+
+- **Trước đây:** D-26 bỏ mọi khóa. Hai request ghi chồng lên nhau cùng đọc trạng thái cũ rồi cùng ghi. Test với PostgreSQL thật tái hiện được: một hóa đơn có hai khoản thu, giảm giá sau khi đã thu tiền, lịch vừa được tiếp nhận vừa bị hủy, hai ca trùng giờ, hai phiên trùng phòng hoặc trùng nhân viên, và hai admin vô hiệu hóa lẫn nhau đến khi không còn admin nào.
+- **Hiện tại:** thao tác ghi khóa hàng gốc bằng `SELECT … FOR UPDATE` trong giao dịch, **rồi mới** đọc dữ liệu và kiểm tra. Request đến sau chờ, đọc được kết quả của request trước và trả 409, hoặc trả lại kết quả cũ nếu là gửi lại bàn giao.
+
+  | Hàng được khóa | Thao tác |
+  | --- | --- |
+  | `billing.invoice` | Giảm giá, thu tiền, tự ghi nhận hóa đơn 0 đồng |
+  | `booking.booking` | Sửa, tiếp nhận, hủy, chốt lịch; bàn giao; đồng bộ trạng thái dòng từ phiên |
+  | `operation.service_session` | Đổi kế hoạch, bắt đầu, hoàn tất, báo sự cố, phân công, đổi người, rút phân công |
+  | `operation.room` | Bàn giao, đổi kế hoạch, bắt đầu phiên, sửa phòng |
+  | `operation.staff` | Tạo, sửa, hủy, vào và kết thúc ca; phân công; đổi giờ phiên đã phân công; sửa hoặc vô hiệu hóa nhân viên |
+  | `petspa_auth.accounts` của các admin | Tắt tài khoản, hạ vai trò hoặc vô hiệu hóa admin |
+
+- **Thứ tự khóa:** phiên, phòng, nhân viên, tài khoản; nhiều hàng cùng loại thì theo mã tăng dần. Bàn giao khóa lịch trước phòng; bắt đầu phiên khóa phòng trước lịch, nhưng lịch đang bàn giao lần đầu chưa có phiên nào nên hai thao tác không chờ vòng tròn lẫn nhau.
+- **Lý do:** quy tắc "một khoản thu cho mỗi hóa đơn", "không trùng phòng, không trùng ca" và "luôn còn một admin" không diễn đạt được đủ bằng ràng buộc trong bảng. Khóa hàng chỉ chặn đúng bản ghi liên quan nên không cần khóa advisory hay `Idempotency-Key`, và không đổi API hay cấu trúc bảng.
+- **Đánh đổi:** request thứ hai trên cùng bản ghi phải chờ request trước xong. Thao tác ghi mới có kiểm tra trước phải tự khóa hàng gốc; `ConcurrencyTests` là nơi thêm test cho trường hợp đó.
 
 ---
 

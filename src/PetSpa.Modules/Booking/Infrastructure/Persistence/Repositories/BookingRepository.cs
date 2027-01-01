@@ -11,15 +11,19 @@ using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Infrastructure.Persistence.Repositories;
 
-public sealed class BookingRepository(BookingDbContext db) : IBookingRepository
+internal sealed class BookingRepository(BookingDbContext db) : IBookingRepository
 {
     // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     public Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct)
         => db.Bookings.AsNoTracking().Include(b => b.BookingDetails).SingleOrDefaultAsync(b => b.Id == id, ct);
 
-    // Tải lịch hẹn kèm chi tiết (có theo dõi thay đổi) để cập nhật.
-    public Task<BookingEntity?> GetTrackedAsync(long id, CancellationToken ct)
-        => db.Bookings.Include(b => b.BookingDetails).SingleOrDefaultAsync(b => b.Id == id, ct);
+    // Khóa hàng lịch hẹn đến hết giao dịch rồi mới đọc lịch kèm chi tiết (D-28).
+    // Yêu cầu đến sau chờ ở câu khóa, nên luôn thấy trạng thái mà yêu cầu trước vừa lưu.
+    public async Task<BookingEntity?> GetForUpdateAsync(long id, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT id FROM booking.booking WHERE id = {id} FOR UPDATE", ct);
+        return await db.Bookings.Include(b => b.BookingDetails).SingleOrDefaultAsync(b => b.Id == id, ct);
+    }
 
     // Áp dụng bộ lọc và cursor rồi đọc lịch hẹn cùng các dòng chi tiết.
     public async Task<IReadOnlyList<BookingEntity>> ReadPageAsync(

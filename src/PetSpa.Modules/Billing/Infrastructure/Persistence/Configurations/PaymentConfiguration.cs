@@ -5,7 +5,7 @@ using PetSpa.Modules.Billing.Domain.Entities;
 
 namespace PetSpa.Modules.Billing.Infrastructure.Persistence.Configurations;
 
-public class PaymentConfiguration : IEntityTypeConfiguration<Payment>
+internal class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 {
     internal const string TransactionReferenceIndex = "ux_payment_transaction_reference";
 

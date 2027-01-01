@@ -19,12 +19,12 @@ namespace PetSpa.Modules.Operation;
 public static class OperationModule
 {
     // Đăng ký các dịch vụ của module vận hành.
-    public static IServiceCollection AddOperationModule(this IServiceCollection services, string ConnectionString)
+    public static IServiceCollection AddOperationModule(this IServiceCollection services, string connectionString)
     {
         // 1. Đăng ký kết nối cơ sở dữ liệu.
         services.AddDbContext<OperationDbContext>(options =>
         {
-            options.UseNpgsql(ConnectionString, npgsql =>
+            options.UseNpgsql(connectionString, npgsql =>
             {
                 npgsql.MigrationsAssembly(typeof(OperationDbContext).Assembly.FullName);
                 npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "operation");
@@ -54,11 +54,11 @@ public static class OperationModule
      public static IEndpointRouteBuilder MapOperationModuleEndpoint(this IEndpointRouteBuilder app) // Gắn nhóm tuyến phòng, nhân viên, ca làm, phiên và thông báo.
     {
 
-        app.MapRoomEndpoint();
-        app.MapStaffEndpoint();
-        app.MapStaffShiftEndpoint();
-        app.MapServiceSessionEndpoint();
-        app.MapMeEndpoint();
+        app.MapRoomEndpoints();
+        app.MapStaffEndpoints();
+        app.MapStaffShiftEndpoints();
+        app.MapServiceSessionEndpoints();
+        app.MapMeEndpoints();
 
         return app;
     }

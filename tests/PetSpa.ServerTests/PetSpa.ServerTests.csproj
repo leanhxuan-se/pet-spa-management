@@ -3,5 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/PetSpa.Api/PetSpa.Api.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.13" />
+    <!-- Đọc openapi.yaml để so với tài liệu sinh từ code. -->
+    <PackageReference Include="Microsoft.OpenApi.YamlReader" Version="2.12.2" />
   </ItemGroup>
 </Project>

@@ -1,18 +1,17 @@
 // Định nghĩa thông báo nội bộ của nhân viên.
 using PetSpa.Modules.Operation.Domain.Enums;
 
-namespace PetSpa.Modules.Operation.Domain.Entities
+namespace PetSpa.Modules.Operation.Domain.Entities;
+
+// Thông báo in-app gửi cho nhân viên khi được giao việc, đổi phân công hoặc nhắc việc.
+internal class StaffNotification
 {
-    // Thông báo in-app gửi cho nhân viên khi được giao việc, đổi phân công hoặc nhắc việc.
-    internal class StaffNotification
-    {
-        public long Id { get; set; }
-        public long StaffAssignmentId { get; set; }
-        public StaffAssignment StaffAssignment { get; set; } = null!;
-        public StaffNotificationType Type { get; set; }
-        public string Title { get; set; } = null!;
-        public string Message { get; set; } = null!;
-        public DateTime? ReadAt { get; set; }
-        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    }
+    public long Id { get; set; }
+    public long StaffAssignmentId { get; set; }
+    public StaffAssignment StaffAssignment { get; set; } = null!;
+    public StaffNotificationType Type { get; set; }
+    public string Title { get; set; } = null!;
+    public string Message { get; set; } = null!;
+    public DateTime? ReadAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

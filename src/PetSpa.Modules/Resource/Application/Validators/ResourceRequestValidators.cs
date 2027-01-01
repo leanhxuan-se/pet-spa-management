@@ -45,10 +45,12 @@ internal static class ResourceRules
     public const string WeightMessage = "Cân nặng phải từ 0 đến 9999.99 kg và tối đa 2 chữ số thập phân.";
     public const string WeightRangeMessage = "Cân nặng tối đa phải lớn hơn hoặc bằng cân nặng tối thiểu.";
     public const string DurationMessage = "Thời lượng phải lớn hơn 0 phút.";
+    public const int SuggestionDescriptionMinLength = 3;
+    public const int SuggestionDescriptionMaxLength = 500;
     public const string PriceMessage = "Đơn giá phải từ 0 đến 9999999999999999.99 VND và tối đa 2 chữ số thập phân.";
 }
 
-public sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCategoryRequest>
+internal sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCategoryRequest>
 {
     public CreateCategoryRequestValidator()
     {
@@ -57,7 +59,7 @@ public sealed class CreateCategoryRequestValidator : AbstractValidator<CreateCat
     }
 }
 
-public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCategoryRequest>
+internal sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCategoryRequest>
 {
     public UpdateCategoryRequestValidator()
     {
@@ -69,7 +71,7 @@ public sealed class UpdateCategoryRequestValidator : AbstractValidator<UpdateCat
     }
 }
 
-public sealed class CreateServiceRequestValidator : AbstractValidator<CreateServiceRequest>
+internal sealed class CreateServiceRequestValidator : AbstractValidator<CreateServiceRequest>
 {
     public CreateServiceRequestValidator()
     {
@@ -78,7 +80,7 @@ public sealed class CreateServiceRequestValidator : AbstractValidator<CreateServ
     }
 }
 
-public sealed class UpdateServiceRequestValidator : AbstractValidator<UpdateServiceRequest>
+internal sealed class UpdateServiceRequestValidator : AbstractValidator<UpdateServiceRequest>
 {
     public UpdateServiceRequestValidator()
     {
@@ -93,7 +95,7 @@ public sealed class UpdateServiceRequestValidator : AbstractValidator<UpdateServ
     }
 }
 
-public sealed class CreateServiceOptionRequestValidator : AbstractValidator<CreateServiceOptionRequest>
+internal sealed class CreateServiceOptionRequestValidator : AbstractValidator<CreateServiceOptionRequest>
 {
     public CreateServiceOptionRequestValidator()
     {
@@ -111,8 +113,23 @@ public sealed class CreateServiceOptionRequestValidator : AbstractValidator<Crea
     }
 }
 
+internal sealed class SuggestServicesRequestValidator : AbstractValidator<SuggestServicesRequest>
+{
+    public SuggestServicesRequestValidator()
+    {
+        RuleFor(x => x.Description)
+            .Must(text => text?.Trim().Length is >= ResourceRules.SuggestionDescriptionMinLength
+                and <= ResourceRules.SuggestionDescriptionMaxLength)
+            .WithMessage($"Mô tả nhu cầu phải từ {ResourceRules.SuggestionDescriptionMinLength} " +
+                $"đến {ResourceRules.SuggestionDescriptionMaxLength} ký tự.");
+        RuleFor(x => x.Species).NotNull().WithMessage("Loài thú cưng là bắt buộc.")
+            .IsInEnum().WithMessage(ResourceRules.SpeciesMessage);
+        RuleFor(x => x.Weight).Must(ResourceRules.IsValidWeight).WithMessage(ResourceRules.WeightMessage);
+    }
+}
+
 // Kiểm tra từng trường được gửi; khoảng cân nặng sau khi ghép với giá trị đang lưu do service kiểm tra.
-public sealed class UpdateServiceOptionRequestValidator : AbstractValidator<UpdateServiceOptionRequest>
+internal sealed class UpdateServiceOptionRequestValidator : AbstractValidator<UpdateServiceOptionRequest>
 {
     public UpdateServiceOptionRequestValidator()
     {

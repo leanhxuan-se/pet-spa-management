@@ -14,7 +14,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Customer.Endpoints;
 
-public static class CustomerEndpoints
+internal static class CustomerEndpoints
 {
     // Gắn các tuyến HTTP theo nhóm và khai báo quyền truy cập cho khách hàng.
     public static IEndpointRouteBuilder MapCustomerEndpoint(this IEndpointRouteBuilder app)
@@ -28,6 +28,7 @@ public static class CustomerEndpoints
             .RequireAuthorization(AuthorizationPolicies.CustomerManagement);
         group.MapGet("/{id:long}", GetCustomerByIdAsync).WithName("GetCustomerById")
             .Produces<CustomerResponse>()
+            .Produces(StatusCodes.Status404NotFound)
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);
         group.MapPost("/", CreateCustomerAsync).WithName("CreateCustomer")
             .WithValidation<CreateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
@@ -39,6 +40,7 @@ public static class CustomerEndpoints
             .WithValidation<UpdateCustomerRequest>(StatusCodes.Status422UnprocessableEntity)
             .Produces<CustomerResponse>()
             .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization(AuthorizationPolicies.AuthenticatedAccount);

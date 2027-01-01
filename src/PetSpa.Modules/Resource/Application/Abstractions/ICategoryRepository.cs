@@ -4,7 +4,7 @@ using PetSpa.SharedKernel.Http;
 
 namespace PetSpa.Modules.Resource.Application.Abstractions;
 
-public interface ICategoryRepository
+internal interface ICategoryRepository
 {
     // Đọc danh sách danh mục dịch vụ.
     Task<IReadOnlyList<Category>> ListAsync(CancellationToken ct, PageWindow? window = null);

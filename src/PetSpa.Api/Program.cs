@@ -1,3 +1,4 @@
+// Điểm khởi động API: đăng ký sáu module, middleware và các tuyến HTTP.
 using System.Text.Json.Serialization;
 using PetSpa.Api.Composition;
 using PetSpa.Modules.Auth;
@@ -21,9 +22,10 @@ internal static class PetSpaApplication
         builder.Services.AddBookingModule(connectionString);
         builder.Services.AddCustomerModule(connectionString);
         builder.Services.AddOperationModule(connectionString);
-        builder.Services.AddResourceModule(connectionString);
+        builder.Services.AddResourceModule(builder.Configuration, connectionString);
         builder.Services.AddAuthModule(builder.Configuration, connectionString);
 
+        builder.AddRequestLogging();
         builder.Services.AddPetSpaCors(builder.Configuration, builder.Environment);
         builder.Services.AddPetSpaErrorHandling();
         builder.Services.AddPetSpaOpenApi();

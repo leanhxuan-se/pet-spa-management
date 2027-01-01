@@ -1,10 +1,11 @@
 // Định nghĩa phát hành và kiểm tra mã kích hoạt cho khách hàng.
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography;
+using PetSpa.Modules.Auth.Application.Abstractions;
 
 namespace PetSpa.Modules.Auth.Infrastructure.Tokens;
 
-internal sealed class ActivationTokens(IDataProtectionProvider provider)
+internal sealed class ActivationTokens(IDataProtectionProvider provider) : IActivationTokens
 {
     private readonly ITimeLimitedDataProtector protector = provider
         .CreateProtector("PetSpa.Auth.CustomerRegistration.v1").ToTimeLimitedDataProtector();

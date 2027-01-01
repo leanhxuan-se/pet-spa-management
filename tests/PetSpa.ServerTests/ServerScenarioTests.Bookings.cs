@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Npgsql;
 using PetSpa.Modules.Booking.Contracts;
+using PetSpa.SharedKernel.Application.Abstractions;
 using static System.Net.Http.HttpMethod;
 using static System.Net.HttpStatusCode;
 using static PetSpa.ServerTests.ApiAssert;
@@ -95,11 +96,11 @@ public sealed partial class ServerScenarioTests
         {
             var provider = scope.ServiceProvider.GetRequiredService<IBookingModule>();
             var candidate = await provider.GetHandoffCandidateAsync(bookingId, transaction, server.Token);
-            Require(candidate is { Status: BookingContractStatus.Success, Value: { } value } &&
+            Require(candidate is { Status: ResultStatus.Success, Value: { } value } &&
                 value.Details.Select(detail => detail.BookingDetailId).ToHashSet().SetEquals([firstDetail, secondDetail]),
                 "Booking exposes the persisted details in the caller's transaction.");
             var marked = await provider.MarkSessionsCreatedAsync(bookingId, [firstDetail, secondDetail], transaction, server.Token);
-            Require(marked.Status == BookingContractStatus.Success, "The real Booking contract saves the handoff marker.");
+            Require(marked.Status == ResultStatus.Success, "The real Booking contract saves the handoff marker.");
             await transaction.RollbackAsync(server.Token);
         }
         Require(await SqlAsync("SELECT sessions_created_at IS NULL FROM booking.booking WHERE id = $1", bookingId) is true,

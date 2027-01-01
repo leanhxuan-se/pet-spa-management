@@ -5,12 +5,12 @@ using BookingEntity = PetSpa.Modules.Booking.Domain.Entities.Booking;
 
 namespace PetSpa.Modules.Booking.Application.Abstractions;
 
-public interface IBookingRepository
+internal interface IBookingRepository
 {
     // Đọc lịch hẹn theo mã và trả kết quả tìm thấy.
     Task<BookingEntity?> GetByIdAsync(long id, CancellationToken ct);
-    // Đọc lịch hẹn kèm chi tiết (có theo dõi thay đổi) để cập nhật.
-    Task<BookingEntity?> GetTrackedAsync(long id, CancellationToken ct);
+    // Khóa hàng lịch hẹn đến hết giao dịch rồi đọc lịch kèm chi tiết để cập nhật (D-28).
+    Task<BookingEntity?> GetForUpdateAsync(long id, CancellationToken ct);
     // Truy vấn lịch hẹn theo bộ lọc và khóa phân trang.
     Task<IReadOnlyList<BookingEntity>> ReadPageAsync(
         BookingListQuery query, BookingCursor? after, int limit, CancellationToken ct);

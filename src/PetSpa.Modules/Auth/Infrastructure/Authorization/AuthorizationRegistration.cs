@@ -1,6 +1,6 @@
-using Microsoft.Extensions.DependencyInjection;
 // Đăng ký các chính sách xác thực và phân quyền dùng chung cho các tuyến API.
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 using PetSpa.SharedKernel.Application.Authentication;
 
 namespace PetSpa.Modules.Auth;
@@ -23,6 +23,7 @@ public static class AuthorizationRegistration
             options.AddPolicy(AuthorizationPolicies.AuthenticatedAccount, authenticatedAccount);
 
             // Mỗi chính sách dùng đúng helper mà service dùng, để tầng route và tầng nghiệp vụ không lệch nhau.
+            AddClaimsPolicy(options, AuthorizationPolicies.CustomerOnly, user => user.GetCustomerId() is not null);
             AddClaimsPolicy(options, AuthorizationPolicies.StaffOnly, user => user.HasStaffRole());
             AddClaimsPolicy(options, AuthorizationPolicies.FrontDesk, user => user.HasFrontDeskRole());
             AddClaimsPolicy(options, AuthorizationPolicies.CustomerManagement, user => user.HasFrontDeskRole());

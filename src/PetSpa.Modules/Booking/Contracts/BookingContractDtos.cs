@@ -3,18 +3,6 @@ using PetSpa.Modules.Booking.Domain.Enums;
 
 namespace PetSpa.Modules.Booking.Contracts;
 
-public enum BookingContractStatus { Success, NotFound, Conflict }
-
-public sealed record BookingContractResult<T>(BookingContractStatus Status, T? Value = default, string? Message = null)
-{
-    // Tạo kết quả thành công kèm dữ liệu trả về.
-    internal static BookingContractResult<T> Success(T value) => new(BookingContractStatus.Success, value);
-    // Tạo kết quả báo không tìm thấy bản ghi.
-    internal static BookingContractResult<T> NotFound() => new(BookingContractStatus.NotFound, Message: "Không tìm thấy lịch.");
-    // Tạo kết quả báo xung đột dữ liệu hoặc trạng thái.
-    internal static BookingContractResult<T> Conflict(string message) => new(BookingContractStatus.Conflict, Message: message);
-}
-
 public sealed record BookingHandoffCandidate(long BookingId, long PetId, DateTime? BookingTime,
     IReadOnlyList<BookingSessionDetail> Details, DateTime? SessionsCreatedAt);
 
