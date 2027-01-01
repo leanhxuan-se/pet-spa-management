@@ -33,7 +33,6 @@ pet-spa-management/
 ├── tests/                   Unit test, Architecture test, Server test
 ├── docs/                    Tài liệu
 ├── openapi.yaml             Bản mô tả toàn bộ API
-├── Dockerfile, compose.yaml Chạy bằng Docker
 └── .github/workflows/ci.yml Tự động build và test khi push / mở PR
 ```
 

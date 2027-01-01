@@ -86,17 +86,6 @@ jobs:
               --startup-project src/PetSpa.Api/PetSpa.Api.csproj --context "${module}DbContext"
           done
 
-  docker:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Build images
-        run: |
-          docker build --target migrate .
-          docker build .
-
   server-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -21,8 +21,8 @@ Ngày 30/12/2026, nhánh `fix/pre-deploy`. Đích deploy: Azure App Service (API
 | Vừa | Ký tự NUL trong văn bản gây lỗi 500. | Trả 400. |
 | Vừa | Lỗi 401, 403, 429 từ middleware thiếu `detail` mà client WPF cần. | Bổ sung thông điệp tiếng Việt. |
 | Vừa | `openapi.yaml` khác code ở `/health/ready` và một số mã lỗi. | Sửa hợp đồng; test so toàn bộ 78 thao tác với code. |
-| Vừa | CI không quét lỗ hổng gói, không phát hiện migration thiếu, không build Docker. | Thêm ba job chạy song song. |
-| Vừa | README, `README.Docker.md`, `decisions.md` và bốn tệp thiết kế v4 lệch với code (cổng, D-25, D-27, cột, migration). | Cập nhật. |
+| Vừa | CI không quét lỗ hổng gói, không phát hiện migration thiếu. | Thêm hai job chạy song song. |
+| Vừa | README, `decisions.md` và bốn tệp thiết kế v4 lệch với code (cổng, D-25, D-27, cột, migration). | Cập nhật. |
 | Nhỏ | Code lệch coding convention: namespace, tên, `internal`, `Result<T>`, service gọi thẳng `DbContext`, `using` và mã thừa. | Sửa hết; test kiến trúc không còn danh sách ngoại lệ. Tên trong database giữ nguyên. |
 
 ## Kết quả kiểm tra
@@ -43,7 +43,6 @@ Ngày 30/12/2026, nhánh `fix/pre-deploy`. Đích deploy: Azure App Service (API
 ## Để nguyên hoặc chưa kiểm chứng
 
 - Gửi sai `Content-Type` khi chưa đăng nhập nhận 401 thay vì 415. Không ảnh hưởng client đúng hợp đồng.
-- **Docker:** máy kiểm tra không chạy được Docker Desktop. Job `docker` trong CI sẽ là lần build đầu tiên.
 - **Gemini:** chưa gọi thật vì chưa có khóa. Test chỉ dùng phản hồi giả lập. Không có khóa thì chỉ tính năng gợi ý trả 503.
 - **Azure thật:** forwarded headers và nơi lưu khóa Data Protection mới được kiểm tra trên máy và đối chiếu tài liệu Microsoft.
 - **Chứng chỉ database:** chuỗi kết nối đang dùng `Trust Server Certificate=true`, tức mã hóa nhưng không xác minh máy chủ. `SSL Mode=VerifyFull` kèm chứng chỉ CA của Supabase an toàn hơn.
@@ -87,11 +86,7 @@ Dữ liệu trên Supabase hiện toàn là dữ liệu mẫu. Nếu cần chạ
 1. Mở PR `fix/pre-deploy` → `dev`, chờ CI xanh, rồi `dev` → `main`.
 2. Đặt App settings theo [README](../README.md#cấu-hình-trên-azure-app-service), bật HTTPS Only, đặt Health check là `/health/ready`.
 3. Bản này không có migration mới và Supabase đã đủ 24 migration, nên không cần chạy migration.
-4. Tạo gói rồi deploy lên Web App:
-
-   ```powershell
-   dotnet publish src/PetSpa.Api -c Release -o artifacts/publish
-   ```
+4. [Tạo gói rồi deploy lên Web App](../README.md#deploy-lên-web-app).
 
 ### 4. Kiểm tra sau deploy
 

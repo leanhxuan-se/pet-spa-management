@@ -43,7 +43,6 @@ coverage*.xml
 # Cấu hình môi trường cục bộ và dữ liệu bí mật
 .env
 .env.*
-!.env.example
 appsettings*.json
 !appsettings.example.json
 secrets.json

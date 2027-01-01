@@ -134,6 +134,21 @@ Bật **HTTPS Only** cho Web App và dùng `/health/ready` làm đường dẫn 
 
 Trước khi deploy, sao lưu database rồi [áp dụng migration](#khởi-tạo-cơ-sở-dữ-liệu). Quay lui bằng cách phục hồi bản sao lưu, không dùng `Down()` của migration.
 
+### Deploy lên Web App
+
+Cài [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows) rồi chạy từ thư mục gốc. Xem tên Web App và resource group ở trang **Overview** của Web App trên Azure Portal.
+
+```powershell
+dotnet publish src/PetSpa.Api -c Release -o artifacts/publish
+tar.exe -a -c -f artifacts/petspa-api.zip -C artifacts/publish .
+az login
+az webapp deploy --resource-group <resource-group> --name <web-app> --src-path artifacts/petspa-api.zip --type zip
+```
+
+Xóa `artifacts/publish` trước khi publish lại để gói không lẫn tệp cũ. Dùng `tar.exe` thay cho `Compress-Archive` vì bản có sẵn trong Windows PowerShell 5.1 ghi đường dẫn bằng dấu `\`, có thể giải nén sai trên Linux.
+
+Nếu mọi đường dẫn trả `403` với trang "This web app is stopped", bấm **Start** ở trang Overview hoặc chạy `az webapp start`. Nếu app tự dừng lại, kiểm tra mục **Quotas** của gói Free.
+
 ## Kiểm thử
 
 Chạy từ thư mục gốc bằng PowerShell. Chế độ nhanh chạy Unit Test và Architecture Test, gồm ranh giới module và layer.

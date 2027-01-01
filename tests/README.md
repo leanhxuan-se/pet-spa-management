@@ -10,17 +10,17 @@ Từ thư mục gốc, chạy chế độ nhanh để build solution và chạy 
 ./tests/run-tests.ps1 -Quick
 ```
 
-Để chạy cả kiểm thử server, dùng một database PostgreSQL thử nghiệm trống. Bộ test áp dụng migration của cả sáu module và ghi dữ liệu mẫu. Có thể dùng PostgreSQL sẵn có hoặc khởi động container dùng một lần.
+Để chạy cả kiểm thử server, dùng một database PostgreSQL thử nghiệm trống. Bộ test áp dụng migration của cả sáu module và ghi dữ liệu mẫu. Với PostgreSQL 17 cài trên máy, tạo database như sau.
 
 ```powershell
-docker run --rm -d --name petspa-test-postgres -p 127.0.0.1:55432:5432 -e POSTGRES_USER=petspa_test -e POSTGRES_PASSWORD=petspa_test -e POSTGRES_DB=petspa_test postgres:17
-docker exec petspa-test-postgres pg_isready -h 127.0.0.1 -U petspa_test -d petspa_test
+$pg = 'C:\Program Files\PostgreSQL\17\bin'
+& "$pg\createdb.exe" -h 127.0.0.1 -U postgres petspa_test
 ```
 
-Khi PostgreSQL báo `accepting connections`, chạy các lệnh sau.
+Thay mật khẩu của tài khoản `postgres` rồi chạy các lệnh sau.
 
 ```powershell
-$env:PETSPA_TEST_CONNECTION = 'Host=127.0.0.1;Port=55432;Database=petspa_test;Username=petspa_test;Password=petspa_test'
+$env:PETSPA_TEST_CONNECTION = 'Host=127.0.0.1;Port=5432;Database=petspa_test;Username=postgres;Password=<mật khẩu>'
 ./tests/run-tests.ps1
 ```
 
@@ -32,7 +32,7 @@ Thêm `-Coverage` để ghi báo cáo độ bao phủ Cobertura vào `TestResult
 
 Có thể chạy từng project bằng `dotnet test --project tests/PetSpa.UnitTests`, hoặc cả solution bằng `dotnet test --solution PetSpa.slnx`. Khi chưa đặt `PETSPA_TEST_CONNECTION`, test server được đánh dấu skipped; `run-tests.ps1` ở chế độ đầy đủ coi skipped là lỗi.
 
-Sau khi chạy, dùng `docker stop petspa-test-postgres` để xóa container và dữ liệu thử nghiệm. Tạo lại container hoặc dùng database trống khác cho lần chạy đầy đủ tiếp theo.
+Sau khi chạy, dùng `& "$pg\dropdb.exe" -h 127.0.0.1 -U postgres petspa_test` để xóa database thử nghiệm, rồi tạo lại database trống cho lần chạy đầy đủ tiếp theo.
 
 ## Dữ liệu mẫu để thử API thủ công
 
